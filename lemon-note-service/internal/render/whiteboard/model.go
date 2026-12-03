@@ -362,11 +362,13 @@ func (d *Doc) Marshal() (json.RawMessage, error) {
 			els.Write(d.raws[i])
 			continue
 		}
-		b, err := json.Marshal(e.M)
-		if err != nil {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false) // 文字里的 < > & 原样写出
+		if err := enc.Encode(e.M); err != nil {
 			return nil, err
 		}
-		els.Write(b)
+		els.Write(bytes.TrimRight(b.Bytes(), "\n"))
 	}
 	els.WriteByte(']')
 	keys := d.order
