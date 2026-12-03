@@ -40,6 +40,8 @@ type Options struct {
 	DataDir string
 	// OnServices 服务组装好、开始读回之前调用（核心在这里启动同步引擎，保证之后的改动都进外箱）
 	OnServices func(v *Vault) error
+	// BareAsFolder 只有子页面、没有自己内容的新页面写成文件夹页（「导入 Obsidian 库」转换时用，保持库的文件夹布局）
+	BareAsFolder bool
 }
 
 // Vault 是一个打开着的仓库：引擎 + 投影器 + 读回器。
@@ -178,6 +180,10 @@ func (v *Vault) Close(ctx context.Context) error {
 	v.mu.Unlock()
 	if v.rd != nil {
 		v.rd.stop()
+	}
+	if v.bgCancel != nil {
+		v.bgCancel()
+		<-v.bgDone
 	}
 	if v.proj != nil {
 		v.proj.stop()

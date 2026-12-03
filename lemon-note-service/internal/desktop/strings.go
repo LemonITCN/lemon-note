@@ -31,8 +31,8 @@ var stringsFS embed.FS
 // Langs 支持的界面语言。
 var Langs = []string{"zh-CN", "en"}
 
-// UIs 三端界面。
-var UIs = []string{"macos", "windows", "linux"}
+// UIs 各端界面（桌面三端与移动两端，§19.5）。
+var UIs = []string{"macos", "windows", "linux", "ios", "android"}
 
 type stringSet struct {
 	Strings map[string]string
@@ -59,7 +59,7 @@ func (t *stringTable) get(lang, ui string) (*stringSet, error) {
 		lang = "zh-CN"
 	}
 	switch ui {
-	case "macos", "windows", "linux":
+	case "macos", "windows", "linux", "ios", "android":
 	default:
 		ui = ""
 	}

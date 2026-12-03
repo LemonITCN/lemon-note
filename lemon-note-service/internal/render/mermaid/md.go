@@ -83,7 +83,7 @@ func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) 
 
 // mdBlock 是排好行的 Markdown 文字。
 type mdBlock struct {
-	lines [][]mdRun
+	lines  [][]mdRun
 	widths []float64
 	w, h   float64
 	size   float64

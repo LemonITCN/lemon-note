@@ -437,3 +437,10 @@ func (h *Hub) AddLocal(userID string, fn func(msg []byte)) (string, func()) {
 		})
 	}
 }
+
+// Conn 按 id 取连接（进程内连接转发界面发来的消息时用）。
+func (h *Hub) Conn(id string) *Conn {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.conns[id]
+}

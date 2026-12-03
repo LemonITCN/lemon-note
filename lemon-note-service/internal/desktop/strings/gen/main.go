@@ -130,7 +130,7 @@ func CheckClient(dir string) error {
 		}
 		return m, true, nil
 	}
-	for _, base := range []string{"desktop", "macos", "windows", "linux"} {
+	for _, base := range []string{"desktop", "macos", "windows", "linux", "ios", "android"} {
 		zh, okZ, err := load(base + ".zh-CN.json")
 		if err != nil {
 			return err

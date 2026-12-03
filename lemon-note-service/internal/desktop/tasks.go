@@ -293,7 +293,7 @@ func (c *Core) convertObsidian(ctx context.Context, tk *task, src, dst string) (
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return nil, Errf(CodeIOError, "%v", err)
 	}
-	v, err := vault.Open(ctx, vault.Options{Root: dst, CacheRoot: c.cacheDir, NoWatch: true, Locale: c.effectiveLang(), Log: c.log})
+	v, err := vault.Open(ctx, vault.Options{Root: dst, CacheRoot: c.cacheDir, NoWatch: true, Locale: c.effectiveLang(), Log: c.log, BareAsFolder: true})
 	if err != nil {
 		return nil, vaultOpenError(err)
 	}

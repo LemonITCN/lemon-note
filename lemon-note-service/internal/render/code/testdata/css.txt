@@ -1,0 +1,1 @@
+.box > p:hover { color: #fff; margin: 0 4px !important; }

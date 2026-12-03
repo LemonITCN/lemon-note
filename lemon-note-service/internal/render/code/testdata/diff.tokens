@@ -1,0 +1,5 @@
+[0,7,"keyword","--- a/x"]
+[8,7,"string","+++ b/x"]
+[16,11,"function","@@ -1 +1 @@"]
+[28,4,"keyword","-old"]
+[33,4,"string","+new"]

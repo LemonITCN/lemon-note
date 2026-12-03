@@ -242,6 +242,14 @@ func (c *Core) closeEngine(ws string, reason string) {
 		// 在线时先尽量把外箱推完（最多 5 秒，§5.2）
 		_ = s.syncer.Close()
 		s.syncer = nil
+		// 关之后还剩的外箱条数记进工作区：联网后核心在后台短暂打开推送（outboxLoop）
+		pending := 0
+		if s.a != nil {
+			if svc := s.a.Services(); svc != nil {
+				_ = svc.Inst.Store.QueryRow(ctx, "SELECT count(*) FROM sync_dirty").Scan(&pending)
+			}
+		}
+		_, _ = c.ws.update(ws, func(it *wsItem) error { it.Outbox = pending; return nil })
 	}
 	if s.v != nil {
 		if err := s.v.Close(ctx); err != nil {
@@ -309,7 +317,8 @@ func (c *Core) idleLoop() {
 		c.engMu.Unlock()
 		for _, ws := range idle {
 			// 开了本机 MCP 的仓库照样空闲关闭：MCP 请求到来时再按需打开（§5.2）
-			if c.tasks.busy(ws) || c.hasPending(ws) {
+			// 有外箱的：在线时保持打开直到推完；离线时照样关闭，联网后由 outboxLoop 在后台短暂打开推送
+			if c.tasks.busy(ws) || (c.hasPending(ws) && c.syncOnline(ws)) {
 				continue
 			}
 			c.closeEngine(ws, "idle")

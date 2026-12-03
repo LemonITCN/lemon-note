@@ -1,0 +1,10 @@
+digraph radial {
+  root=center
+  node [shape=ellipse]
+  center -> {a b c d}
+  a -> {a1 a2 a3}
+  b -> {b1 b2}
+  c -> c1 -> c11
+  d -> {d1 d2 d3 d4}
+  a1 -> b1 [style=dashed, color=gray50]
+}

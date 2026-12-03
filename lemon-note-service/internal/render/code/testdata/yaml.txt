@@ -1,0 +1,4 @@
+name: 柠檬笔记
+version: 1.2
+list:
+  - a # 注释

@@ -1,0 +1,7 @@
+digraph {
+  layout=circo
+  node [style=filled, fillcolor="0.55 0.25 1.0"]
+  1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 1
+  1 -> 4 [color=red, label="弦"]
+  2 -> 5 [style=dashed]
+}

@@ -1,0 +1,12 @@
+digraph ranks {
+  rankdir=TB; nodesep=0.4; ranksep=0.6;
+  { rank=min; top }
+  { rank=same; a; b; c }
+  { rank=max; bottom }
+  top -> a; a -> b [constraint=false]; b -> c; c -> d -> bottom;
+  a -> x -> y -> bottom;
+  b -> y [minlen=2, weight=3];
+  e -> f [headlabel="头", taillabel="尾"];
+  top -> e [xlabel="xl"];
+  m1 -> m2; m1 -> m2; m1 -> m2 [color="red:blue"];
+}

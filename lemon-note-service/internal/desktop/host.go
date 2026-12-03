@@ -61,7 +61,12 @@ func (c *Core) startHostedSync(ctx context.Context, ws string, v *vault.Vault) (
 		return nil, nil
 	}
 	if !rm.HostDone {
-		return client.Host(ctx, cfg, client.HostTarget{Kind: "space", SpaceID: rm.SpaceID, PageID: deref(rm.RootPageID)})
+		tgt := client.HostTarget{Kind: "space", SpaceID: rm.SpaceID}
+		if root := deref(rm.RootPageID); root != "" {
+			// 托管到某个页面下：顶层页面挂到这个页面下面（client.Host 只有 kind=page 时才用 PageID）
+			tgt = client.HostTarget{Kind: "page", SpaceID: rm.SpaceID, PageID: root}
+		}
+		return client.Host(ctx, cfg, tgt)
 	}
 	return client.Start(ctx, cfg)
 }
@@ -238,4 +243,13 @@ func (c *Core) mWSUnhost(ctx context.Context, p json.RawMessage) (any, error) {
 		return nil, err
 	}
 	return map[string]any{}, nil
+}
+
+// vaultRemote 托管后的仓库绑定的服务器工作区 id（没托管为空）。
+func (c *Core) vaultRemote(it wsItem) string {
+	info, _, err := vault.ReadInfo(it.Path)
+	if err != nil || info.Settings.Remote == nil {
+		return ""
+	}
+	return info.Settings.Remote.ServerWS
 }

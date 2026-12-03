@@ -92,7 +92,7 @@ desktop.lock           单实例锁
 | `core.hello` | 同 Lemi（ui、ui_version、os_version、lang、theme、metrics、install_kind） | `{version, protocol: 1, data_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, updated?, update_error?}` |
 | `core.strings` / `core.icons` / `core.palette` / `core.set_theme` / `core.logs` / `core.shutdown` / `qr.encode` | 同 Lemi | 同 Lemi |
 | `core.settings.get` / `core.settings.set` | — / 部分字段 | 客户端设置（§14.7） |
-| `ws.list` | `{}` | `{workspaces: [Workspace]}` |
+| `ws.list` | `{}` | `{workspaces: [Workspace], active}`；服务器工作区的 Workspace 带 `server: {seq, state, stage, user, username, error}`（与 `server.state` 事件同形） |
 | `ws.open_vault` | `{path, create?: bool}` | `{ws}`：打开或新建本地仓库；文件夹里有 `.obsidian/` 且没有 `.lemon/` 时回 `e.code = "obsidian_vault"`，界面提示走导入（§7.8） |
 | `ws.add_server` | `{url, cache_mode: "full"\|"ondemand", folder?, cache_limit_mb?}` | `{ws, needs_login: true}`；之后用 `server.*` 登录 |
 | `ws.activate` | `{ws}` | `{}`：切换当前工作区（启动它的引擎） |
@@ -102,6 +102,13 @@ desktop.lock           单实例锁
 | `ws.unhost` | `{ws}` | 取消托管，仓库变回纯本地（§8.4） |
 | `ws.reveal` / `ws.open_external` | `{ws, page_id?\|path?}` | 在访达 / 资源管理器 / 文件管理器里显示；用系统默认程序打开 |
 | `server.login` / `server.mfa` / `server.logout` / `server.me` / `server.totp_setup` … | 照 Lemi §6 的远程服务器登录做法 | 设备令牌长期有效、自动续期；服务器信任新证书时走指纹确认 |
+| `server.login` | `{ws, username, password, device_name?}` | `{stage: "done"\|"totp"\|"totp_setup", user?}`；`device_name` 写进设备令牌名称（不给时用本机主机名） |
+| `server.change_password` | `{ws, old, new}` | `{stage: "done"\|"totp"}`：主动修改服务器账号口令（服务器没有「必须改口令」阶段） |
+| `page.open` / `page.close` | `{ws, page}` | 实时订阅：云端工作区订阅这一页的块直推与在线状态（经 `api` 读页面时也自动订阅）；本地仓库的引擎消息本来就全部推给界面。不另设 `ws.sub` / `ws.subscribe` |
+| `presence.send` | `{ws, page, state}` | 发送在线状态（§9.5）；收到的 `presence` 消息带发送方的 `conn` |
+| `ws.send` | `{ws, type, data}` | 经实时连接发一条消息（同网页版 WebSocket 的 `{type, data}`）：`presence` 等同 `presence.send`，`client_tool_result`（§7.6）等交给本地引擎或服务器的实时连接；云端没连上回 `server_offline` |
+| `agent.watch` / `agent.unwatch` | `{ws, run_id, after?, conversation_id?}` | 订阅智能体一次运行的事件（读 `/api/agent/runs/{id}/events`），从 `after` 之后补发再实时推；事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}`，结束时 `data.type = "watch_end"`；运行不存在回 `not_found` |
+| `api.save` | `{ws, path, query?, to, name?}` | `{path, size}`：把接口的二进制响应（例如导出 `/api/pages/{id}/export`）流式存到本机目录 `to`，不经 base64 |
 | `api` | `{ws, method, path, query?, body?, files?, via?: "auto"\|"local"\|"server"}` | 调用工作区的 REST 接口（就是 `docs/spec.md` 里网页版用的那一套）。返回 `{status, body, headers?}`。路由见 §4.3 |
 | `api.upload` | `{ws, local_path, page_id?, name?}` | 上传本机文件为附件，返回与 `POST /api/files` 相同的结构；本地仓库直接按附件设置复制进仓库（§6.5） |
 | `api.download` | `{ws, file_id, to?}` | 把附件取到本机（副本里已有就直接给路径），返回 `{path}`；界面用这个路径做原生预览 |
@@ -131,7 +138,7 @@ desktop.lock           单实例锁
 | `ws.task` | `{ws, task, kind, status, progress, report?}`：导入、托管、迁移等后台任务 |
 | `ws.external_change` | `{ws, pages: [id], files: [path]}`：外部编辑器改了仓库文件，已读回（界面刷新相应页面，提示「已从磁盘重新载入」） |
 | `sync.state` | 同 `sync.status` 的返回，有变化就推 |
-| `server.state` | 照 Lemi |
+| `server.state` | `{ws, seq, state: "connected"\|"connecting"\|"offline"\|"auth_required", stage, user: {id, username, display_name}\|null, username, error}`（状态词照 Lemi；`seq` 递增，界面丢弃旧的） |
 | `core.log` / `core.fatal` | 照 Lemi |
 
 ### 4.3 `api` 的路由
@@ -152,7 +159,7 @@ desktop.lock           单实例锁
   `page.open` / `page.close {ws, page}`（云端工作区订阅块直推与在线状态，经 `api` 读页面时也自动订阅）、`presence.send {ws, page, state}`；`core.trim_memory`、`sync.flush_all`（§19.2，桌面也可用）。
 - `ws.task` 事件：`{task, ws, kind: import|obsidian_to_vault|host, status: running|done|failed|canceled, progress, report?, error?}`；`report` 与服务端导入报告同结构。
 - `ws.event` 里另有 `{type: "tree", data: {pages}}`（页面树变化合并 100 ms）与 `{type: "vault.conflict", data: {page_id, path}}`（读回时发生冲突，界面在页面顶部提示）。
-- 同步引擎的事件（presence、crdt 等）以 `ws.event {ws, msg: {type, data}}` 转发；服务器连接状态推 `server.state {ws, state: online|offline|auth_required}`。
+- 同步引擎的事件（presence、crdt 等）以 `ws.event {ws, msg: {type, data}}` 转发；服务器连接状态推 `server.state`（内容见上表）。
 
 ## 5. 工作区
 
@@ -176,6 +183,7 @@ desktop.lock           单实例锁
 
 - 当前工作区的引擎常驻。切走的工作区：没有外箱、没有进行中的任务、没开 MCP 时，**5 分钟后关闭引擎**（刷投影、写快照、关数据库、释放全部缓存）；再切回来时重新打开（目标 < 1 秒）。
 - 有外箱的云端工作区：引擎保持打开直到外箱清空；离线时不保持，下次联网由核心在后台短暂打开、推送后再关。
+  实现：引擎关闭时把剩下的外箱条数记进 `workspaces.json` 的 `outbox`；核心每 30 秒对这些（引擎没开的）工作区探测服务器（`GET /api/bootstrap`），能连上就在后台打开引擎、推送，推完且不是当前工作区就再关，否则更新剩余条数。托管后的仓库同样适用。
 - 开了本机 MCP 的仓库：MCP 请求到来时按需打开引擎，空闲 5 分钟关闭。
 - 核心退出前按顺序：停止接受请求 → 刷外箱（在线时最多等 5 秒）→ 刷投影 → 关引擎。
 
@@ -206,7 +214,7 @@ desktop.lock           单实例锁
 - 被排除的路径（§6.7 `excluded` 与固定排除 `.lemon`、`.obsidian`、`.git`、`.trash`、`.DS_Store`、`Thumbs.db`、`~$*`、`*.tmp`）不进页面树。
 - 页面在同级之间的顺序、图标、封面等只在 `.lemon/data` 里记录（不往文件里写排序信息）；外部新建的文件排在末尾。
 
-- 实现补充：新页面只有子页面、没有自己的内容（正文、图标、封面、属性）时写成文件夹页，不另建空的 `.md`（导入的文件夹、外部建的文件夹都是这样）；文件夹页一旦有了内容就写出 `X.md`。`X/X.md` 在没有同级 `X.md` 时认作文件夹笔记（记录类型 `note`，写回时保持这种布局）。附件文件夹（`attachment_subfolder` 同名的文件夹、`folder` 模式下的 `attachment_folder`）不建文件夹页。
+- 实现补充：「导入 Obsidian 库」转换时，只有子页面、没有自己内容（正文、图标、封面、属性）的新页面写成文件夹页，不另建空的 `.md`（保持库的文件夹布局）；平时在界面里新建的页面一律写 `.md`（lemon-id 要落在文件里）；外部新建的没有同名 .md 的文件夹读回成文件夹页；文件夹页一旦有了内容就写出 `X.md`。`X/X.md` 在没有同级 `X.md` 时认作文件夹笔记（记录类型 `note`，写回时保持这种布局）。附件文件夹（`attachment_subfolder` 同名的文件夹、`folder` 模式下的 `attachment_folder`）不建文件夹页。
 
 ### 6.2 页面文件
 
@@ -374,6 +382,7 @@ updated: 2026-12-03T11:20:00+08:00
 - 冲突副本的判定：同一个 `lemon-id` 的另一个文件还在原处时，新文件记为冲突副本（不看文件名），列在 `vault.conflicts`；`take_theirs` 用副本内容覆盖原文件（原内容先存历史 reason=conflict）后读回，`discard` 按 `delete_to` 删除副本。
 - 删除宽限期 2 秒：文件消失后在下一轮对账（宽限期过后自动再跑一次）仍不见、也没有同 `lemon-id` 的新文件出现，页面才进引擎回收站；文件再出现时页面自动恢复。
 - 外部新建的文件带了未知的 `lemon-id` 时沿用这个 id 建页（换仓库、从别的仓库拷文件过来时链接不断）。
+- 大仓库打开：再次打开时 `vault_files` 的 mtime + size 对得上的文件一律跳过，只重算变了的。第一次打开（或本机缓存丢了、换了机器）时文件都没有记录：Markdown 与文件夹照常读回，其他文件的 sha256 前台只现算 64 MB 以内，其余这样处理，`ws.open_vault` 不等它们：引擎数据里已有同名同大小附件的，先按它临时登记（mtime 记 0），页面链接直接对上，后台核对；对不上的留给后台登记。后台核对就是再做一次全量对账，之后正文里还留着 `lemon://unresolved/` 的页面重读一遍，读回时引擎里的未解析链接按当前索引重新解析（嵌入的图片占位按扩展名换成视频、音频或文件块）。关仓库时后台核对中止，下次打开接着做。实测：4.2 GB 的转换仓库本机缓存为空时 `vault.Open` 0.8 秒返回，后台核对 9 秒；缓存在时 `ws.open_vault` 约 0.2 秒，不重算任何文件。
 
 ### 7.4 页面历史与文件恢复
 
@@ -418,7 +427,7 @@ updated: 2026-12-03T11:20:00+08:00
 
 实现补充（模块 C，服务端网页导入同样生效）：
 
-- 属性区用 YAML 解析成页面属性（tags / aliases / 数字 / 复选框 / 日期 / 列表 / 文本）；`cssclasses` 丢弃（报告 `prop_dropped`）；`cover` / `banner` → 页面封面，`icon` → 图标；obsidian-importer 写的 `> [!notion-cover]` 封面标注框在已有封面时去掉。`notion-id` 等其他键照常作为属性保留。
+- 属性区用 YAML 解析成页面属性（tags / aliases / 数字 / 复选框 / 日期 / 列表 / 文本）；导入记账字段一律丢弃（报告 `prop_dropped`）：`cssclasses` / `cssclass`，以及迁移工具留下的来源记录 `notion-id`、`notion-url`、`notion-uuid`、`notion-created`、`notion-last-edited`、`evernote-guid`、`evernote-id`、`bear-id`、`roam-uid`、`logseq-id`（不分大小写，`_` 与 `-` 等价；名单在 `internal/importer/obsidian.go` 的 `droppedProps`）；`cover` / `banner` → 页面封面，`icon` → 图标；obsidian-importer 写的 `> [!notion-cover]` 封面标注框在已有封面时去掉。
 - 可折叠标注框 → 折叠块（`+` 默认展开、`-` 默认收起，标题放在折叠块标题上）里套标注框；没有对应样式的类型报告 `callout_type`。单独成段的 `%%…%%` → 页面讨论（报告 `comment_to_discussion`）。
 - 双链指向不存在的笔记或附件 → 未解析链接（报告 `link_unresolved` / `file_missing`）；指向库外 → 普通链接（`link_outside`）。文件名带点的笔记（「001.项目」）按笔记解析，扩展名不像真扩展名时不当附件。
 - `.base`：`X/X.base` 且文件夹 X 没有自己的笔记时文件夹本身变成数据库，否则在 .base 所在文件夹里新建；行从原位置移到数据库下；没有一个能识别的条件时同文件夹的笔记是行。报告 `base_converted`（detail 是行数）、`base_filter_unsupported`、`base_property_unsupported`、`base_view_unsupported`。
@@ -1022,6 +1031,42 @@ Selection（偏移一律 UTF-16）：
 - 核心：引擎按 §5.2 关闭；同步、投影、渲染的 goroutine 都有退出条件；`render` 缓存有上限；大文件（附件、导入）一律流式处理。
 - 自测（§17）：脚本打开 / 关闭同一个大页面 50 次、切换工作区 20 次，前后内存差 < 10 MB。
 
+### 14.9 Windows 实现约定（模块 G 的决定）
+
+工程与构建
+- `lemon-note-desktop/windows/LemonNote.csproj`：net48、C# 12（PolySharp 补语言特性）、AnyCPU 一个 exe 跑 x64 与 ARM64；第三方只有 AvalonEdit；PDF 预览用系统自带的 `Windows.Data.Pdf`（经 `Microsoft.Windows.SDK.Contracts` 引用，不带额外 DLL）。清单声明 PerMonitorV2、长路径、Windows 10 1809 起。
+- 文案 `internal/desktop/strings/windows.{zh-CN,en}.json`（`win.*` 键，用词同 desktop.* 与网页版），编译时拷到 `Resources\strings`，核心起不来时启动失败页从这里取。
+- 纯逻辑（JSON、RPC 帧、分数索引、块账本、撤销、文本差异、高度索引、快捷键、模糊匹配、时区）在 `windows.tests`（.NET 8 xunit，链接同一份源码）里测；界面在 macOS 上只做编译检查。
+- `scripts/build-windows.sh`：交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
+- 自测 `--selftest-ui <目录> [--vault <仓库>] [--rounds 50] [--switches 20]`：用临时数据目录启动真核心，主窗口放屏幕外，遍历页面、同一个大页面开关 50 次、切换工作区 20 次，前后完整 GC 比较私有内存（差 < 10 MB）与资源计数（页面视图、块视图、文本视图、Scene、位图、标签页回到起点），结果写 `report.json`，退出码 0 为通过。
+
+窗口与布局
+- `WindowChrome` 自绘标题栏：侧栏与标签栏延伸到顶部，右上角三个窗口按钮共 138 px，最大化按钮回 `HTMAXBUTTON` 以支持 Windows 11 贴靠布局；标签栏在标题栏里，空白处可拖动窗口。
+- 右侧面板一个面板多个页签（大纲 / 反向链接 / 出链 / 标签 / 局部图谱 / 评论 / 页面信息），宽 320 可拖；状态按工作区记在 `client.json` 的布局里。
+- 轻提示在窗口底部居中，3 秒消失；需要处理的（核心退出、磁盘上的文件被改、同步盘冲突）放页面顶部横条。
+- 托盘：关闭行为选「最小化到通知区域」时关窗只隐藏，第一次弹气泡说明；托盘菜单：打开、今天的日记、快速切换、同步状态、退出。任务栏跳转列表：最近仓库（`--open-vault`）与最近页面（`--open-page <ws> <page>`），资源管理器传来的文件夹 / .md 路径直接打开。
+
+与核心的约定（界面侧）
+- 实时消息：打开页面 `page.open {ws, page}`（引用计数，同一页最后一个视图关闭才 `page.close`）；发消息 `ws.send {ws, type, data}`（`presence`、`client_tool_result`）。
+- 导出用 `api.save {ws, path, query, to, name}`；保存对话框已确认覆盖时先删旧文件，免得核心另存为「 (2)」。
+- 智能体运行事件用 `agent.watch {ws, run_id, after}`，事件经 `ws.event` 的 `run_event` 到达，`watch_end` 后运行还没结束就按最后的 `seq` 重新订阅；核心没有这个方法时每秒拉一次会话。
+- 登录按 `server.login` 返回的 `stage` 走：`totp` → `server.mfa`；`totp_setup` → `server.totp_setup` 取密钥与二维码（核心编好的 `qr` 原生绘制）→ `server.totp_confirm`，完成后显示恢复码；`device_name` 传计算机名。
+- 书签用 §15.1 最终口径 `/api/bookmarks`、`/api/bookmark-groups`（target 写 `page_id` / `block_id`），第一次 404 时退回 `/api/favorites`；日记与模板设置用 `/api/daily/settings`、`/api/templates/settings`，上级页面与模板用页面选择器选；`tz` 传 IANA 名（.NET Framework 没有转换函数，界面内置常用时区表，表外按整点偏移给 `Etc/GMT±N`）。
+- 未链接的提及一键链接照 §15.1 在界面里做：取那一页，在匹配的块里把第一处标题或别名（不在代码、链接、代码块里）换成页面提及，带 `base_version` / `base_seq` / `base_data` 经块操作接口提交。
+- 块提交按 §9.7 / §15.1 带 `base_version`、`base_seq` 与 `base_data`（块账本里记的上次确认内容），确认后以响应的 `data` 为准；`edit.text` 细粒度输入不受影响。
+- 命令 id 用界面自带的表（`app.*`、`page.*`、`tab.*`、`pane.*`、`nav.*`、`view.*`、`right.*`、`daily.*`、`template.*`、`graph.open`、`agent.toggle`、`sidebar.toggle`、`editor.replace` 等），`cmd.list` 里 id 对得上的用核心的名字与默认快捷键覆盖。
+- `edit.apply` 回 `not_implemented` 时，块级操作（在下面添加、删除、复制、上下移动、移到某处、粘贴纯文本与文件）在界面里做简化处理并照常提交，同时轻提示一次「核心还不支持」；文本内命令不做本地兜底。
+- `render.*`、`mindmap.edit`、`whiteboard.edit / hit`、`code.tokens` 回 `not_implemented` 时：重内容显示源码与「这个构建还不能在本机绘制」占位（可编辑源码），代码块不着色；接上后无需改界面。
+- Scene 指令额外认 `t`（文字）、`k`（字形）与 SVG 路径字符串 `d`；白板编辑操作名按 `whiteboard.edit`：`create / move / resize / rotate / set_style / set_text / delete / duplicate / group / ungroup / layer / align / distribute`。
+- 在线状态偏移按 §15.1 口径从叶子编号与叶子内 UTF-16 偏移换算，行内原子按 U+FFFC 计 1；顶层原子块偏移恒为 0。
+
+数据库与智能体
+- 行内数据库总显示标题行；筛选值格式同网页版；有排序时不允许拖动排序（同网页版）；画廊每次加载 60 张。
+- 智能体面板第一次展开才连接；消息列表虚拟化，只为可见消息建视图；运行中的消息按帧合并重绘。
+
+内存（§14.8）
+- 资源计数种类：`page_view`、`block_view`、`text_view`、`scene`、`bitmap`、`bitmap_bytes`、`event`、`timer`、`window`、`tab`、`agent_store`，在「设置 → 关于 → 诊断」里显示，可开调用位置记录；位图缓存 LRU 64 MB，按显示尺寸解码，页面关闭时按页面令牌释放。
+
 ## 15. 网页版改动（lemon-note-console）
 
 - 块同步（`components/editor/blockSync.ts`）：提交带 `base_seq`，收到响应用合并后的 `data` 更新已确认状态；编辑中的块收到远端改动：提交本地改动后用服务器合并结果替换（保持光标，用文本差异映射光标位置），保证不丢本地输入。
@@ -1109,8 +1154,9 @@ lemon-note/
 
 - Go 核心用 gomobile bind 编成库（iOS `LemonNoteCore.xcframework`、Android `lemon-note-core.aar`），在应用进程内运行。包 `lemon-note-service/mobile/mobilecore`：`Start(configJSON string, listener Listener) error`、`Send(line string)`、`Stop()`；`Listener.OnMessage(line string)`。消息就是 §4 的 NDJSON 行（请求、响应、事件格式完全相同），所以 RPC 客户端逻辑与桌面端一致。
 - 移动模式（`core.hello` 的 `ui` 为 `ios` / `android`）关闭：本地仓库、文件监视、仓库投影、本机 MCP、对外服务、在线升级。数据目录由宿主传入：iOS `Application Support/LemonNote`（标记不备份到 iCloud 的缓存放 `Caches`），Android `filesDir` / `cacheDir`。
-- 构建：`lemon-note-mobile/scripts/build-mobilecore.sh [ios|android|all]`（gomobile bind；输出到 `lemon-note-mobile/build/core/`：`LemonNoteCore.xcframework` 含真机 arm64 与模拟器 arm64/x86_64，最低 iOS 16；`lemon-note-core.aar` 含 arm64-v8a、armeabi-v7a、x86_64，最低 API 26，Java 包 `cn.lemonit.note.core.mobilecore`）。`Start` 的 `configJSON`：`{"data_dir": 必填, "cache_dir"?, "lang"?: "zh-CN"|"en", "hostname"?: 设备令牌名称里的设备名}`；`OnMessage` 在核心的协程里调用，宿主自己切回主线程；`Stop` 刷外箱、关引擎后返回（最多 10 秒）。
+- 构建：`lemon-note-mobile/scripts/build-mobilecore.sh [ios|android|all]`（gomobile bind；输出到 `lemon-note-mobile/build/core/`：`LemonNoteCore.xcframework` 含真机 arm64 与模拟器 arm64/x86_64，最低 iOS 16；`lemon-note-core.aar` 含 arm64-v8a、armeabi-v7a、x86_64，最低 API 26，Java 包 `cn.lemonit.note.core.mobilecore`）。`Start` 的 `configJSON`：`{"data_dir": 必填, "cache_dir"?, "lang"?: "zh-CN"|"en", "hostname"?: 设备令牌名称里的设备名}`；另认 `ui`（`ios` / `android`）、`temp_dir`（宿主临时目录）、`secrets_key`（base64 的 32 字节机密主钥，见下）；`OnMessage` 在核心的协程里调用，宿主自己切回主线程；`Stop` 刷外箱、关引擎后返回（最多 10 秒）。
 - 移动模式下桌面专属方法（`ws.open_vault`、`ws.take_over`、`ws.host`、`ws.unhost`、`ws.reveal`、`ws.open_external`、`vault.*`、`import.obsidian_to_vault`、`mcp.*`、`update.*`）回 `e.code = "unsupported"`；`core.hello` 返回 `mobile: true`。
+- 机密（统一做法，两端相同）：宿主生成 32 字节机密主钥，存在钥匙串 / Keystore（不随备份迁移），每次 `Start` 经 configJSON 的 `secrets_key` 交给核心；核心用它代替 `secrets/master.key`，以 AES-256-GCM 加密 `secrets/secrets.json` 里的设备令牌、证书指纹、只存本机的模型密钥（相当于桌面 Windows 的 DPAPI；macOS / Linux 桌面仍是 0600 的 `master.key`）。换机、重装后主钥变了，旧令牌解不开，服务器工作区回到 `auth_required`，重新登录即可。没给 `secrets_key` 时退回生成 `master.key`。不做明文 `secrets` 传入，也没有 `secrets.changed` 事件。
 - 移动端专用方法：`core.trim_memory {level?}` → `{closed: [ws], heap_mb, freed_mb}`（关闭非当前工作区的引擎、调公共引擎的 `render.trim` 释放绘制缓存、把空闲内存还给系统）；`sync.flush_all {timeout_ms?: 默认 25000}` → `{done, pending, errors: [{ws, message}]}`（把所有云端工作区的外箱推到服务器，`done` 表示全部推完；后台任务据此决定是否还要再排一次）。桌面端也可以调用。
 - 后台：iOS 进入后台时用 `beginBackgroundTask` 刷完外箱，另注册 `BGAppRefreshTask` 定期推送；Android 用 WorkManager（有网络约束）在联网后补传。收到内存警告（iOS `didReceiveMemoryWarning`、Android `onTrimMemory`）时核心释放渲染缓存、关闭非当前工作区的引擎。
 
@@ -1129,6 +1175,15 @@ lemon-note/
 - 编辑语义同样走 `edit.apply`（§11），绘制同样照 Scene（§12，iOS 用 CoreGraphics，Android 用 Canvas）。
 - 内存：同 §14.8 的原则（虚拟化列表、离屏释放、位图按显示尺寸解码与 LRU 上限，手机上限 32 MB）。
 
+- 核心实现（模块 C，与 iOS 约定 §19.5 对应）：
+  - 文案：`ios`、`android` 与桌面三端一样合并 `<ui>.<lang>.json`、处理平台后缀键，生成器同样检查中英文键齐全。
+  - 机密：configJSON 的 `secrets_key`（见 §19.2）；不做明文 `secrets` 与 `secrets.changed`。
+  - 实时：用 `page.open` / `page.close` / `presence.send`（§4.2），不设 `ws.sub` / `ws.subscribe`；通用的 `ws.send {ws, type, data}`。直连服务器的请求带同步引擎实时连接的 `X-Lemon-Conn`，服务器发来的 `client_tool`、`notifications` 以 `ws.event` 转给界面。
+  - `agent.watch` / `agent.unwatch {ws, run_id, after?, conversation_id?}`、`api.save`、`server.change_password`、`server.login` 的 `device_name`：见 §4.2；两步验证阶段名是 `totp`。
+  - `ws.list` 的服务器工作区带 `server: {seq, state, stage, user, username, error}`，`server.state` 事件同形且带 `ws`。
+  - 在线状态消息来自服务器，已带 `conn`（服务器发出时附上连接 id）。
+  - 移动模式下 `server.*`、`ws.add_server`、`ws.remove`、`sync.*`、`import.start`（带 `space_id`）都是完整实现；`EngineMethods()` 含编辑语义全部方法，`core.icons` / `core.palette` 是核心内置方法。
+
 ### 19.4 构建与验证
 
 - iOS：xcodebuild 构建；本机暂无 iOS 模拟器运行时，先只做构建与单元测试（XCTest 的逻辑部分可在 macOS 目标上跑）；没有签名证书时产出未签名构建。
@@ -1146,15 +1201,15 @@ lemon-note/
 
 **核心启动配置与密钥（钥匙串）**
 
-- `Start` 的 configJSON 除 §19.2 的字段外还带：`ui: "ios"`、`temp_dir`、`secrets: {键: 值}`。核心忽略不认识的字段。
-- 设备令牌等密钥存 iOS 钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移）。约定：移动模式下核心**不写** `secrets/` 文件，密钥变化时发事件 `secrets.changed {key, value|null}`，界面写入 / 删除钥匙串；下次启动经 configJSON 的 `secrets` 交回核心。（**需要核心实现**，现在 secretStore 还是占位。）
+- `Start` 的 configJSON 除 §19.2 的字段外还带：`ui: "ios"`、`temp_dir`、`secrets_key`。核心忽略不认识的字段。
+- （已统一为 §19.2 的 `secrets_key` 做法）机密主钥存 iOS 钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移），核心用它加密 `secrets/`。
 
 **新增 / 补充的 RPC（需要核心实现，iOS 已按此调用）**
 
 | 方法 / 事件 | 参数 / 内容 | 说明 |
 |---|---|---|
-| `ws.sub` / `ws.unsub` | `{ws, channel}` | 订阅实时频道（`page:<id>` 等，同网页版 realtime.subscribe），之后该页的 `blocks`、`presence`、`comments` 消息才会经 `ws.event` 推来；页面关闭时退订 |
-| `ws.send` | `{ws, msg: {type, data}}` | 经实时连接发消息：`presence`（§9.5）、`client_tool_result`（§7.6） |
+| `page.open` / `page.close` | `{ws, page}` | （统一后代替 `ws.sub` / `ws.unsub`）订阅一页的块直推与在线状态；页面关闭时退订 |
+| `ws.send` | `{ws, type, data}` | 经实时连接发消息：`presence`（§9.5）、`client_tool_result`（§7.6） |
 | `agent.watch` / `agent.unwatch` | `{ws, run_id, after, conversation_id?}` | 同 Lemi §4.6：登记后从 `after` 补发，之后实时推；事件经 `ws.event`，`msg.type = "run_event"`，`msg.data = {run_id, seq, type, data}`（内容同网页版 SSE 事件） |
 | `api.save` | `{ws, path, query?, to, name?}` → `{path}` | 把一个接口的二进制响应（导出 `/api/pages/{id}/export`）流式存到本机目录，返回文件路径；界面用系统分享面板保存 |
 | `server.login` | `{ws, username, password, device_name}` → `{stage}` | `stage`：`done` / `mfa`（或 Lemi 的 `totp`）/ `totp_setup` / `must_change_password` |
@@ -1188,7 +1243,7 @@ lemon-note/
 
 - **工程**：`lemon-note-mobile/android`（Gradle Wrapper 8.13、AGP 8.10、Kotlin 2.1.20、Compose BOM 2025.04.01，minSdk 26 / targetSdk 36，包名 `cn.lemonit.note`），依赖只有 AndroidX、Compose、WorkManager 与 kotlinx-coroutines；JSON 自带极简解析器（不用 org.json，便于 JVM 测试）。`lemon-note-mobile/scripts/build-android.sh [debug|release|bundle|test]` 先跑 `build-mobilecore.sh android` 把 aar 放进 `app/libs/`（不进仓库），再出 APK / AAB 到 `lemon-note-mobile/build/android/`；只打 arm64-v8a、armeabi-v7a。核心类经反射加载（`cn.lemonit.note.core.mobilecore.Mobilecore`），没有 aar 时照常编译，启动显示「核心未打包」。release 开 R8（保留 `cn.lemonit.note.core.mobilecore.**`、`go.**`）。发布签名读环境变量 `LEMON_NOTE_KEYSTORE`（PKCS12 文件）、`LEMON_NOTE_KEYSTORE_PASSWORD`、`LEMON_NOTE_KEY_ALIAS`（`scripts/make-signing-key.sh` 生成），没有时用调试签名。版本号 `0.1.<提交数>`，versionCode `1000 + 提交数`。
 - **Start 的 configJSON**：另加 `secrets_key`（base64 的 32 字节机密主钥）。主钥由 Android Keystore 里不可导出的 AES-256-GCM 密钥包裹后存在应用的 `noBackupFilesDir`，核心用它加密 `secrets/` 里的设备令牌（相当于 Windows 的 DPAPI）；换机、恢复备份都解不开，令牌失效后重新登录。`hostname` 取「厂商 型号」。数据目录 `filesDir/core`、缓存 `cacheDir/core`；云备份与设备迁移排除全部数据。
-- **界面需要核心提供、契约里没写全的方法**（与桌面端共用，签名照 Lemi）：`server.login {ws, username, password}` / `server.mfa {ws, code}` / `server.totp_setup {ws}` / `server.totp_confirm {ws, code}` / `server.change_password {ws, old, new}` / `server.logout {ws}` / `server.trust {url, fingerprint}`，返回 `{stage}`；`server.state` 事件带 `ws`；`ws.list` 的 Workspace 带 `server: {state, stage, user, username}`。`ws.subscribe` / `ws.unsubscribe {ws, channel}`（打开页面时订阅 `page:<id>`）、`ws.send {ws, type, data}`（发 `presence`、`client_tool_result`）。`agent.watch` / `agent.unwatch {ws, run_id, after, conversation_id?}`，运行事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}` 推来；没有时界面每 1.5 秒拉一次会话。
+- **界面需要核心提供、契约里没写全的方法**（与桌面端共用，签名照 Lemi）：`server.login {ws, username, password}` / `server.mfa {ws, code}` / `server.totp_setup {ws}` / `server.totp_confirm {ws, code}` / `server.change_password {ws, old, new}` / `server.logout {ws}` / `server.trust {url, fingerprint}`，返回 `{stage}`；`server.state` 事件带 `ws`；`ws.list` 的 Workspace 带 `server: {state, stage, user, username}`。实时订阅用 `page.open` / `page.close {ws, page}`（统一后代替 `ws.subscribe` / `ws.unsubscribe`）、`ws.send {ws, type, data}`（发 `presence`、`client_tool_result`）。`agent.watch` / `agent.unwatch {ws, run_id, after, conversation_id?}`，运行事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}` 推来；没有时界面每 1.5 秒拉一次会话。
 - **文案**：`internal/desktop/strings/android.{zh-CN,en}.json`（键前缀 `android.`），其余直接用网页版词条。核心合并文案时需要把 `android` / `ios` 加进平台列表（目前只认 macos / windows / linux）；核心没接上前用打包进 assets 的同一份 JSON 兜底，图标同理（解析网页版 `icons.ts`）。JVM 测试检查源码用到的键在两个文件里齐全。
 - **编辑器**：每个文本叶子一个 `EditText`（AndroidView），按叶子展开成行（列表标记、折叠箭头、引用竖线、标注框底色；平板上分栏并排、手机竖排；表格是可横向滚动的网格）。输入回车 / 行首退格 / 行尾 Delete / Tab 走 `edit.apply`；软键盘的 `commitText("\n")` 与硬件键都拦截。快捷输入：只有输入的字符在 `input_triggers` 里且本地预判可能命中时，才以「按键前的块」调 `input`，结果有 `rule` 且这期间没有再输入才套用。`/`、`@`、`[[` 在本地按 `edit.trigger` 的规则识别，选中后调 `slash` / `pick`（带 `range`）。不发 `edit.text`（核心每个请求一个协程，细粒度输入的顺序无法保证），改为 150 ms 合并后 `put`，**每个 put 带 `base_data`（上次确认的块内容）与 `base_seq`**；结果带 `data` 时以它为已确认内容，与提交不同就原地换成它（光标按文字差异映射）。顶层块拖动排序在界面本地改顺序，位置由提交时的最长递增子序列重新分配。远端改动：本地没提交的块不替换，输入法组字期间推迟到组字结束。撤销栈界面持有，与 §11.6 一致（他人改过的块走 `edit.merge3`）。
 - **在线状态**：`presence` 的 `state` 为 `{block, leaf, anchor, head, name, color}`（多了 `leaf`：偏移是该文本叶子里的 UTF-16 偏移）；协作者光标画在 EditText 上，顶栏显示头像，点头像滚到对方所在块。

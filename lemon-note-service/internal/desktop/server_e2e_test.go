@@ -1,19 +1,24 @@
 package desktop_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/accounts"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/app"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/config"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop/rpctest"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/pages"
@@ -22,6 +27,7 @@ import (
 )
 
 type testServer struct {
+	down  *atomic.Bool // 为真时连接一律掐断（模拟断网）
 	url   string
 	svc   *app.Services
 	user  *model.User
@@ -62,12 +68,27 @@ func newTestServer(t *testing.T) *testServer {
 	if _, err := svc.Pages.Create(ctx, u.ID, pages.CreateInput{SpaceID: sp.ID, Title: "服务器上的页面"}); err != nil {
 		t.Fatal(err)
 	}
-	hs := httptest.NewServer(svc.Web.Handler())
+	down := &atomic.Bool{}
+	h := svc.Web.Handler()
+	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			panic(http.ErrAbortHandler)
+		}
+		h.ServeHTTP(w, r)
+	}))
 	t.Cleanup(func() {
+		down.Store(false)
+		hs.CloseClientConnections()
 		hs.Close()
 		_ = svc.Close(context.Background())
 	})
-	return &testServer{url: hs.URL, svc: svc, user: u, space: sp.ID}
+	return &testServer{down: down, url: hs.URL, svc: svc, user: u, space: sp.ID}
 }
 
 func waitReady(t *testing.T, c *rpctest.Client, ws string) {
@@ -163,9 +184,17 @@ func TestServerWorkspaceLoginAndSync(t *testing.T) {
 }
 
 func TestHostAndUnhostVault(t *testing.T) {
+	for _, kind := range []string{"new_space", "space", "page"} {
+		t.Run(kind, func(t *testing.T) { testHostUnhost(t, kind) })
+	}
+}
+
+func testHostUnhost(t *testing.T, kind string) {
 	srv := newTestServer(t)
+	var serverPage string
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT id FROM pages WHERE title = '服务器上的页面'").Scan(&serverPage)
 	c, dir := startCore(t)
-	// 本地仓库，一个页面
+	// 本地仓库：一个页面带一个子页面
 	vaultDir := filepath.Join(dir, "我的库")
 	var ov struct {
 		WS struct {
@@ -184,10 +213,20 @@ func TestHostAndUnhostVault(t *testing.T) {
 		} `json:"body"`
 	}
 	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces"}, &spaces)
-	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": spaces.Body.Spaces[0].Space.ID, "title": "本地写的"}}, nil)
-	// 等投影写出
+	localSpace := spaces.Body.Spaces[0].Space.ID
+	var top struct {
+		Body struct {
+			Page struct {
+				ID string `json:"id"`
+			} `json:"page"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": localSpace, "title": "本地写的"}}, &top)
+	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"parent_id": top.Body.Page.ID, "title": "子页"}}, nil)
 	page := filepath.Join(vaultDir, "本地写的.md")
+	child := filepath.Join(vaultDir, "本地写的", "子页.md")
 	waitFile(t, page)
+	waitFile(t, child)
 	// 服务器工作区并登录
 	var add struct {
 		WS struct {
@@ -196,29 +235,74 @@ func TestHostAndUnhostVault(t *testing.T) {
 	}
 	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "ondemand"}, &add)
 	call(t, c, "server.login", map[string]any{"ws": add.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x"}, nil)
-	// 托管到新空间
+	target := map[string]any{"kind": kind}
+	switch kind {
+	case "new_space":
+		target["name"] = "托管库"
+	case "space":
+		target["space_id"] = srv.space
+	case "page":
+		target["page_id"] = serverPage
+	}
 	var hr struct {
 		Task    string `json:"task"`
 		SpaceID string `json:"space_id"`
 	}
-	call(t, c, "ws.host", map[string]any{"ws": vws, "server_ws": add.WS.ID, "target": map[string]any{"kind": "new_space", "name": "托管库"}}, &hr)
+	call(t, c, "ws.host", map[string]any{"ws": vws, "server_ws": add.WS.ID, "target": target}, &hr)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if _, err := c.WaitEvent(ctx, "ws.task", 0, func(p json.RawMessage) bool {
+	ev, err := c.WaitEvent(ctx, "ws.task", 0, func(p json.RawMessage) bool {
 		var x struct{ Task, Status string }
 		_ = json.Unmarshal(p, &x)
 		return x.Task == hr.Task && (x.Status == "done" || x.Status == "failed")
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(string(ev.P), `"done"`) {
+		t.Fatalf("托管失败：%s", ev.P)
+	}
+	if kind == "space" && hr.SpaceID != srv.space {
+		t.Fatalf("目标空间不对：%s", hr.SpaceID)
+	}
+	var parent *string
 	var n int
 	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '本地写的' AND space_id = ?", hr.SpaceID).Scan(&n)
 	if n != 1 {
-		t.Fatalf("托管后服务器的新空间里应有仓库的页面")
+		t.Fatalf("托管后服务器目标空间里应有仓库的页面")
 	}
-	if _, err := os.Stat(page); err != nil {
-		t.Fatalf("托管后仓库文件应保留原位：%v", err)
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT parent_id FROM pages WHERE title = '本地写的'").Scan(&parent)
+	switch kind {
+	case "page":
+		if parent == nil || *parent != serverPage {
+			t.Fatalf("托管到页面下：仓库的顶层页面应挂在目标页面下，实际 %v", parent)
+		}
+	default:
+		if parent != nil {
+			t.Fatalf("托管到空间：仓库的顶层页面应在空间根，实际 %v", *parent)
+		}
 	}
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '子页' AND parent_id = ?", top.Body.Page.ID).Scan(&n)
+	if n != 1 {
+		t.Fatal("子页面应一起上传并保持父子关系")
+	}
+	for _, f := range []string{page, child} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("托管后仓库文件应保留原位：%v", err)
+		}
+	}
+	// 目标页面本身与空间里别的页面不写进仓库
+	if _, err := os.Stat(filepath.Join(vaultDir, "服务器上的页面.md")); err == nil && kind == "page" {
+		t.Fatal("目标页面本身不应写进仓库")
+	}
+	// 托管后在仓库里改：推到服务器
+	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"parent_id": top.Body.Page.ID, "title": "托管后新建"}}, nil)
+	call(t, c, "sync.now", map[string]any{"ws": vws}, nil)
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '托管后新建'").Scan(&n)
+	if n != 1 {
+		t.Fatal("托管后在仓库里新建的页面应推到服务器")
+	}
+	waitFile(t, filepath.Join(vaultDir, "本地写的", "托管后新建.md"))
 	var st struct {
 		State string `json:"state"`
 	}
@@ -232,11 +316,13 @@ func TestHostAndUnhostVault(t *testing.T) {
 	if st.State != "local" {
 		t.Fatalf("取消托管后应是纯本地：%s", st.State)
 	}
-	if _, err := os.Stat(page); err != nil {
-		t.Fatalf("取消托管后仓库文件应保留：%v", err)
+	for _, f := range []string{page, child, filepath.Join(vaultDir, "本地写的", "托管后新建.md")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("取消托管后仓库文件应保留：%v", err)
+		}
 	}
 	var tree json.RawMessage
-	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces/" + spaces.Body.Spaces[0].Space.ID + "/tree"}, &tree)
+	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces/" + localSpace + "/tree"}, &tree)
 	if !strings.Contains(string(tree), "本地写的") {
 		t.Fatalf("取消托管后页面应回到仓库自己的空间：%s", tree)
 	}
@@ -253,5 +339,158 @@ func waitFile(t *testing.T, p string) {
 			t.Fatalf("文件没有写出：%s", p)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// §5.2：离线且有外箱的云端工作区照样空闲关闭；联网后核心在后台短暂打开、推送完再关。
+func TestOfflineOutboxBackgroundFlush(t *testing.T) {
+	srv := newTestServer(t)
+	dir := t.TempDir()
+	c, _ := rpctest.StartCore(t, desktop.Options{DataDir: filepath.Join(dir, "data"), Methods: desktop.EngineMethods(),
+		IdleClose: 300 * time.Millisecond, OutboxInterval: 200 * time.Millisecond})
+	call(t, c, "core.hello", map[string]any{"ui": "macos", "lang": "zh-CN"}, nil)
+	var add struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "ondemand"}, &add)
+	ws := add.WS.ID
+	call(t, c, "server.login", map[string]any{"ws": ws, "username": "alice", "password": "Alice-Pass-2026!x"}, nil)
+	waitReady(t, c, ws)
+	call(t, c, "sync.now", map[string]any{"ws": ws}, nil)
+	// 切到另一个工作区，再断网，在云端工作区里新建页面（进外箱）
+	var ov struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.open_vault", map[string]any{"path": filepath.Join(dir, "库"), "create": true}, &ov)
+	srv.down.Store(true)
+	call(t, c, "api", map[string]any{"ws": ws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": srv.space, "title": "离线新建"}}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	seq := c.LastSeq()
+	// 离线：引擎照样空闲关闭，外箱条数记进工作区
+	if _, err := c.WaitEvent(ctx, "ws.state", seq, func(p json.RawMessage) bool {
+		var x struct{ WS, State string }
+		_ = json.Unmarshal(p, &x)
+		return x.WS == ws && x.State == "closed"
+	}); err != nil {
+		t.Fatal("离线有外箱的工作区应空闲关闭：", err)
+	}
+	var list struct {
+		Workspaces []struct {
+			ID     string `json:"id"`
+			Outbox int    `json:"outbox"`
+		} `json:"workspaces"`
+	}
+	call(t, c, "ws.list", nil, &list)
+	found := false
+	for _, w := range list.Workspaces {
+		if w.ID == ws && w.Outbox > 0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("关闭时应记下外箱条数：%+v", list)
+	}
+	// 联网：后台打开推送，推完再关
+	seq = c.LastSeq()
+	srv.down.Store(false)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var n int
+		_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '离线新建'").Scan(&n)
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("联网后外箱应在后台推到服务器")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if _, err := c.WaitEvent(ctx, "ws.state", seq, func(p json.RawMessage) bool {
+		var x struct{ WS, State string }
+		_ = json.Unmarshal(p, &x)
+		return x.WS == ws && x.State == "closed"
+	}); err != nil {
+		t.Fatal("推完后应再关掉引擎：", err)
+	}
+}
+
+// §19.5：移动模式的密钥由宿主保管——核心不写 secrets/，变化时发 secrets.changed；下次启动经 Secrets 交回。
+// 移动端的机密主钥由宿主交来（configJSON 的 secrets_key，§19.5）：不生成 master.key；同一把主钥重启后令牌照用，
+// 换了主钥（换机、重装）令牌解不开，工作区回到要登录。ws.list 的 Workspace 带 server 状态。
+func TestMobileSecretsKey(t *testing.T) {
+	srv := newTestServer(t)
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	key := bytes.Repeat([]byte{7}, 32)
+	c, wait := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true, SecretsKey: key})
+	call(t, c, "core.hello", map[string]any{"ui": "ios", "lang": "zh-CN"}, nil)
+	var add struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "full"}, &add)
+	type wsList struct {
+		Workspaces []struct {
+			ID     string `json:"id"`
+			Server *struct {
+				State    string         `json:"state"`
+				Stage    string         `json:"stage"`
+				User     map[string]any `json:"user"`
+				Username string         `json:"username"`
+			} `json:"server"`
+		} `json:"workspaces"`
+	}
+	serverOf := func(c *rpctest.Client) (string, string) {
+		var l wsList
+		call(t, c, "ws.list", nil, &l)
+		for _, w := range l.Workspaces {
+			if w.ID == add.WS.ID && w.Server != nil {
+				return w.Server.State, fmt.Sprint(w.Server.User["username"])
+			}
+		}
+		t.Fatal("ws.list 的服务器工作区缺 server 字段")
+		return "", ""
+	}
+	if st, _ := serverOf(c); st != "auth_required" {
+		t.Fatalf("没登录时 server.state 应为 auth_required：%s", st)
+	}
+	call(t, c, "server.login", map[string]any{"ws": add.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x", "device_name": "测试的 iPhone"}, nil)
+	if st, u := serverOf(c); st != "connected" || u != "alice" {
+		t.Fatalf("登录后应为 connected 且带用户：%s %s", st, u)
+	}
+	if _, err := os.Stat(filepath.Join(data, "secrets", "master.key")); err == nil {
+		t.Fatal("有 secrets_key 时不应生成 master.key")
+	}
+	b, err := os.ReadFile(filepath.Join(data, "secrets", "secrets.json"))
+	if err != nil || !strings.Contains(string(b), add.WS.ID) {
+		t.Fatalf("令牌应加密写进 secrets/secrets.json：%v", err)
+	}
+	var n int
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM api_tokens WHERE kind = 'device' AND name LIKE '%测试的 iPhone%'").Scan(&n)
+	if n != 1 {
+		t.Fatal("设备令牌名称应带界面给的设备名")
+	}
+	waitReady(t, c, add.WS.ID)
+	_ = wait()
+	// 同一把主钥重启：不用重新登录
+	c2, wait2 := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true, SecretsKey: key})
+	call(t, c2, "core.hello", map[string]any{"ui": "ios", "lang": "zh-CN"}, nil)
+	var me map[string]any
+	call(t, c2, "server.me", map[string]any{"ws": add.WS.ID}, &me)
+	if !strings.Contains(fmt.Sprint(me), "alice") {
+		t.Fatalf("同一把主钥重启后令牌应能直接用：%v", me)
+	}
+	_ = wait2()
+	// 换了主钥：令牌解不开，要重新登录
+	c3, _ := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true, SecretsKey: bytes.Repeat([]byte{9}, 32)})
+	call(t, c3, "core.hello", map[string]any{"ui": "android", "lang": "zh-CN"}, nil)
+	if st, _ := serverOf(c3); st != "auth_required" {
+		t.Fatalf("换了主钥应回到 auth_required：%s", st)
 	}
 }

@@ -1,0 +1,4 @@
+interface Page { id: string; title?: string }
+async function load(id: string): Promise<Page> {
+  return { id, title: '标题' } as Page
+}

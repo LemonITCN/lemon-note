@@ -1,0 +1,7 @@
+digraph ring {
+  node [shape=box]
+  A -> B -> C -> D -> E -> F -> A
+  C -> X -> Y -> Z -> X
+  F -> leaf1
+  F -> leaf2
+}

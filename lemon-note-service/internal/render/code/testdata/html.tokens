@@ -1,0 +1,7 @@
+[0,4,"function","\u003cdiv"]
+[5,11,"string","class=\"box\""]
+[17,6,"string","id='x'"]
+[23,1,"function","\u003e"]
+[24,11,"comment","\u003c!-- 注释 --\u003e"]
+[35,3,"function","\u003cp\u003e"]
+[49,10,"function","\u003c/p\u003e\u003c/div\u003e"]

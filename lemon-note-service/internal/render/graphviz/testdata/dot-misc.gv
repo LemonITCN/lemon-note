@@ -1,0 +1,16 @@
+digraph misc {
+  label=<<b>杂项</b>：xlabel、peripheries、fixedsize、labelloc>
+  labelloc=t; labeljust=l
+  node [fontname="Helvetica"]
+  p3 [peripheries=3, shape=box, label="三重边框"]
+  x [xlabel="外部标签", shape=box]
+  fix [fixedsize=true, width=0.6, height=0.4, label="固定尺寸的长文字"]
+  tall [height=1.2, labelloc=b, shape=box, label="靠下"]
+  bold [style=bold, color=darkgreen, fontcolor=darkgreen]
+  diag [style="diagonals,filled", fillcolor=lavender, shape=box]
+  mono [fontname="Courier New", label="code_name()\lsecond line\l", shape=box]
+  esc [label="节点 \N\n图 \G", shape=box]
+  p3 -> x -> fix
+  tall -> bold -> diag
+  mono -> esc [label="\E", fontsize=10]
+}

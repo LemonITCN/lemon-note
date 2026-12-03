@@ -14,7 +14,7 @@ import (
 
 type fnode struct {
 	id, label string
-	md        bool // label 是 Markdown 字符串（保留了 * _ 标记）
+	md        bool   // label 是 Markdown 字符串（保留了 * _ 标记）
 	shape     string // rect round stadium sub cyl circle dcircle diamond hexagon para paraAlt trap trapAlt flag
 	classes   []string
 	style     map[string]string
@@ -53,7 +53,7 @@ type flowchart struct {
 	linkSt   map[int]map[string]string
 	linkDef  map[string]string
 	autoID   int
-	edgeIDs  map[string]bool // 连线 ID（e1@-->），单独一行的 e1@{ … } 是给连线的，忽略
+	edgeIDs  map[string]bool   // 连线 ID（e1@-->），单独一行的 e1@{ … } 是给连线的，忽略
 	dirOf    map[string]string // 子图里写的 direction
 }
 

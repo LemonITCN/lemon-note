@@ -1,0 +1,8 @@
+digraph bt {
+  rankdir=BT
+  node [shape=box, style=rounded]
+  subgraph cluster_l { label="底层"; labelloc=b; disk; net }
+  subgraph cluster_m { label="中间层"; cache -> store }
+  app -> cache; store -> disk; store -> net
+  app -> app [label="重试"]
+}

@@ -12,8 +12,10 @@
 package mobilecore
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +34,11 @@ type Config struct {
 	CacheDir string `json:"cache_dir"` // 可选：iOS Caches/LemonNote，Android cacheDir（空则放在数据目录下的 cache/）
 	Lang     string `json:"lang"`      // zh-CN | en
 	Hostname string `json:"hostname"`  // 设备令牌名称里的设备名（例如「张三的 iPhone」）
+	UI       string `json:"ui"`        // ios | android（core.hello 也会报）
+	TempDir  string `json:"temp_dir"`  // 宿主的临时目录（导出、下载的中间文件）
+	// SecretsKey base64 的 32 字节机密主钥（宿主存在钥匙串 / Keystore）；核心用它加密 secrets/ 下的设备令牌等（§19.5）。
+	// 换机、重装后主钥变了，旧令牌解不开，服务器工作区重新登录即可。
+	SecretsKey string `json:"secrets_key"`
 }
 
 var (
@@ -56,8 +63,22 @@ func Start(configJSON string, listener Listener) error {
 	if cur != nil {
 		return errors.New("核心已经在运行")
 	}
+	if cfg.TempDir != "" {
+		_ = os.Setenv("TMPDIR", cfg.TempDir)
+	}
+	var key []byte
+	if k := strings.TrimSpace(cfg.SecretsKey); k != "" {
+		b, err := base64.StdEncoding.DecodeString(k)
+		if err != nil {
+			b, err = base64.RawStdEncoding.DecodeString(k)
+		}
+		if err != nil || len(b) != 32 {
+			return errors.New("secrets_key 必须是 base64 编码的 32 字节")
+		}
+		key = b
+	}
 	opts := desktop.Options{DataDir: cfg.DataDir, CacheDir: cfg.CacheDir, Lang: cfg.Lang, Hostname: cfg.Hostname, Mobile: true,
-		Methods: desktop.EngineMethods()}
+		Methods: desktop.EngineMethods(), SecretsKey: key}
 	e, err := desktop.StartEmbedded(opts, listener.OnMessage)
 	if err != nil {
 		return err
