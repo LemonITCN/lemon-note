@@ -163,6 +163,10 @@ final class DevBridge {
         case "sync.issues": return ["issues": []]
         case "sync.now", "sync.pause", "sync.resume": return [:]
         case "import.start": return try await importStart(p)
+        case "api.stream": return try await stream(p)
+        case "api.stream.cancel":
+            streams.removeValue(forKey: p["stream"].str)?.cancel()
+            return [:]
         default:
             if let r = try await UIFallback.call(m, p) { return r }
             throw CoreError(code: "not_implemented", message: tr("mac.devbridge.unsupported", ["m": m]))
@@ -336,6 +340,36 @@ final class DevBridge {
             }
         }
         return ["task": JSON(job)]
+    }
+
+    // MARK: 流式响应（SSE，智能体运行事件）
+
+    private var streams: [String: Task<Void, Never>] = [:]
+
+    private func stream(_ p: JSON) async throws -> JSON {
+        let id = p["ws"].str
+        var comps = URLComponents(url: try base(id).appendingPathComponent(""), resolvingAgainstBaseURL: false)!
+        comps.path = p["path"].str
+        comps.queryItems = (p["query"].object?.pairs ?? []).map { URLQueryItem(name: $0.0, value: $0.1.str) }
+        var req = URLRequest(url: comps.url!)
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 3600
+        let sid = "s" + UUID().uuidString.prefix(8)
+        let session = self.session
+        streams[sid] = Task { @MainActor in
+            do {
+                let (bytes, _) = try await session.bytes(for: req)
+                for try await line in bytes.lines {
+                    if line.hasPrefix("data:") {
+                        let d = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                        Core.shared.emit("api.stream", ["stream": JSON(sid), "data": JSON(d)])
+                    }
+                }
+            } catch {}
+            Core.shared.emit("api.stream.end", ["stream": JSON(sid)])
+            DevBridge.shared.streams[sid] = nil
+        }
+        return ["stream": JSON(sid)]
     }
 
     // MARK: 实时连接

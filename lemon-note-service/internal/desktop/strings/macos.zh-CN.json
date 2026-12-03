@@ -209,6 +209,7 @@
   "mac.page.words": "{n} 字",
   "mac.palette.placeholder": "输入命令",
   "mac.panel.tags": "标签",
+  "mac.preview.unsupported": "这种文件不能预览，可以用默认程序打开",
   "mac.prop.aliases": "别名",
   "mac.prop.checkbox": "复选框",
   "mac.prop.date": "日期",

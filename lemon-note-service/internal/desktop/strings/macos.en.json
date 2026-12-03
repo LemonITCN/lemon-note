@@ -209,6 +209,7 @@
   "mac.page.words": "{n} words",
   "mac.palette.placeholder": "Type a command",
   "mac.panel.tags": "Tags",
+  "mac.preview.unsupported": "This file cannot be previewed. Open it with the default app.",
   "mac.prop.aliases": "Aliases",
   "mac.prop.checkbox": "Checkbox",
   "mac.prop.date": "Date",
