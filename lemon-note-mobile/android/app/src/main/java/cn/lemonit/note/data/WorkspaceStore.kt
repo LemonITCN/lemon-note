@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
 data class RtMsg(val type: String, val data: JObj, val raw: JObj)
 
 /** 协作者在某页面上的位置（§9.5）。 */
-data class Presence(val key: String, val userId: String, val name: String, val color: String, val block: String, val anchor: Int, val head: Int, val at: Long)
+/** 协作者（§9.5）：anchor / head 是块内序列偏移（§15.1 口径），anchor 在另一块时 anchorBlock 给出。 */
+data class Presence(val key: String, val userId: String, val name: String, val color: String, val block: String, val anchor: Int, val head: Int, val at: Long, val anchorBlock: String = "")
 
 /** 书签（§13.4）：页面、标题块、搜索条件、图谱视图；可分组。 */
 data class Bookmark(val id: String, val kind: String, val target: JObj, val groupId: String, val position: String, val page: PageMeta?) {
@@ -331,6 +332,7 @@ class WorkspaceStore(initial: Workspace) {
                 }
             }
             "presence" -> onPresence(data)
+            "presence.list" -> for (p in data.arr("peers")) onPresence(p.asObj() + ("page" to data.str("page")))
         }
         _rt.tryEmit(RtMsg(type, data, msg))
     }
@@ -338,14 +340,17 @@ class WorkspaceStore(initial: Workspace) {
     private fun onPresence(d: JObj) {
         val page = d.str("page")
         val st = d.obj("state")
-        val key = d.str("conn", d.str("user_id", d.str("user")))
+        val user = d.obj("user")
+        val key = d.str("conn", d.str("conn_id", user.str("id")))
         if (page.isEmpty() || key.isEmpty()) return
         val cur = presence[page].orEmpty().toMutableMap()
-        if (st.isEmpty() || d.str("event") == "leave") cur.remove(key)
+        val isNew = key !in cur
+        if (st.isEmpty()) cur.remove(key)
         else cur[key] = Presence(
-            key, d.str("user_id", d.str("user")), st.str("name"), st.str("color"), st.str("block"),
-            st.int("anchor"), st.int("head"), System.currentTimeMillis(),
+            key, user.str("id", d.str("user_id")), st.str("name", user.str("name", user.str("display_name"))), st.str("color"), st.str("block"),
+            st.int("anchor"), st.int("head"), System.currentTimeMillis(), st.str("anchor_block"),
         )
+        if (isNew && st.isNotEmpty()) onNewPeer?.invoke(page)
         // 30 秒无更新视为离开
         val now = System.currentTimeMillis()
         cur.entries.removeAll { now - it.value.at > 30_000 }
@@ -354,13 +359,33 @@ class WorkspaceStore(initial: Workspace) {
 
     // ---------- 订阅与在线状态 ----------
 
-    fun subscribe(channel: String) {
-        scope.launch { runCatching { LemonCore.call("ws.subscribe", mapOf("ws" to ws.id, "channel" to channel)) } }
+    private val openPages = HashMap<String, Int>()
+
+    /** 实时订阅一页（§4.2 page.open，引用计数：同一页最后一个视图关闭才 page.close）。 */
+    fun openPage(page: String) {
+        val n = (openPages[page] ?: 0) + 1
+        openPages[page] = n
+        if (n == 1) scope.launch { runCatching { LemonCore.call("page.open", mapOf("ws" to ws.id, "page" to page)) } }
     }
 
-    fun unsubscribe(channel: String) {
-        scope.launch { runCatching { LemonCore.call("ws.unsubscribe", mapOf("ws" to ws.id, "channel" to channel)) } }
+    fun closePage(page: String) {
+        val n = (openPages[page] ?: 1) - 1
+        if (n > 0) {
+            openPages[page] = n
+            return
+        }
+        openPages.remove(page)
+        presence.remove(page)
+        scope.launch { runCatching { LemonCore.call("page.close", mapOf("ws" to ws.id, "page" to page)) } }
     }
+
+    /** 发送在线状态（§4.2 presence.send；state 为 null 表示离开）。 */
+    fun sendPresence(page: String, state: Map<String, Any?>?) {
+        scope.launch { runCatching { LemonCore.call("presence.send", mapOf("ws" to ws.id, "page" to page, "state" to state)) } }
+    }
+
+    /** 有新的连接出现时回调（立即回发一次自己的在线状态，§15.1）。 */
+    var onNewPeer: ((page: String) -> Unit)? = null
 
     /** 发一条实时消息（presence、client_tool_result 等，§9.5）。 */
     fun send(type: String, data: Map<String, Any?>) {

@@ -100,6 +100,7 @@
   "android.mindmap.org": "组织结构图",
   "android.mindmap.tree": "目录树",
   "android.nav.inbox": "收件箱",
+  "android.page.conflict": "有块被同时删除又修改，已保留你的版本，旧内容可在历史版本中找回",
   "android.page.not_cached": "离线，这个页面还没有缓存到本机",
   "android.panel.all_tags": "空间里的标签",
   "android.panel.backlinks": "反向链接",

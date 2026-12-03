@@ -354,10 +354,10 @@ fun LoginForm(wsId: String, onDone: () -> Unit) {
                 Field(username, { username = it }, label = s["login.username"], imeAction = ImeAction.Next)
                 Spacer(Modifier.height(12.dp))
                 Field(password, { password = it }, label = s["login.password"], password = true, imeAction = ImeAction.Done,
-                    onDone = { run { next(LemonCore.obj("server.login", mapOf("ws" to wsId, "username" to username.trim(), "password" to password))) } })
+                    onDone = { run { next(LemonCore.obj("server.login", mapOf("ws" to wsId, "username" to username.trim(), "password" to password, "device_name" to LemonCore.deviceName()))) } })
                 Spacer(Modifier.height(20.dp))
                 Btn(s["login.submit"], {
-                    run { next(LemonCore.obj("server.login", mapOf("ws" to wsId, "username" to username.trim(), "password" to password))) }
+                    run { next(LemonCore.obj("server.login", mapOf("ws" to wsId, "username" to username.trim(), "password" to password, "device_name" to LemonCore.deviceName()))) }
                 }, Modifier.fillMaxWidth(), kind = BtnKind.Primary, loading = busy, enabled = username.isNotBlank() && password.isNotEmpty())
             }
         }

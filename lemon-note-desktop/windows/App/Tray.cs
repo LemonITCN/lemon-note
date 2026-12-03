@@ -94,6 +94,14 @@ internal static class SyncText
     public static string Of(Workspace w)
     {
         if (w.State == "error") return L.T("win.sync.error") + (w.Error.Length > 0 ? "：" + w.Error : "");
+        // 服务器连接状态优先（§4.2 server.state：connected / connecting / offline / auth_required）
+        if (w.IsServer)
+            switch (w.ServerState)
+            {
+                case "auth_required": return L.T("desktop.server.auth_required");
+                case "connecting": return L.T("win.sync.connecting");
+                case "offline": return w.Pending > 0 ? L.T("win.sync.offlinePending", "n", w.Pending) : L.T("win.sync.offline");
+            }
         return w.SyncState switch
         {
             "syncing" => L.T("win.sync.syncing"),

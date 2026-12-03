@@ -1,6 +1,6 @@
 [0,6,"keyword","public"]
 [7,5,"keyword","class"]
-[13,4,"type","Main"]
+[13,4,"function","Main"]
 [18,1,"punct","{"]
 [20,6,"keyword","public"]
 [27,6,"keyword","static"]

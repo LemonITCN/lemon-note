@@ -1,8 +1,10 @@
 package desktop_test
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -305,7 +307,7 @@ func quitUI(cmd *exec.Cmd) {
 func TestUpdateUnsignedBuild(t *testing.T) {
 	g := newFakeGitHub(t)
 	k := newReleaseKit(t)
-	k.publish(g, "0.2.0", map[string][]byte{"LemonNote-0.2.0-macos-universal.dmg": []byte("dmg")})
+	k.publish(g, "0.2.0", map[string][]byte{"LemonNote-Desktop-0.2.0-macos-universal.dmg": []byte("dmg")})
 	o := updateOpts(g, k, "darwin", "", "")
 	o.PublicKey = nil
 	c, _ := startUpdateCore(t, filepath.Join(t.TempDir(), "data"), o)
@@ -358,9 +360,9 @@ func TestUpdateAppImage(t *testing.T) {
 	writeFile(t, core, []byte("old core"), 0o755)
 	t.Setenv("APPIMAGE", img)
 	t.Setenv("APPDIR", mnt)
-	name := "LemonNote-0.2.0-linux-amd64.AppImage"
+	name := "LemonNote-Desktop-0.2.0-linux-x86_64.AppImage"
 	newImg := appImageScript("new", self)
-	k.publish(g, "0.2.0", map[string][]byte{name: newImg, "LemonNote-0.2.0-macos-universal.dmg": []byte("别的平台")})
+	k.publish(g, "0.2.0", map[string][]byte{name: newImg, "LemonNote-Desktop-0.2.0-macos-universal.dmg": []byte("别的平台")})
 	data := filepath.Join(root, "data")
 	c, wait := startUpdateCore(t, data, updateOpts(g, k, "linux", core, ""))
 	h := helloKind(t, c, "linux", "appimage")
@@ -473,7 +475,7 @@ func TestUpdatePortableFailureKeepsOld(t *testing.T) {
 	app := filepath.Join(root, "LemonNote")
 	writeFile(t, filepath.Join(app, "LemonNote.exe"), uiScript("old"), 0o755)
 	writeFile(t, filepath.Join(app, "lemon-note-core.exe"), []byte("old core"), 0o755)
-	name := "LemonNote-0.2.0-windows-amd64.zip"
+	name := "LemonNote-Desktop-0.2.0-windows-x64-portable.zip"
 	top := "LemonNote-0.2.0-windows-amd64/"
 	k.publish(g, "0.2.0", map[string][]byte{name: zipOf(t, []zipEntry{{top + "LemonNote.exe", uiScript("new")}, {top + "lemon-note-core.exe", selfBinary(t)}})})
 	data := filepath.Join(root, "data")
@@ -515,7 +517,7 @@ func TestUpdatePortableFailureKeepsOld(t *testing.T) {
 
 // TestUpdateVerification 签名与哈希校验、降级与同版本拒绝、检查的联网规则、开发版、不发布的安装方式、deb 给出包管理器命令。
 func TestUpdateVerification(t *testing.T) {
-	name := "LemonNote-0.2.0-windows-amd64.zip"
+	name := "LemonNote-Desktop-0.2.0-windows-x64-portable.zip"
 	pkg := zipOf(t, []zipEntry{{"LemonNote.exe", []byte("ui")}, {"lemon-note-core.exe", []byte("core")}})
 	setup := func(t *testing.T, current, goos, kind string) (*fakeGitHub, *releaseKit, *rpctest.Client, string) {
 		g, k := newFakeGitHub(t), newReleaseKit(t)
@@ -574,7 +576,7 @@ func TestUpdateVerification(t *testing.T) {
 	})
 	t.Run("清单里没有这个包", func(t *testing.T) {
 		g, k, c, data := setup(t, "", "windows", "portable")
-		k.publish(g, "0.2.0", map[string][]byte{"LemonNote-0.2.0-macos-universal.dmg": []byte("dmg")})
+		k.publish(g, "0.2.0", map[string][]byte{"LemonNote-Desktop-0.2.0-macos-universal.dmg": []byte("dmg")})
 		g.edit(func(f map[string][]byte) { f[name] = pkg })
 		expectDownloadErr(t, c, data, "update_bad_signature", "清单里没有")
 	})
@@ -604,7 +606,7 @@ func TestUpdateVerification(t *testing.T) {
 	t.Run("降级与同版本", func(t *testing.T) {
 		for _, tc := range []struct{ current, release string }{{"", "0.0.9"}, {"0.2.0", "0.2.0"}} {
 			g, k, c, data := setup(t, tc.current, "windows", "portable")
-			k.publish(g, tc.release, map[string][]byte{"LemonNote-" + tc.release + "-windows-amd64.zip": pkg})
+			k.publish(g, tc.release, map[string][]byte{"LemonNote-Desktop-" + tc.release + "-windows-x64-portable.zip": pkg})
 			chk := mustCall(t, c, "update.check", map[string]any{"refresh": true})
 			if chk["latest"] != tc.release || chk["newer"] != false || chk["can_install"] != false || chk["reason"] != "已是最新版本" {
 				t.Fatalf("%v：%v", tc, chk)
@@ -669,21 +671,27 @@ func TestUpdateVerification(t *testing.T) {
 			t.Fatalf("检查更新：%v", chk)
 		}
 	})
-	t.Run("rpm 与解压版不发布", func(t *testing.T) {
-		for _, kind := range []string{"rpm", "tarball"} {
-			g, k, c, data := setup(t, "", "linux", kind)
-			k.publish(g, "0.2.0", map[string][]byte{"lemon-note_0.2.0_amd64.deb": []byte("deb")})
-			chk := mustCall(t, c, "update.check", map[string]any{"refresh": true})
-			if chk["can_install"] != false || !strings.Contains(chk["reason"].(string), "没有发布") {
-				t.Fatalf("%s：%v", kind, chk)
-			}
-			expectDownloadErr(t, c, data, "update_unavailable", "没有发布")
+	t.Run("rpm 给出包管理器命令", func(t *testing.T) {
+		g, k, c, data := setup(t, "", "linux", "rpm")
+		rpm := "LemonNote-Desktop-0.2.0-linux-x86_64.rpm"
+		k.publish(g, "0.2.0", map[string][]byte{rpm: []byte("rpm package")})
+		chk := mustCall(t, c, "update.check", map[string]any{"refresh": true})
+		if chk["action"] != "manual" || chk["can_install"] != true || chk["asset"].(map[string]any)["name"] != rpm {
+			t.Fatalf("检查更新：%v", chk)
+		}
+		p := mustCall(t, c, "update.download", nil)["path"].(string)
+		ap := mustCall(t, c, "update.apply", map[string]any{"path": p})
+		if ap["action"] != "manual" || !strings.HasPrefix(ap["command"].(string), "sudo ") || !strings.Contains(ap["command"].(string), p) {
+			t.Fatalf("rpm：%v", ap)
+		}
+		if !helperDone(data) {
+			t.Fatal("rpm 不应启动替换程序")
 		}
 	})
 	t.Run("deb 给出包管理器命令", func(t *testing.T) {
 		g, k, c, data := setup(t, "", "linux", "deb")
-		deb := "lemon-note_0.2.0_amd64.deb"
-		k.publish(g, "0.2.0", map[string][]byte{deb: []byte("deb package"), "LemonNote-0.2.0-linux-amd64.AppImage": []byte("appimage")})
+		deb := "LemonNote-Desktop-0.2.0-linux-x86_64.deb"
+		k.publish(g, "0.2.0", map[string][]byte{deb: []byte("deb package"), "LemonNote-Desktop-0.2.0-linux-x86_64.AppImage": []byte("appimage")})
 		chk := mustCall(t, c, "update.check", map[string]any{"refresh": true})
 		if chk["action"] != "manual" || chk["can_install"] != true || chk["asset"].(map[string]any)["name"] != deb {
 			t.Fatalf("检查更新：%v", chk)
@@ -701,10 +709,92 @@ func TestUpdateVerification(t *testing.T) {
 		t.Setenv("APPIMAGE", "")
 		t.Setenv("APPDIR", "")
 		g, k, c, _ := setup(t, "", "linux", "appimage")
-		k.publish(g, "0.2.0", map[string][]byte{"LemonNote-0.2.0-linux-amd64.AppImage": []byte("appimage")})
+		k.publish(g, "0.2.0", map[string][]byte{"LemonNote-Desktop-0.2.0-linux-x86_64.AppImage": []byte("appimage")})
 		chk := mustCall(t, c, "update.check", map[string]any{"refresh": true})
 		if chk["can_install"] != false || !strings.Contains(chk["reason"].(string), "AppImage") {
 			t.Fatalf("检查更新：%v", chk)
 		}
 	})
+}
+
+// update_channel：换通道后上次的查询结果作废（1 分钟内也重新查）；off 时不自动检查。
+func TestUpdateChannel(t *testing.T) {
+	g, k := newFakeGitHub(t), newReleaseKit(t)
+	k.publish(g, "0.2.0", map[string][]byte{"LemonNote-Desktop-0.2.0-macos-universal.dmg": []byte("x")})
+	root := t.TempDir()
+	c, _ := startUpdateCore(t, filepath.Join(root, "data"), updateOpts(g, k, "linux", filepath.Join(root, "core"), "0.1.0"))
+	helloKind(t, c, "linux", "deb")
+	mustCall(t, c, "update.check", map[string]any{"refresh": true})
+	mustCall(t, c, "update.check", map[string]any{"refresh": true})
+	if n := g.hitCount("/releases"); n != 1 {
+		t.Fatalf("同一通道 1 分钟内只查一次：%d", n)
+	}
+	mustCall(t, c, "core.settings.set", map[string]any{"update_channel": "beta"})
+	mustCall(t, c, "update.check", map[string]any{"refresh": true})
+	if n := g.hitCount("/releases"); n != 2 {
+		t.Fatalf("换了通道应重新查：%d", n)
+	}
+	mustCall(t, c, "core.settings.set", map[string]any{"update_channel": "off"})
+	mustCall(t, c, "update.check", nil)
+	if n := g.hitCount("/releases"); n != 2 {
+		t.Fatalf("off 时自动检查不应联网：%d", n)
+	}
+}
+
+func tarGzOf(t *testing.T, entries []zipEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, e := range entries {
+		if err := tw.WriteHeader(&tar.Header{Name: e.name, Mode: 0o755, Size: int64(len(e.body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(e.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// TestUpdateTarball Linux 解压版：下载 tar.gz → 替换程序整目录换掉 → 打开新版本。
+func TestUpdateTarball(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("用 shell 脚本冒充界面程序")
+	}
+	t.Setenv(fakeCoreVersionEnv, "0.2.0")
+	g, k := newFakeGitHub(t), newReleaseKit(t)
+	root := t.TempDir()
+	app := filepath.Join(root, "LemonNote")
+	writeFile(t, filepath.Join(app, "LemonNote"), uiScript("old"), 0o755)
+	writeFile(t, filepath.Join(app, "lemon-note-core"), []byte("old core"), 0o755)
+	name := "LemonNote-Desktop-0.2.0-linux-x86_64.tar.gz"
+	top := "LemonNote-Desktop-0.2.0-linux-x86_64/"
+	k.publish(g, "0.2.0", map[string][]byte{name: tarGzOf(t, []zipEntry{{top + "LemonNote", uiScript("new")}, {top + "lemon-note-core", selfBinary(t)}})})
+	data := filepath.Join(root, "data")
+	c, _ := startUpdateCore(t, data, updateOpts(g, k, "linux", filepath.Join(app, "lemon-note-core"), ""))
+	helloKind(t, c, "linux", "tarball")
+	if chk := mustCall(t, c, "update.check", map[string]any{"refresh": true}); chk["can_install"] != true || chk["asset"].(map[string]any)["name"] != name {
+		t.Fatalf("检查更新：%v", chk)
+	}
+	pkg := mustCall(t, c, "update.download", nil)["path"].(string)
+	ui := fakeUI(t)
+	if ap := mustCall(t, c, "update.apply", map[string]any{"path": pkg, "pid": ui.Process.Pid}); ap["action"] != "quit" {
+		t.Fatalf("安装并重启：%v", ap)
+	}
+	quitUI(ui)
+	waitFor(t, 60*time.Second, "新版本被打开", func() bool {
+		b, _ := os.ReadFile(filepath.Join(app, "launched"))
+		return strings.TrimSpace(string(b)) == "new"
+	})
+	waitFor(t, 30*time.Second, "替换程序结束", func() bool { return helperDone(data) })
+	if b, _ := os.ReadFile(filepath.Join(app, "LemonNote")); !bytes.Equal(b, uiScript("new")) {
+		t.Fatal("程序目录应换成新版本")
+	}
 }

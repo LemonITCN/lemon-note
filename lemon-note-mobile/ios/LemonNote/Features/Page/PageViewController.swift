@@ -67,7 +67,7 @@ final class PageViewController: UIViewController {
         loading.translatesAutoresizingMaskIntoConstraints = false
         loading.centerXAnchor.constraint(equalTo: view.centerXAnchor).isActive = true
         loading.centerYAnchor.constraint(equalTo: view.centerYAnchor).isActive = true
-        session?.subscribe("page:" + pageID)
+        session?.openPage(pageID)
         session?.on("page", owner: self) { [weak self] d in
             guard let self, d["meta"]["id"].str == self.pageID else { return }
             self.data["page"]["title"] = d["meta"]["title"]
@@ -106,7 +106,7 @@ final class PageViewController: UIViewController {
         editor?.close()
         headerStrong = nil
         dbView?.releaseResources()
-        session?.unsubscribe("page:" + pageID)
+        session?.closePage(pageID)
         session?.off(owner: self)
         if let pad = Router.shell as? PadShellController, (pad.rightPanel as? PagePanelViewController)?.pageID == pageID { pad.setRightPanel(nil) }
     }

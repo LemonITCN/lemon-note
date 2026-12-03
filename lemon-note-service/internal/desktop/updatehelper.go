@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,7 +81,7 @@ func parseHelperArgs(args []string) (*updateHelper, error) {
 	fs.SetOutput(io.Discard)
 	h := &updateHelper{}
 	fs.StringVar(&h.data, "data", "", "客户端数据目录")
-	fs.StringVar(&h.kind, "kind", "", "安装方式：app_bundle | installer | portable | appimage")
+	fs.StringVar(&h.kind, "kind", "", "安装方式：app_bundle | installer | portable | tarball | appimage")
 	fs.StringVar(&h.pkg, "package", "", "已下载并校验过的安装包")
 	fs.StringVar(&h.sum, "sha256", "", "安装包的 SHA-256")
 	fs.StringVar(&h.ver, "version", "", "新版本号")
@@ -235,7 +237,9 @@ func (h *updateHelper) install() error {
 	case installInstaller:
 		return h.runInstaller()
 	case installPortable:
-		return h.replaceDir()
+		return h.replaceDir(true)
+	case installTarball:
+		return h.replaceDir(false)
 	case installAppImage:
 		return h.installAppImage()
 	}
@@ -248,9 +252,13 @@ func installerArgs(logFile string) []string {
 	return []string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/SP-", "/LOG=" + logFile}
 }
 
-// replaceDir 免安装 zip：解压到程序目录旁边的临时目录（同一个卷，换目录是改名），检查后整目录换掉。
-func (h *updateHelper) replaceDir() error {
+// replaceDir 免安装 zip（Windows）/ tar.gz 解压版（Linux）：解压到程序目录旁边的临时目录（同一个卷，换目录是改名），
+// 检查后整目录换掉。
+func (h *updateHelper) replaceDir(isZip bool) error {
 	ui, core := uiProgName+".exe", coreProgName+".exe"
+	if !isZip {
+		ui, core = uiProgName, coreProgName
+	}
 	parent := filepath.Dir(h.target)
 	stage, err := os.MkdirTemp(parent, stagePrefix)
 	if err != nil {
@@ -265,7 +273,7 @@ func (h *updateHelper) replaceDir() error {
 		}
 	}()
 	unpacked := filepath.Join(stage, "new")
-	if err := extractZip(h.pkg, unpacked); err != nil {
+	if err := extractArchive(h.pkg, isZip, unpacked); err != nil {
 		return err
 	}
 	root := singleRoot(unpacked)
@@ -391,8 +399,9 @@ const (
 	maxUnpackFiles = 20000
 )
 
-// extractZip 解压安装包到 dest：只接受普通文件与目录（链接等一律拒绝），路径不能是绝对路径或跳出 dest，总大小与文件数有上限。
-func extractZip(pkg, dest string) error {
+// extractArchive 解压安装包（zip 或 tar.gz）到 dest：只接受普通文件与目录（链接等一律拒绝），路径不能是绝对路径或跳出 dest，
+// 总大小与文件数有上限。
+func extractArchive(pkg string, isZip bool, dest string) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
@@ -429,6 +438,9 @@ func extractZip(pkg, dest string) error {
 			err = cerr
 		}
 		return err
+	}
+	if !isZip {
+		return extractTarGz(pkg, target, write)
 	}
 	zr, err := zip.OpenReader(pkg)
 	if err != nil {
@@ -471,4 +483,52 @@ func extractZip(pkg, dest string) error {
 		}
 	}
 	return nil
+}
+
+// extractTarGz 解压 tar.gz（规则同 zip：只要普通文件与目录）。
+func extractTarGz(pkg string, target func(string) (string, bool, error), write func(string, io.Reader, os.FileMode) error) error {
+	fh, err := os.Open(pkg)
+	if err != nil {
+		return err
+	}
+	defer fh.Close()
+	gz, err := gzip.NewReader(fh)
+	if err != nil {
+		return fmt.Errorf("安装包不是有效的 tar.gz：%v", err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		hd, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("安装包不是有效的 tar.gz：%v", err)
+		}
+		p, ok, err := target(hd.Name)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		switch hd.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(p, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			m := os.FileMode(hd.Mode).Perm() | 0o600
+			if m&0o100 != 0 {
+				m |= 0o055
+			}
+			if err := write(p, tr, m); err != nil {
+				return err
+			}
+		case tar.TypeXGlobalHeader:
+		default:
+			return fmt.Errorf("安装包里有不支持的文件类型：%s", hd.Name)
+		}
+	}
 }

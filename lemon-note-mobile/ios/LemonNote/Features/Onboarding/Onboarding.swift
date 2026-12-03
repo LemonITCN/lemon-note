@@ -175,7 +175,7 @@ final class ModeCard: UIControl {
 }
 
 /// 登录（账号口令 + 两步验证，照 Lemi §6）：口令 → 两步验证码 / 首次绑定两步验证（二维码 + 恢复码）/ 必须改口令 → 完成。
-/// 设备令牌由核心申请并经 secrets.changed 事件交给界面存钥匙串（§19）。
+/// 设备令牌由核心申请，存在核心用钥匙串里的机密主钥加密的 secrets/ 中（§19.2）。
 final class LoginViewController: UIViewController {
     private let workspace: Workspace
     private let onDone: () -> Void
@@ -194,6 +194,8 @@ final class LoginViewController: UIViewController {
         self.workspace = workspace
         self.onDone = onDone
         super.init(nibName: nil, bundle: nil)
+        // 重新登录（auth_required）时带上上次的账号名（§4.2 Workspace.server.username）
+        if !workspace.server.username.isEmpty { user.text = workspace.server.username }
     }
 
     required init?(coder: NSCoder) { fatalError() }

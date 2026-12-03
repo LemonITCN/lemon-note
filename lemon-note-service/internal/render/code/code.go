@@ -18,7 +18,10 @@ import (
 )
 
 // Categories 是全部类别（调色板里 syntax.<类别> 的键）。
-var Categories = []string{"keyword", "string", "number", "comment", "function", "type", "operator", "punct"}
+// 与网页版 hljs 配色一一对应：keyword（.hljs-keyword / literal）、type（.hljs-type，与关键字同色）、variable（.hljs-built_in /
+// variable，紫色）、function（.hljs-title）、string（.hljs-string / attr）、number（.hljs-number / meta）、comment、
+// operator 与 punct（网页版不着色，取正文色）。
+var Categories = []string{"keyword", "string", "number", "comment", "function", "type", "variable", "operator", "punct"}
 
 // MaxBytes 是着色的输入上限：更长的代码不着色（返回空），免得超大代码块拖慢界面。
 const MaxBytes = 512 * 1024
@@ -105,11 +108,14 @@ func category(t chroma.TokenType, canon string) string {
 		return "string"
 	case t == chroma.NameFunction || t == chroma.NameFunctionMagic || t == chroma.NameDecorator:
 		return "function"
-	case t == chroma.NameClass || t == chroma.NameBuiltin || t == chroma.NameBuiltinPseudo || t == chroma.NameException ||
-		t == chroma.NameNamespace && canon != "go":
-		return "type"
+	case t == chroma.NameClass && (canon == "css" || canon == "scss" || canon == "less"):
+		return "" // CSS 的类选择器在 hljs 里是 selector-class，网页版不着色
+	case t == chroma.NameClass || t == chroma.NameException:
+		return "function" // 类名在 hljs 里是 title.class_（与函数名同色）
+	case t == chroma.NameBuiltin || t == chroma.NameBuiltinPseudo || t == chroma.NameNamespace && canon != "go":
+		return "variable" // hljs-built_in
 	case t.InSubCategory(chroma.NameVariable):
-		return "type"
+		return "variable"
 	case t == chroma.NameConstant:
 		return "keyword"
 	case t.InSubCategory(chroma.LiteralNumber):

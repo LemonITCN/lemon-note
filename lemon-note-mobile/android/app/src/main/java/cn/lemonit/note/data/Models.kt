@@ -38,7 +38,7 @@ data class Workspace(
             return Workspace(
                 id = o.str("id"), kind = o.str("kind", "server"), name = o.str("name"), url = o.str("url"),
                 cacheMode = o.str("cache_mode", "ondemand"), cacheLimitMb = o.long("cache_limit_mb"),
-                state = o.str("state"), error = o.str("error"),
+                state = o.str("state"), error = server.str("error", o.str("error")),
                 auth = auth, stage = server.str("stage", o.str("stage")),
                 user = if (userObj.isNotEmpty()) UserLite.from(userObj) else null,
                 username = server.str("username", o.str("username", userObj.str("username"))),

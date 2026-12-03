@@ -200,3 +200,20 @@ func TestReplaceExecutable(t *testing.T) {
 		}
 	}
 }
+
+// beta 通道：预发布版也算，取版本号最大的；稳定通道跳过预发布（含标成正式但版本号带预发布标记的）。
+func TestCheckBetaChannel(t *testing.T) {
+	srv, _ := fakeAPI(t, 0, []map[string]any{
+		{"tag_name": "v0.3.0-rc.1", "prerelease": true},
+		{"tag_name": "v0.2.1-beta.2"},
+		{"tag_name": "v0.2.0"},
+	})
+	rel, err := (&Updater{APIURL: srv.URL, Client: srv.Client(), Beta: true}).Check(context.Background())
+	if err != nil || rel == nil || rel.Version != "0.3.0-rc.1" {
+		t.Fatalf("beta 通道应挑出 0.3.0-rc.1：%+v %v", rel, err)
+	}
+	rel, err = (&Updater{APIURL: srv.URL, Client: srv.Client()}).Check(context.Background())
+	if err != nil || rel == nil || rel.Version != "0.2.0" {
+		t.Fatalf("稳定通道应挑出 0.2.0：%+v %v", rel, err)
+	}
+}

@@ -263,9 +263,17 @@ fun TemplatePicker(store: WorkspaceStore, nav: Navigator, intoPage: String?, onD
             scope.launch {
                 try {
                     if (intoPage != null) {
-                        store.api.post("/api/templates/apply", mapOf("page" to intoPage, "template" to t.id))
+                        store.api.post("/api/templates/apply", mapOf("page" to intoPage, "template" to t.id, "mode" to "append", "tz" to java.util.TimeZone.getDefault().id))
                         onApplied()
-                    } else nav.push(Route.Page(store.createPage(templateId = t.id).id))
+                    } else {
+                        val r = store.api.post(
+                            "/api/templates/apply",
+                            mapOf("template" to t.id, "new_page" to mapOf("space_id" to store.currentSpaceId, "parent_id" to "", "title" to ""), "tz" to java.util.TimeZone.getDefault().id),
+                        )
+                        val pid = (r["page"] ?: r["meta"]).asObj().str("id").ifEmpty { r.str("page_id") }
+                        runCatching { store.loadTree(store.currentSpaceId, true) }
+                        if (pid.isNotEmpty()) nav.push(Route.Page(pid))
+                    }
                 } catch (e: RpcException) {
                     Toasts.error(errorText(e, s))
                 }

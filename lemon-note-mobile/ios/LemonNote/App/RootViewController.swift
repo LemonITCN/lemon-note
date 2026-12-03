@@ -113,10 +113,12 @@ final class RootViewController: UIViewController {
         let s = Session(workspace: ws)
         Session.activate(s)
         await s.start()
-        s.on("auth_required", owner: self) { [weak self] _ in
+        s.on("auth_required", owner: self) { [weak self, weak s] _ in
             guard let self else { return }
+            var w = ws
+            if let s { w.server = s.server }
             self.shellKind = ""
-            self.setChild(UINavigationController(rootViewController: LoginViewController(workspace: ws, onDone: { [weak self] in
+            self.setChild(UINavigationController(rootViewController: LoginViewController(workspace: w, onDone: { [weak self] in
                 Task { await self?.activate(ws) }
             })))
         }

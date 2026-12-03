@@ -213,3 +213,35 @@ fun ZoomableScene(scene: Scene, modifier: Modifier = Modifier, onTapItem: ((SIte
     }
 }
 
+
+/**
+ * 图表（§12.3 render.chart）：数据来源是数据库时先经工作区 `POST /api/charts/query` 取 ECharts option，再交给核心排版；
+ * 静态来源核心直接用 `data.source.option`。
+ */
+@Composable
+fun ChartScene(store: cn.lemonit.note.data.WorkspaceStore, data: Map<String, Any?>, width: Int, height: Int, modifier: Modifier = Modifier, fallback: @Composable (RenderResult.Error) -> Unit) {
+    val source = data["source"] as? Map<*, *>
+    val isDb = source?.get("kind") == "database"
+    val key = Json.canonical(data)
+    val option by produceState<Any?>(if (isDb) null else Unit, key) {
+        if (!isDb) return@produceState
+        value = try {
+            store.api.post("/api/charts/query", data)["option"] ?: emptyMap<String, Any?>()
+        } catch (e: RpcException) {
+            RenderResult.Error(e.message)
+        }
+    }
+    when (val o = option) {
+        null -> Box(modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) { Spinner(18.dp) }
+        is RenderResult.Error -> fallback(o)
+        else -> {
+            val p = HashMap<String, Any?>()
+            p["data"] = data
+            if (isDb) p["option"] = o
+            p["theme"] = themeName()
+            p["width"] = width
+            p["height"] = height
+            RenderedScene("render.chart", p, modifier, fallback = fallback)
+        }
+    }
+}

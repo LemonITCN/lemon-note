@@ -358,14 +358,25 @@ final class AgentViewController: UIViewController, UITableViewDataSource, UITabl
         guard ev["run_id"].string == nil || ev["run_id"].str == runID else { return }
         let seq = ev["seq"].intValue
         if seq > 0 && seq <= lastSeq { return }
-        if seq > 0 { lastSeq = seq }
+        if seq > 0 { lastSeq = seq; watchRetries = 0 }
         let x = ev["data"]
         switch ev["type"].str {
         case "user_message":
             if !messages.contains(where: { $0["id"] == x["id"] }) { messages.append(x) }
         case "assistant_start": live.text = ""; live.reasoning = ""; live.tools = []; live.retry = ""
-        case "text": live.text += x["text"].str
-        case "reasoning": live.reasoning += x["text"].str
+        // 流式正文与思考逐小段推来（text 是增量，§4.2 agent.watch）：拼接后只合并刷新进行中的那一行
+        case "text": live.text += x["text"].str; scheduleLiveRefresh(); return
+        case "reasoning": live.reasoning += x["text"].str; scheduleLiveRefresh(); return
+        case "watch_end":
+            // 订阅结束但没收到 run_done（例如连接中断）：退避后从最后一条续订（1、2、4…最多 30 秒），不轮询
+            if running {
+                let id = runID, delay = min(30.0, pow(2.0, Double(watchRetries)))
+                watchRetries += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, self.running, self.runID == id else { return }
+                    self.watch(id, after: self.lastSeq)
+                }
+            }
         case "step_reset": live.text = ""; live.reasoning = ""; live.tools = []
         case "retry": live.retry = "\(x["error"].str)，\(x["wait"].intValue)s"
         case "tool_start": live.tools.append(["call_id": x["call_id"], "name": x["name"], "title": x["title"], "status": "preparing"])
@@ -459,6 +470,24 @@ final class AgentViewController: UIViewController, UITableViewDataSource, UITabl
         if !errorText_.isEmpty { r.append(.error) }
         if messages.isEmpty && !running { r.append(.welcome) }
         return r
+    }
+
+    private var liveRefreshPending = false
+    private var watchRetries = 0
+
+    /// 流式增量合并到每 50 ms 刷新一次，只重配「进行中」那一行（逐条推送时不整表重载）。
+    private func scheduleLiveRefresh() {
+        if liveRefreshPending { return }
+        liveRefreshPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.liveRefreshPending = false
+            let rows = self.rows
+            guard let i = rows.firstIndex(where: { if case .live = $0 { return true }; return false }),
+                  self.table.numberOfRows(inSection: 0) == rows.count else { self.reload(scroll: true); return }
+            UIView.performWithoutAnimation { self.table.reloadRows(at: [IndexPath(row: i, section: 0)], with: .none) }
+            self.table.scrollToRow(at: IndexPath(row: rows.count - 1, section: 0), at: .bottom, animated: false)
+        }
     }
 
     private func reload(scroll: Bool) {

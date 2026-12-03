@@ -65,10 +65,13 @@ func (r *Release) Asset(name string) *Asset {
 	return nil
 }
 
-// Updater 查询最新正式版。
+// Updater 查询最新版本。
 type Updater struct {
 	APIURL string       // 空为 DefaultAPIURL
 	Client *http.Client // 空为 DefaultClient()
+	// Beta 为真时（客户端设置 update_channel = beta）GitHub 上标成预发布的版本也算，取版本号最大的；
+	// 否则只看正式版，版本号带预发布标记（-beta.1 等）的正式 Release 也跳过。
+	Beta bool
 }
 
 // UserAgent 是在线升级请求用的 User-Agent。
@@ -147,10 +150,13 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	}
 	var rel *Release
 	for _, body := range list {
-		if body.Draft || body.Prerelease || !strings.HasPrefix(body.TagName, "v") {
+		if body.Draft || (body.Prerelease && !u.Beta) || !strings.HasPrefix(body.TagName, "v") {
 			continue
 		}
 		v := strings.TrimPrefix(body.TagName, "v")
+		if !u.Beta && strings.ContainsRune(strings.SplitN(v, "+", 2)[0], '-') {
+			continue // 稳定通道不要预发布版本号
+		}
 		if !ValidVersion(v) || (rel != nil && Compare(v, rel.Version) <= 0) {
 			continue
 		}

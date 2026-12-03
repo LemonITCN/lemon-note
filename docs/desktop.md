@@ -861,7 +861,7 @@ Selection（偏移一律 UTF-16）：
 - 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
   - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
   - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
-  - 代码着色 `syntax.keyword|string|number|comment|function|type|operator|punct`（§12.6），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
+  - 代码着色 `syntax.keyword|string|number|comment|function|type|variable|operator|punct`（§12.6，颜色与网页版 editor.css 的 hljs 配色逐项一致：type 同 `.hljs-type` 用关键字色，variable 同 `.hljs-built_in` / `.hljs-variable`，operator / punct 网页版不着色取正文色 `text`；`render/syntax_css_test.go` 核对），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
 
 ### 12.3 方法清单
 
@@ -919,7 +919,7 @@ Selection（偏移一律 UTF-16）：
 
 ### 12.6 代码着色
 
-- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
+- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 9 类：`keyword`、`string`、`number`、`comment`、`function`（含类名）、`type`（类型关键字）、`variable`（内置名、变量，原来归在 type 里，第三轮拆出）、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
 - 归类以网页版 hljs 配色为准：hljs 的 keyword / literal / type 同色 → `keyword`；title / function / section / 标签名 → `function`；built_in / variable 与类名、类型关键字 → `type`；string、属性名、JSON / YAML 的键、diff 新增行 → `string`；number 与预处理（hljs meta）→ `number`；comment → `comment`。
 - 语言名：先按网页版 lowlight common 集合（37 种）的名字与别名表认（例如 `js` `ts` `golang` `c#` `yml` `toml` `html` `svg`），认出来的就是网页版会着色的语言；网页版不认识的名字再交给 chroma 自己的表（原生端多着色一些语言，例如 dockerfile，网页版显示为纯文本）；`text` / `plaintext` 与不认识的不着色。超过 512 KB 的代码不着色。
 
@@ -1144,7 +1144,7 @@ Selection（偏移一律 UTF-16）：
 - `lemon-note-desktop/windows/LemonNote.csproj`：net48、C# 12（PolySharp 补语言特性）、AnyCPU 一个 exe 跑 x64 与 ARM64；第三方只有 AvalonEdit；PDF 预览用系统自带的 `Windows.Data.Pdf`（经 `Microsoft.Windows.SDK.Contracts` 引用，不带额外 DLL）。清单声明 PerMonitorV2、长路径、Windows 10 1809 起。
 - 文案 `internal/desktop/strings/windows.{zh-CN,en}.json`（`win.*` 键，用词同 desktop.* 与网页版），编译时拷到 `Resources\strings`，核心起不来时启动失败页从这里取。
 - 纯逻辑（JSON、RPC 帧、分数索引、块账本、撤销、文本差异、高度索引、快捷键、模糊匹配、时区）在 `windows.tests`（.NET 8 xunit，链接同一份源码）里测；界面在 macOS 上只做编译检查。
-- `scripts/build-windows.sh`：交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
+- `scripts/build-windows.sh`：产物名 `LemonNote-Desktop-<版本>-windows-<x64|arm64>-setup.exe` / `-portable.zip`（与服务端的 `LemonNote-<版本>-windows-amd64` 系列区分，核心在线升级按这个名字找资产）；交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
 - 自测 `--selftest-ui <目录> [--vault <仓库>] [--rounds 50] [--switches 20]`：用临时数据目录启动真核心，主窗口放屏幕外，遍历页面、同一个大页面开关 50 次、切换工作区 20 次，前后完整 GC 比较私有内存（差 < 10 MB）与资源计数（页面视图、块视图、文本视图、Scene、位图、标签页回到起点），结果写 `report.json`，退出码 0 为通过。
 
 窗口与布局
@@ -1164,6 +1164,9 @@ Selection（偏移一律 UTF-16）：
 - 命令 id 用界面自带的表（`app.*`、`page.*`、`tab.*`、`pane.*`、`nav.*`、`view.*`、`right.*`、`daily.*`、`template.*`、`graph.open`、`agent.toggle`、`sidebar.toggle`、`editor.replace` 等），`cmd.list` 里 id 对得上的用核心的名字与默认快捷键覆盖。
 - `edit.apply` 回 `not_implemented` 时，块级操作（在下面添加、删除、复制、上下移动、移到某处、粘贴纯文本与文件）在界面里做简化处理并照常提交，同时轻提示一次「核心还不支持」；文本内命令不做本地兜底。
 - `render.*`、`mindmap.edit`、`whiteboard.edit / hit`、`code.tokens` 回 `not_implemented` 时：重内容显示源码与「这个构建还不能在本机绘制」占位（可编辑源码），代码块不着色；接上后无需改界面。
+- `install_kind`：程序目录有 `unins*.exe` 报 `installer`；否则核心在旁边且没有 `LemonNote.pdb` 报 `portable`；开发目录不报（不提供在线安装）。
+- `server.state` 单独记在工作区的服务器状态上（按 `seq` 丢旧的），不覆盖引擎状态；`auth_required` 时清掉账号显示登录入口，重新 `connected` 时重新载入；`ws.list` 的 `server` 字段同样处理。
+- 图谱节点标题按核心的 `label_zoom` 显示（缩放 ≥ 它才画，0 总是画）；白板工具与视图图标用 `wb:*`、`view:fit`，另有抓手工具（H）。
 - Scene 指令额外认 `t`（文字）、`k`（字形）与 SVG 路径字符串 `d`；白板编辑操作名按 `whiteboard.edit`：`create / move / resize / rotate / set_style / set_text / delete / duplicate / group / ungroup / layer / align / distribute`。
 - 在线状态偏移按 §15.1 口径从叶子编号与叶子内 UTF-16 偏移换算，行内原子按 U+FFFC 计 1；顶层原子块偏移恒为 0。
 
@@ -1237,24 +1240,26 @@ lemon-note/
 ```
 
 - 产物：macOS 通用 DMG（arm64 + x86_64）；Windows x64 / ARM64 安装包与免安装 zip；Linux x86_64 / aarch64 的 deb、rpm、tar.gz（AppImage 可选）。核心按平台编译后放进各自安装包。
-- 发布：随服务端同一个 Release（每次推送 main 全部通过即发布，同 spec §15），客户端资产名 `LemonNote-<版本>-<平台>-<架构>.<扩展名>`。
+- 发布：随服务端同一个 Release（每次推送 main 全部通过即发布，同 spec §15）。原生客户端资产一律 `LemonNote-Desktop-<版本>-<平台>-<架构>.<扩展名>`：`macos-universal.dmg`、`windows-<x64|arm64>-setup.exe`、`windows-<x64|arm64>-portable.zip`、`linux-<x86_64|aarch64>.<deb|rpm|tar.gz|AppImage>`；安卓 `LemonNote-Android-<版本>.apk`；Wails 托盘版服务端的 `LemonNote-<版本>-…` 不变（两者靠 `-Desktop-` 区分，在线升级只认前者）。
+- CI（`.github/workflows/build.yml`，模块 C 接线，脚本归各端模块）：`desktop-macos`（macos 运行器，`lemon-note-desktop/scripts/build-macos.sh` 出 DMG，核心自测）、`desktop-windows`（windows 运行器，`build-windows.sh --arch all --installer --test`：核心按架构交叉编译、net48 界面、Inno Setup，x64 / ARM64）、`desktop-linux`（ubuntu x86_64 与 ubuntu-arm aarch64，跑 `lemon-note-desktop/scripts/build-linux.sh`，要求出 deb / rpm / tar.gz；脚本进 main 之前这个任务只提示跳过）、`android`（`build-android.sh release`）、`ios`（`build-ios.sh Release` 未签名构建检查，不出资产）。全部通过才发布；版本号带 `-`（如 `0.2.0-beta.1`）时发成 GitHub 预发布。配置了 `RELEASE_SIGNING_KEY` 时公钥编进各端核心（`ln_ldflags`），`SHA256SUMS` 覆盖全部资产并签出 `SHA256SUMS.sig`。macOS 客户端的公证步骤目前允许失败（打包脚本用 `--timestamp=none` 签名，公证要求安全时间戳）。
 - 在线升级：照 Lemi §11.4（Ed25519 签名清单、后台下载、替换重启），签名私钥放仓库 Secrets，没配置时关闭在线升级。
 - 签名：macOS 有证书就签名公证，没有就临时签名；Windows 有证书就签。
 
 - 在线升级实现说明（模块 C，`internal/selfupdate` + `internal/desktop/update*.go`；协议、字段、联网规则、错误码与界面流程照 Lemi §11.4，下面只写不同之处）：
   - 签名与公钥：Release 附带 `SHA256SUMS` 与 `SHA256SUMS.sig`（Ed25519 签 `SHA256SUMS` 原始字节，内容是签名的标准 base64）。公钥构建时经 `-ldflags "-X github.com/LemonITCN/lemon-note/lemon-note-service/internal/selfupdate.releasePublicKey=<base64>"` 写入，`scripts/lib.sh` 的 `ln_ldflags` 在设置了 `LEMON_NOTE_RELEASE_PUBKEY` 时自动加上。CI：仓库 Secret `RELEASE_SIGNING_KEY`（32 字节种子的 base64，`go run ./internal/selfupdate/releasesign keygen <目录>` 生成）存在时，`cli`、`macos` 任务用 `releasesign pubkey` 算出公钥编进核心，`release` 任务用 `releasesign sign` 签出 `SHA256SUMS.sig` 一起上传；没配置时跳过。私钥用于正式发布后不要更换（换了以后旧客户端验不过新签名，只能手动下载）。
   - 没有公钥的构建（本机开发版、没配 Secret 的 CI）：`update.check` / `update.download` / `update.apply` 一律回 `update_unavailable`（`extra.reason = "unsigned_build"`），不联网；`core.hello` 的 `update_enabled: false`（有公钥且不是移动模式时为 `true`）。移动模式下 `update.*` 回 `unsupported`。
-  - 版本：GitHub `LemonITCN/lemon-note` 版本列表里 `v*` 标签中版本号最大的正式版（草稿、预发布不算；CI 构建号版本 `0.1.0.42` 按数字段比较）。不接受降级与同版本。设置 `update_channel` 目前不起作用，自动检查只看 `check_update`。
-  - 安装包与安装方式（`install_kind` 新增 `appimage`；文件名与 `build.yml` 发布的一致，`<架构>` 为 `amd64` / `arm64`）：
+  - 版本：GitHub `LemonITCN/lemon-note` 版本列表里 `v*` 标签中版本号最大的正式版（草稿、预发布不算；CI 构建号版本 `0.1.0.42` 按数字段比较）。不接受降级与同版本。客户端设置 `update_channel`：`stable`（默认）只看正式版，版本号带预发布标记的也跳过；`beta` 连 GitHub 预发布一起比，取版本号最大的；`off` 不自动检查（用户点「检查更新」仍按正式版查）。换了通道后上次的查询结果作废、下次立即重新查询。自动检查还受 `check_update` 控制。
+  - 安装包与安装方式（`install_kind` 共七种：`app_bundle`、`installer`、`portable`、`deb`、`rpm`、`tarball`、`appimage`——Linux 界面按自己的安装方式在 `core.hello` 里报告，从 AppImage 运行时报 `appimage`；文件名与各端打包脚本逐字一致，Go 的 `amd64` / `arm64` 在 Windows 写成 `x64` / `arm64`、Linux 写成 `x86_64` / `aarch64`）：
 
 | install_kind | 安装包 | 安装办法 |
 |---|---|---|
-| `app_bundle` | `LemonNote-<版本>-macos-universal.dmg` | 挂载 DMG，拷出 `LemonNote.app`，代码签名须与当前 .app 同一签名身份，新核心 `Contents/Helpers/lemon-note-core version` 对得上，原子交换后 `open` 重新打开 |
-| `installer` | `LemonNote-<版本>-windows-<架构>-setup.exe` | 静默运行（Inno Setup 参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /LOG=…`），再打开 `LemonNote.exe` |
-| `portable` | `LemonNote-<版本>-windows-<架构>.zip` | 解压到程序目录旁的临时目录，须有 `LemonNote.exe` 与 `lemon-note-core.exe` 且新核心版本对，整目录交换后打开 |
-| `appimage` | `LemonNote-<版本>-linux-<架构>.AppImage` | 位置取 AppImage 运行时设的 `APPIMAGE`（核心在 `APPDIR` 下的相对路径经 `--core` 传给替换程序）；新文件拷到原文件旁，`--appimage-extract <核心路径>` 解出核心检查版本，再改名替换原 `.AppImage`，打开新的 |
-| `deb` | `lemon-note_<版本>_<架构>.deb` | 下载校验后给出 `sudo apt install '<路径>'`（没有 apt 时 `sudo dpkg -i`），`action: manual` |
-| `rpm` / `tarball` | 不发布 | `can_install: false`，`reason` 提示到官网下载 |
+| `app_bundle` | `LemonNote-Desktop-<版本>-macos-universal.dmg` | 挂载 DMG，拷出 `LemonNote.app`，代码签名须与当前 .app 同一签名身份，新核心 `Contents/Helpers/lemon-note-core version` 对得上，原子交换后 `open` 重新打开 |
+| `installer` | `LemonNote-Desktop-<版本>-windows-<x64\|arm64>-setup.exe` | 静默运行（Inno Setup 参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /LOG=…`），再打开 `LemonNote.exe` |
+| `portable` | `LemonNote-Desktop-<版本>-windows-<x64\|arm64>-portable.zip` | 解压到程序目录旁的临时目录，须有 `LemonNote.exe` 与 `lemon-note-core.exe` 且新核心版本对，整目录交换后打开 |
+| `tarball` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.tar.gz` | 解压到程序目录旁的临时目录，须有界面程序 `LemonNote` 与 `lemon-note-core` 且新核心版本对，整目录交换后打开（Linux 客户端的目录布局以它的打包脚本为准，进 main 后核对） |
+| `appimage` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.AppImage` | 位置取 AppImage 运行时设的 `APPIMAGE`（核心在 `APPDIR` 下的相对路径经 `--core` 传给替换程序）；新文件拷到原文件旁，`--appimage-extract <核心路径>` 解出核心检查版本，再改名替换原 `.AppImage`，打开新的 |
+| `deb` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.deb` | 下载校验后给出 `sudo apt install '<路径>'`（没有 apt 时 `sudo dpkg -i`），`action: manual` |
+| `rpm` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.rpm` | 下载校验后给出 `sudo dnf install '<路径>'`（或 zypper / `rpm -U`），`action: manual` |
 
   - 替换程序：`lemon-note-core desktop-update --data … --kind … --package … --sha256 … --version … --target … [--core …] --wait-pid <界面> --wait-pid <核心> [--relaunch …]`，由 `update.apply` 把核心拷到 `<数据目录>/update/helper-*/` 后独立启动（Unix 新会话、Windows 脱离控制台与作业对象）；同一时间只运行一个（`update/helper.lock`）。流程：等界面与核心退出（最多 10 分钟）→ 再核对 SHA-256、拒绝降级 → 按上表安装（检查都在临时目录里做，失败保留原程序）→ 写 `update/last.json`（`{ok, from, to, message, at}`，`message` 只有中文）→ 重新打开 → 删掉自己。日志 `<数据目录>/logs/update.log`。核心下次启动时读走 `last.json`，`core.hello` 带 `updated: {from, to, at}` 或 `update_error: {version, message, at}`，并清理用过的替换程序、半截文件与不比当前新的安装包。
   - 下载进度：`update.download {op}` 发 `file.progress {op, done, total, finished?}`（最多每 100 毫秒一次）。
@@ -1336,27 +1341,19 @@ lemon-note/
 - 代码：`lemon-note-mobile/ios/LemonNote/`（UIKit 界面）+ `lemon-note-mobile/ios/Packages/LemonNoteShared/`（SwiftPM 纯逻辑包：JSON、RPC 客户端、设计令牌、图标路径、Scene 绘制、分数索引、块文档与行内内容、块同步账本、撤销栈、Markdown 简易解析、模糊匹配、LRU；iOS 与 macOS 共用，`swift test` 在 Mac 上跑单元测试）。
 - 工程由 `lemon-note-mobile/scripts/gen-xcodeproj.py` 生成（不依赖 XcodeGen；用 Xcode 16 起的「文件系统同步文件夹」，增删源文件不用改工程）。`lemon-note-mobile/build/core/LemonNoteCore.xcframework`（`build-mobilecore.sh ios` 产出）存在时才链接，代码里 `#if canImport(LemonNoteCore)`，没有核心时界面照常编译、启动时提示。
 - 一键构建：`lemon-note-mobile/scripts/build-ios.sh [Debug|Release]`（缺核心先编核心 → 生成工程 → 共享包单元测试 → generic iOS 真机与模拟器 SDK 两次 xcodebuild；没有证书时 `CODE_SIGNING_ALLOWED=NO`，设了 `DEVELOPMENT_TEAM` 才签名）。
-- 文案：构建阶段把 `web.*`、`desktop.*`、`ios.*` 三层 JSON 复制进应用包 `strings/`，核心 `core.strings` 就绪前兜底；核心返回的表里缺 `ios.*` 键时用包里的补上。**需要核心把 `ios`、`android` 加进 `strings.go` 的 UIs，合并 `<ui>.<lang>.json`。**
+- 文案：构建阶段把 `web.*`、`desktop.*`、`ios.*` 三层 JSON 复制进应用包 `strings/`，只在核心就绪前（启动画面、核心起不来的提示）使用；就绪后一律以 `core.strings` 为准（核心已合并 `ios.<lang>.json`）。
 
-**核心启动配置与密钥（钥匙串）**
+**核心启动配置与机密主钥（钥匙串）**
 
-- `Start` 的 configJSON 除 §19.2 的字段外还带：`ui: "ios"`、`temp_dir`、`secrets_key`。核心忽略不认识的字段。
-- （已统一为 §19.2 的 `secrets_key` 做法）机密主钥存 iOS 钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移），核心用它加密 `secrets/`。
+- `Start` 的 configJSON：`ui: "ios"`、`data_dir`、`cache_dir`、`temp_dir`、`lang`、`hostname`、`secrets_key`（§19.2）。
+- 机密主钥：首次启动用 `SecRandomCopyBytes` 生成 32 字节，存钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移），写入后读回一致才交给核心；核心用它加密 `secrets/`。界面不经手设备令牌，没有明文 `secrets` 与 `secrets.changed`。
 
-**新增 / 补充的 RPC（需要核心实现，iOS 已按此调用）**
+**用到的核心接口（以 §4.2 为准，这里只记 iOS 的用法）**
 
-| 方法 / 事件 | 参数 / 内容 | 说明 |
-|---|---|---|
-| `page.open` / `page.close` | `{ws, page}` | （统一后代替 `ws.sub` / `ws.unsub`）订阅一页的块直推与在线状态；页面关闭时退订 |
-| `ws.send` | `{ws, type, data}` | 经实时连接发消息：`presence`（§9.5）、`client_tool_result`（§7.6） |
-| `agent.watch` / `agent.unwatch` | `{ws, run_id, after, conversation_id?}` | 同 Lemi §4.6：登记后从 `after` 补发，之后实时推；事件经 `ws.event`，`msg.type = "run_event"`，`msg.data = {run_id, seq, type, data}`（内容同网页版 SSE 事件） |
-| `api.save` | `{ws, path, query?, to, name?}` → `{path}` | 把一个接口的二进制响应（导出 `/api/pages/{id}/export`）流式存到本机目录，返回文件路径；界面用系统分享面板保存 |
-| `server.login` | `{ws, username, password, device_name}` → `{stage}` | `stage`：`done` / `mfa`（或 Lemi 的 `totp`）/ `totp_setup` / `must_change_password` |
-| `server.mfa` / `server.totp_setup` / `server.totp_confirm` / `server.change_password` | `{ws, code}` / `{ws}` → `{secret, uri, qr}` / `{ws, code}` → `{recovery_codes, stage}` / `{ws, old, new}` → `{stage}` | 照 Lemi §6 |
-| `server.trust` | `{url, fingerprint}` | 添加前确认自签名证书（`ws.add_server` 回 `tls_untrusted` 时） |
-| `ws.add_server` | `{url, cache_mode, cache_limit_mb?}` → `{ws: Workspace}` | 移动端不传 `folder`；`full` 在移动端是「全部离线可用」，副本放数据目录、**不投影成 Markdown 文件** |
-| `ws.remove` | `{ws, force?}` | 有外箱时回 `pending_changes`（`extra.count`），界面二次确认后带 `force: true` |
-| `import.start` | 另带 `space_id` | 导入到当前空间（`parent_id` 为当前打开的页面，可空） |
+- 实时：页面打开时 `page.open {ws, page}`、关闭时 `page.close`（同一页多处打开按引用计数）；自己的光标 `presence.send {ws, page, state}`；`client_tool_result` 等其他实时消息用 `ws.send {ws, type, data}`。
+- 连接状态：`server.state {ws, seq, state, stage, user, username, error}`，`seq` 比已知旧的丢弃；`ws.list` 的服务器工作区读 `server` 同形字段。`auth_required` 回到登录页（带上次的账号名），`connecting` / `offline` 时侧栏同步标记按离线显示，从别的状态变成 `connected` 时刷新空间、页面树、书签与未读数；「设置 → 工作区与同步」显示连接状态与错误。
+- 智能体：`agent.watch {ws, run_id, after, conversation_id}` 逐条推送，`text` / `reasoning` 是增量，界面拼接并合并到每 50 ms 只刷新进行中的那一行；收到 `watch_end` 而运行还没结束（没收到 `run_done`）时按 1、2、4…最多 30 秒退避续订，不轮询。
+- 其他：`api.save`（导出存文件后用系统分享面板）、`server.login {ws, username, password, device_name}` 与两步验证阶段 `totp` / `totp_setup`、`server.trust`、`ws.add_server`（移动端不传 `folder`）、`ws.remove`（有外箱时 `pending_changes`，二次确认后 `force: true`）、`import.start`（带 `space_id`）、`sync.flush_all`。
 
 **编辑与同步（按 §9.7、§11、§15.1 对齐）**
 
@@ -1365,12 +1362,12 @@ lemon-note/
 - 全部编辑命令按 §11.2 的命令名与参数调 `edit.apply`（`split`、`soft_break`、`backspace`（只在叶子开头发）、`indent`、`outdent`、`input`、`slash {key, range}`、`pick {kind, id?, date?, title?, range}`、`turn_into {type}`、`set_color`、`set_attrs {attrs}`（节点选区）、`toggle_task` / `toggle_open`（单元第一个叶子上的文本选区）、`duplicate`、`delete_blocks`、`move_up` / `move_down`、`move_to {target, side}`（窗口取源到目标整段）、`toggle_mark`、`set_mark`（批注 `comment`）、`set_link`、`clear_format`、`inline_math`、`paste`、`insert_block`、`table {op}`）；复制用 `edit.copy`（内部块放进剪贴板类型 `cn.lemonit.note.blocks`，粘贴时作 `paste.blocks`），撤销三方合并用 `edit.merge3`。请求带 `marks`（当前继续输入标记）与 `lang`；结果 `noop` 时不动，`marks` 用作光标处继续输入的格式。
 - 快捷输入：只有 `edit.config.input_triggers` 里的字符（空格、`* _ ~ \` $ -`、不换行空格）且本地判断「可能触发规则」时才把这个字符交给 `input`（核心负责插入并套规则），否则本地直接输入，打字不等往返。`/`、`@`、`[[` 由界面识别后打开选择器，选中后 `slash` / `pick`（`[[` 新页面用 `pick {kind: new_page}`，按副作用建好页面再 `pick {kind: page}`）。
 - 副作用按 §11.3 处理：`choose_file` / `upload`（选图片 / 文件上传后 `set_attrs` 写回 `src`）、`edit_node`（网址弹输入框，公式与代码类进源码编辑）、`open_slash`、`open_picker`、`create_page` / `create_database`（按 `then` 调 `insert_block` 或 `pick`）、`duplicate_page`、`move_to_page`（块操作接口追加到目标页面末尾，新 id）。
-- 核心回 `not_implemented` 时只有不涉及编辑语义的结构操作在界面本地完成：`set_attrs`、`toggle_task`、`toggle_open`、`delete_blocks`、`duplicate`、`insert_block`，以及 `move*`（只改顺序）；其余命令提示错误。删除评论线程后去掉正文里的批注标记由界面只去这一个线程的标记（不影响别的线程），作为普通编辑提交。
+- 编辑语义与绘制都在 mobilecore 里（§19.2），主路径上没有界面侧兜底：`edit.apply` 出错时提示并保持原样，斜杠菜单清单只取 `edit.slash_items`。删除评论线程后去掉正文里的批注标记由界面只去这一个线程的标记（不影响别的线程），作为普通编辑提交。
 - 撤销栈按 §11.6：一步记受影响块的前后内容、页面顺序与选区（连续输入 500 ms 合并），撤销时现在仍等于「之后」就直接换回，否则 `edit.merge3`，合不干净的块放弃撤销并轻提示；结果经块操作接口提交。
 
-**在线状态**：按 §15.1 的口径发送 `presence {page, state: {block, anchor, head, name, color}}`（偏移是块内序列偏移：每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子节点计 1，共享包 `DocModel.blockOffset` / `leafOffset` 换算），每 10 秒重发当心跳，离开页面发 `state: null`，收到陌生连接立即回发；也接受 `presence.list`。接收的消息需带 `conn`（或 `conn_id`）区分连接，30 秒无更新视为离开。
+**在线状态**：按 §15.1 的口径用 `presence.send` 发 `state: {block, anchor, head, name, color}`（偏移是块内序列偏移：每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子节点计 1，共享包 `DocModel.blockOffset` / `leafOffset` 换算），每 10 秒重发当心跳，离开页面发 `state: null`，收到陌生连接立即回发。收到的 `presence {page, conn, user, state}` 按 `conn` 区分（同一用户多台设备各一个光标），首次发送后收到的 `presence.list {page, peers: [{conn, user, state}]}` 同样处理；30 秒无更新视为离开。
 
-**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；书签用 `/api/bookmarks`（老服务器退回 `/api/favorites`），侧栏按分组显示，块菜单可「添加到书签」；日记 `POST /api/daily {space, date?, direction?, tz}`（上一篇 / 下一篇以当前日记标题为日期）；模板 `GET /api/templates?space=`、插入 `POST /api/templates/apply {template, page, tz}`、新建 `{template, new_page, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；客户端设备 `GET/DELETE /api/me/devices`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`（服务器没有时按 §15.1 由界面改写块，iOS 暂未做这条退路）；白板缩略图 `render.whiteboard` 的 `viewport` 可写 `{fit: true, w, h}`（核心按内容自适应）；`whiteboard.edit` 用到的 `op`：`create {type, x, y, w, h | points | text}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, style}`、`set_text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 可额外返回 `selected`（新建节点的 id）。
+**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；书签用 `/api/bookmarks`（老服务器退回 `/api/favorites`），侧栏按分组显示，块菜单可「添加到书签」；日记 `POST /api/daily {space, date?, direction?, tz}`（上一篇 / 下一篇以当前日记标题为日期）；模板 `GET /api/templates?space=`、插入 `POST /api/templates/apply {template, page, tz}`、新建 `{template, new_page, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；客户端设备 `GET/DELETE /api/me/devices`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`（服务器没有时按 §15.1 由界面改写块，iOS 暂未做这条退路）；白板缩略图 `render.whiteboard` 不带 `viewport`（核心画全部内容，场景 = 内容外框加边距），界面按宽高等比缩进块里；全屏白板打开时按内容外框「适应窗口」，工具图标用 `wb:*`，视图菜单 `view:fit`（适应窗口，最多 100%）/ `view:fill`（放大到窗口）；`whiteboard.edit` 用到的 `op`：`add {type, x, y, w, h | points, id?}`（文字先 `add` 空文字再 `text {id, text}`）、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`style {ids, strokeColor…}`、`text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 返回的 `selected` 用作编辑后的选中节点。图谱节点按 `label_zoom` 决定是否画标题（当前缩放比例 ≥ 它；高亮节点及邻居、局部图谱中心总是画），`bounds` 是 `[minX, minY, maxX, maxY]`。
 
 **界面布局**
 
@@ -1380,15 +1377,15 @@ lemon-note/
 - 资源计数（§14.8）在「设置 → 关于与诊断」：存活的页面、编辑器、块视图、文字叶子、原子视图、Scene 视图、位图缓存、事件订阅数与内存占用。
 ### 19.6 Android 实现说明（模块 K 的决定）
 
-- **工程**：`lemon-note-mobile/android`（Gradle Wrapper 8.13、AGP 8.10、Kotlin 2.1.20、Compose BOM 2025.04.01，minSdk 26 / targetSdk 36，包名 `cn.lemonit.note`），依赖只有 AndroidX、Compose、WorkManager 与 kotlinx-coroutines；JSON 自带极简解析器（不用 org.json，便于 JVM 测试）。`lemon-note-mobile/scripts/build-android.sh [debug|release|bundle|test]` 先跑 `build-mobilecore.sh android` 把 aar 放进 `app/libs/`（不进仓库），再出 APK / AAB 到 `lemon-note-mobile/build/android/`；只打 arm64-v8a、armeabi-v7a。核心类经反射加载（`cn.lemonit.note.core.mobilecore.Mobilecore`），没有 aar 时照常编译，启动显示「核心未打包」。release 开 R8（保留 `cn.lemonit.note.core.mobilecore.**`、`go.**`）。发布签名读环境变量 `LEMON_NOTE_KEYSTORE`（PKCS12 文件）、`LEMON_NOTE_KEYSTORE_PASSWORD`、`LEMON_NOTE_KEY_ALIAS`（`scripts/make-signing-key.sh` 生成），没有时用调试签名。版本号 `0.1.<提交数>`，versionCode `1000 + 提交数`。
+- **工程**：`lemon-note-mobile/android`（Gradle Wrapper 8.13、AGP 8.10、Kotlin 2.1.20、Compose BOM 2025.04.01，minSdk 26 / targetSdk 36，包名 `cn.lemonit.note`），依赖只有 AndroidX、Compose、WorkManager 与 kotlinx-coroutines；JSON 自带极简解析器（不用 org.json，便于 JVM 测试）。`lemon-note-mobile/scripts/build-android.sh [debug|release|bundle|test]` 先跑 `build-mobilecore.sh android` 把 aar 放进 `app/libs/`（不进仓库），再出 APK / AAB 到 `lemon-note-mobile/build/android/`（资产名 `LemonNote-Android-<版本>.apk`）；只打 arm64-v8a、armeabi-v7a。核心类经反射加载（`cn.lemonit.note.core.mobilecore.Mobilecore`），没有 aar 时照常编译，启动显示「核心未打包」。release 开 R8（保留 `cn.lemonit.note.core.mobilecore.**`、`go.**`）。发布签名读环境变量 `LEMON_NOTE_KEYSTORE`（PKCS12 文件）、`LEMON_NOTE_KEYSTORE_PASSWORD`、`LEMON_NOTE_KEY_ALIAS`（`scripts/make-signing-key.sh` 生成），没有时用调试签名。版本号 `0.1.<提交数>`，versionCode `1000 + 提交数`。
 - **Start 的 configJSON**：另加 `secrets_key`（base64 的 32 字节机密主钥）。主钥由 Android Keystore 里不可导出的 AES-256-GCM 密钥包裹后存在应用的 `noBackupFilesDir`，核心用它加密 `secrets/` 里的设备令牌（相当于 Windows 的 DPAPI）；换机、恢复备份都解不开，令牌失效后重新登录。`hostname` 取「厂商 型号」。数据目录 `filesDir/core`、缓存 `cacheDir/core`；云备份与设备迁移排除全部数据。
-- **界面需要核心提供、契约里没写全的方法**（与桌面端共用，签名照 Lemi）：`server.login {ws, username, password}` / `server.mfa {ws, code}` / `server.totp_setup {ws}` / `server.totp_confirm {ws, code}` / `server.change_password {ws, old, new}` / `server.logout {ws}` / `server.trust {url, fingerprint}`，返回 `{stage}`；`server.state` 事件带 `ws`；`ws.list` 的 Workspace 带 `server: {state, stage, user, username}`。实时订阅用 `page.open` / `page.close {ws, page}`（统一后代替 `ws.subscribe` / `ws.unsubscribe`）、`ws.send {ws, type, data}`（发 `presence`、`client_tool_result`）。`agent.watch` / `agent.unwatch {ws, run_id, after, conversation_id?}`，运行事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}` 推来；没有时界面每 1.5 秒拉一次会话。
-- **文案**：`internal/desktop/strings/android.{zh-CN,en}.json`（键前缀 `android.`），其余直接用网页版词条。核心合并文案时需要把 `android` / `ios` 加进平台列表（目前只认 macos / windows / linux）；核心没接上前用打包进 assets 的同一份 JSON 兜底，图标同理（解析网页版 `icons.ts`）。JVM 测试检查源码用到的键在两个文件里齐全。
+- **核心方法**（第二轮已全部由核心提供，签名见 §4.2）：`server.login {ws, username, password, device_name}`（device_name 为「厂商 型号」）/ `server.mfa` / `server.totp_setup` / `server.totp_confirm` / `server.change_password {ws, old, new}` / `server.logout` / `server.trust`；`server.state` 状态词 connected / connecting / offline / auth_required，带 `ws`、`seq`、`stage`、`user`，按 `seq` 取新；`ws.list` 的服务器工作区带 `server: {seq, state, stage, user, username, error}`。实时订阅用 `page.open` / `page.close {ws, page}`（界面按页面引用计数），在线状态用 `presence.send {ws, page, state}`，其余实时消息用 `ws.send {ws, type, data}`（`client_tool_result`）。智能体用 `agent.watch` / `agent.unwatch`，事件经 `ws.event` 的 `run_event` 逐条增量推送；收到 `watch_end` 而运行没结束时按最后的 `seq` 重新订阅，`not_found` 视为运行已结束，只有核心没有该方法（`not_implemented`）时才退回拉会话。渲染（`edit.*`、`render.*`、`code.tokens`、`core.icons`、`core.palette`、`graph.get`）已在 mobilecore 里；文案平台列表已含 `android`。
+- **文案**：`internal/desktop/strings/android.{zh-CN,en}.json`（键前缀 `android.`），其余直接用网页版词条。核心没接上前用打包进 assets 的同一份 JSON 兜底，图标同理（解析网页版 `icons.ts`）。JVM 测试检查源码用到的键在两个文件里齐全。
 - **编辑器**：每个文本叶子一个 `EditText`（AndroidView），按叶子展开成行（列表标记、折叠箭头、引用竖线、标注框底色；平板上分栏并排、手机竖排；表格是可横向滚动的网格）。输入回车 / 行首退格 / 行尾 Delete / Tab 走 `edit.apply`；软键盘的 `commitText("\n")` 与硬件键都拦截。快捷输入：只有输入的字符在 `input_triggers` 里且本地预判可能命中时，才以「按键前的块」调 `input`，结果有 `rule` 且这期间没有再输入才套用。`/`、`@`、`[[` 在本地按 `edit.trigger` 的规则识别，选中后调 `slash` / `pick`（带 `range`）。不发 `edit.text`（核心每个请求一个协程，细粒度输入的顺序无法保证），改为 150 ms 合并后 `put`，**每个 put 带 `base_data`（上次确认的块内容）与 `base_seq`**；结果带 `data` 时以它为已确认内容，与提交不同就原地换成它（光标按文字差异映射）。顶层块拖动排序在界面本地改顺序，位置由提交时的最长递增子序列重新分配。远端改动：本地没提交的块不替换，输入法组字期间推迟到组字结束。撤销栈界面持有，与 §11.6 一致（他人改过的块走 `edit.merge3`）。
-- **在线状态**：`presence` 的 `state` 为 `{block, leaf, anchor, head, name, color}`（多了 `leaf`：偏移是该文本叶子里的 UTF-16 偏移）；协作者光标画在 EditText 上，顶栏显示头像，点头像滚到对方所在块。
-- **重内容**：Scene 用 `android.graphics.Canvas` 画（含 `image`、`glyph`、`rule: evenodd`）。调用约定：`render.math {latex, display, size, color, theme}`；`render.whiteboard` 的 `viewport` 缩略图用 `{fit: true, w, h}`；`whiteboard.edit` 用到的 op：`create {type, x, y, w, h, points?, text?}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, strokeColor}`；`mindmap.edit` 用到 `add_child` / `add_sibling` / `delete` / `set_text` / `toggle_collapse`（args `{id, text?}`），`render.mindmap` 返回 `{scene, nodes}`。思维导图在核心没接上绘制时退回大纲编辑（本地改同一份 `{root}` 数据）。`graph.get` 没接上时直接调服务器 `GET /api/graph`，布局没注入（`laid_out: false`）时先排成圆。
+- **在线状态**：按 §15.1 口径发 `{block, anchor, head, name, color}`，偏移是块内序列偏移（每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子计 1，顶层原子块恒为 0），由叶子编号与叶子内偏移换算（`Doc.blockOffset` / `leafOffset`）；进页面立即发、之后每 10 秒心跳，离开页面发 `state: null`，出现陌生 `conn` 时立即回发，也接受 `presence.list`。协作者光标画在 EditText 上，顶栏显示头像，点头像滚到对方所在块。
+- **重内容**：Scene 用 `android.graphics.Canvas` 画（含 `image`、`glyph`、`rule: evenodd`），图标部件认 `sw` 线宽。白板按 §12.7：缩略图不带 `viewport`；`whiteboard.edit` 用 `add {type, x, y, w, h}`（线 / 箭头 / 画笔的 `points` 相对 `x, y`）、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`style {ids, strokeColor}`；工具与视图图标用 `wb:*`、`view:fit` / `view:fill`（按元素外框算视口）。思维导图按 §12.8：`mindmap.edit` 用 `add_child` / `add_sibling` / `delete {ids}` / `set_text` / `toggle_collapse` / `set_layout`，返回的 `selected` 作为新选中；核心没接上绘制时退回大纲编辑。图表数据来源是数据库时界面先 `POST /api/charts/query` 取 option 再 `render.chart`。图谱 `graph.get` 带 `theme`，标题按节点 `label_zoom` 显示，`bounds` 认 `[minX, minY, maxX, maxY]`；没有 graph.get 时直接调服务器 `GET /api/graph`。
 - **附件**：相册 / 文件用系统文件选择器（GetContent），相机用 TakePicture（FileProvider，不申请相机权限），先复制到 `cacheDir/core/upload/` 再 `api.upload`；预览：图片（双指缩放）、PDF（PdfRenderer 逐页按屏宽渲染）、音视频（系统 VideoView + MediaController）、文本；其余「用其他应用打开」（复制到 `cacheDir/core/share/` 经 FileProvider）。从别的应用分享文字 / 文件进来存成新页面。
-- **导出**用 `api`（`via: "server"`）取 `GET /api/pages/{id}/export`，按 `$base64` / `$text` 解码后用系统「保存到」写文件；导入用 `import.start {ws, kind, source_path, parent_id, space_id}`，源文件从文件选择器复制到缓存目录。
+- **导出**用 `api.save {ws, path: "/api/pages/{id}/export", query, to: <缓存目录>}` 流式存成文件，再用系统「保存到」复制过去（不经 base64）；导入用 `import.start {ws, kind, source_path, parent_id, space_id}`，源文件从文件选择器复制到缓存目录。从模板新建页面用 `POST /api/templates/apply {template, new_page: {space_id, parent_id, title}}`，插入模板用 `{template, page, mode: "append"}`。
 - **内存**（§14.8、§19.3）：位图按显示尺寸解码，LRU 上限 32 MB，按页面登记，离开页面立即释放；Scene 缓存 24 张；`onTrimMemory`（Activity 与 Application）清位图与 Scene 缓存并调 `core.trim_memory`。「设置 → 关于 → 诊断」显示存活的页面视图、块视图、Scene、位图数量与核心日志。
 - **后台补传**：应用进入后台（`onStop`）排一次 WorkManager 任务（要求联网、指数退避），任务里必要时在后台拉起核心，调 `sync.flush_all {timeout_ms: 25000}`，没推完就重试。
 - **版式**：宽度 ≥ 840 dp 用桌面式三栏（竖条 52 + 智能体面板 380 + 侧栏 272 + 主区 + 右侧面板 320），否则手机版式（底部首页 / 搜索 / 收件箱 / 新建，左侧抽屉页面树）。菜单在手机与平板上一律是底部面板。平板接键盘时 Ctrl+O 快速切换、Ctrl+P / Ctrl+K 命令面板，文本里 Ctrl+B/I/U/E/Z/Y/D、Tab、Shift+Tab、方向键跨块。

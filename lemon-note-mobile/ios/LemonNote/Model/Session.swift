@@ -22,6 +22,8 @@ final class Session {
     private(set) var users: [String: UserInfo] = [:]
     private(set) var userList: [UserInfo] = []
     private(set) var sync = SyncStatus.unknown
+    /// 服务器连接状态（§4.2 `server.state`）
+    private(set) var server: ServerState
     private(set) var unread = 0
     private(set) var recent: [String] = []
     var expanded: Set<String>
@@ -30,6 +32,7 @@ final class Session {
     let sideChanged = Signal<Void>()
     let spacesChanged = Signal<Void>()
     let syncChanged = Signal<SyncStatus>()
+    let serverChanged = Signal<ServerState>()
     let meChanged = Signal<Void>()
     let unreadChanged = Signal<Int>()
     private var handlers: [String: Signal<JSON>] = [:]
@@ -38,6 +41,7 @@ final class Session {
     init(workspace: Workspace) {
         wsID = workspace.id
         self.workspace = workspace
+        server = workspace.server
         let saved = UserDefaults.standard.stringArray(forKey: "ln.expanded.\(workspace.id)") ?? []
         expanded = Set(saved)
         currentSpaceID = UserDefaults.standard.string(forKey: "ln.space.\(workspace.id)") ?? ""
@@ -89,9 +93,8 @@ final class Session {
             if p["state"].str == "ready" { Task { await self.refreshAll() } }
         }
         AppCore.shared.on("server.state", owner: self) { [weak self] p in
-            guard let self, p["ws"].string == nil || p["ws"].str == self.wsID else { return }
-            if p["state"].str == "auth_required" { self.emit("auth_required", p) }
-            if p["state"].str == "connected" { Task { await self.refreshAll() } }
+            guard let self, p["ws"].str == self.wsID else { return }
+            self.applyServerState(ServerState(p))
         }
         if let s = try? await AppCore.shared.call("sync.status", ["ws": JSON(wsID)]) {
             sync = SyncStatus(s)
@@ -106,6 +109,17 @@ final class Session {
         _ = await (t, s, u, n)
     }
 
+    /// 处理连接状态：seq 比已知的旧就丢弃；变成 auth_required 时通知外壳回到登录，重新连上时刷新数据。
+    private func applyServerState(_ st: ServerState) {
+        if st.seq > 0 && st.seq < server.seq { return }
+        let prev = server.state
+        server = st
+        serverChanged.emit(st)
+        if st.state == prev { return }
+        if st.state == "auth_required" { emit("auth_required", .null) }
+        if st.state == "connected" && !prev.isEmpty { Task { await self.refreshAll() } }
+    }
+
     func refreshAll() async {
         await loadSpaces()
         for sid in loadedSpaces { await loadTree(sid, force: true) }
@@ -114,7 +128,7 @@ final class Session {
     }
 
     func stop() {
-        for ch in subs.keys { AppCore.shared.rpc?.fire("ws.unsub", ["ws": JSON(wsID), "channel": JSON(ch)]) }
+        for page in subs.keys { AppCore.shared.rpc?.fire("page.close", ["ws": JSON(wsID), "page": JSON(page)]) }
         subs.removeAll()
         AppCore.shared.rpc?.off(owner: self)
     }
@@ -358,25 +372,30 @@ final class Session {
 
     func emit(_ type: String, _ data: JSON) { handlers[type]?.emit(data) }
 
-    /// 订阅频道（page:<id> 等）：核心把这个连接加入频道，之后的 blocks / presence 消息才会推来（§19 新增 ws.sub）。
-    func subscribe(_ channel: String) {
-        subs[channel, default: 0] += 1
-        if subs[channel] == 1 { AppCore.shared.rpc?.fire("ws.sub", ["ws": JSON(wsID), "channel": JSON(channel)]) }
+    /// 实时订阅一页（§4.2 `page.open`）：云端工作区订阅这一页的块直推与在线状态；同一页被多处打开时按引用计数，最后一处关闭才 `page.close`。
+    func openPage(_ page: String) {
+        subs[page, default: 0] += 1
+        if subs[page] == 1 { AppCore.shared.rpc?.fire("page.open", ["ws": JSON(wsID), "page": JSON(page)]) }
     }
 
-    func unsubscribe(_ channel: String) {
-        guard let n = subs[channel] else { return }
+    func closePage(_ page: String) {
+        guard let n = subs[page] else { return }
         if n <= 1 {
-            subs[channel] = nil
-            AppCore.shared.rpc?.fire("ws.unsub", ["ws": JSON(wsID), "channel": JSON(channel)])
+            subs[page] = nil
+            AppCore.shared.rpc?.fire("page.close", ["ws": JSON(wsID), "page": JSON(page)])
         } else {
-            subs[channel] = n - 1
+            subs[page] = n - 1
         }
     }
 
-    /// 经实时连接发消息（presence、client_tool_result），§19 新增 ws.send。
+    /// 发送在线状态（§4.2 `presence.send`，state 为 null 表示离开）。
+    func sendPresence(page: String, state: JSON) {
+        AppCore.shared.rpc?.fire("presence.send", ["ws": JSON(wsID), "page": JSON(page), "state": state])
+    }
+
+    /// 经实时连接发一条消息（§4.2 `ws.send {ws, type, data}`）：client_tool_result 等。
     func send(_ type: String, _ data: JSON) {
-        AppCore.shared.rpc?.fire("ws.send", ["ws": JSON(wsID), "msg": ["type": JSON(type), "data": data]])
+        AppCore.shared.rpc?.fire("ws.send", ["ws": JSON(wsID), "type": JSON(type), "data": data])
     }
 
     private func handle(_ msg: JSON) {

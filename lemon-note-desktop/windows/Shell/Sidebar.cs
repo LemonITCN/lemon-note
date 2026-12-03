@@ -113,9 +113,11 @@ internal sealed class Sidebar : Border
     public static FrameworkElement? SyncDot(Workspace w)
     {
         if (!(w.IsServer || w.Hosted) && w.State != "error") return null;
-        FrameworkElement? e = w.State == "error" ? K.Dot(Theme.Danger, 8) : w.SyncState switch
+        var state = w.IsServer && w.ServerState is "offline" or "connecting" or "auth_required" ? w.ServerState : w.SyncState;
+        FrameworkElement? e = w.State == "error" ? K.Dot(Theme.Danger, 8) : state switch
         {
-            "syncing" => K.Spin(12),
+            "syncing" or "connecting" => K.Spin(12),
+            "auth_required" => K.Dot(Theme.Warning, 8),
             "offline" => K.Icon("cloud-off", 15, TK.Text3) is var off && IconSet.Has("cloud-off") ? off : K.Icon("cloud", 15, TK.Text3),
             "error" => K.Dot(Theme.Danger, 8),
             _ => w.Pending > 0 ? K.Icon("cloud-up", 15, TK.Text3) : null,

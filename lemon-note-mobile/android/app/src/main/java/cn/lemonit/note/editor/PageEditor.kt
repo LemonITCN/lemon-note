@@ -236,23 +236,35 @@ class PageEditor(
         replaceBlock(view.blockId, data, keepCaret = true)
     }
 
-    private fun sendPresence() {
+    /**
+     * 发在线状态（§9.5、§15.1）：偏移换算成块内序列偏移；停顿 300 ms 发一次，之后每 10 秒重发当心跳。
+     * 失去焦点时仍保持页面在线（state 带块但不带选区时只显示头像）。
+     */
+    fun sendPresence(now: Boolean = false) {
         presenceJob?.cancel()
         presenceJob = scope.launch {
-            delay(300)
-            val s = sel
-            val me = store.me
-            store.send(
-                "presence",
-                mapOf(
-                    "page" to pageId,
-                    "state" to if (s == null) null else mapOf(
-                        "block" to s.block, "leaf" to s.leaf, "anchor" to s.anchor, "head" to s.head,
-                        "name" to (me?.name ?: ""), "color" to (me?.color ?: ""),
-                    ),
-                ),
-            )
+            if (!now) delay(300)
+            while (true) {
+                store.sendPresence(pageId, presenceState())
+                delay(10_000)
+            }
         }
+    }
+
+    private fun presenceState(): Map<String, Any?> {
+        val me = store.me
+        val base = mapOf("name" to (me?.name ?: ""), "color" to (me?.color ?: ""))
+        val s = sel ?: return base + mapOf("block" to "", "anchor" to 0, "head" to 0)
+        val b = block(s.block) ?: return base + mapOf("block" to "", "anchor" to 0, "head" to 0)
+        val a = if (s.kind == "text") Doc.blockOffset(b, s.leaf, s.anchor) else 0
+        val h = if (s.kind == "text") Doc.blockOffset(b, s.leaf, s.head) else 0
+        return base + mapOf("block" to s.block, "anchor" to a, "head" to h)
+    }
+
+    /** 离开页面：停止心跳并发 state: null。 */
+    fun leavePresence() {
+        presenceJob?.cancel()
+        store.sendPresence(pageId, null)
     }
 
     // ---------- 命令（§11 edit.apply） ----------

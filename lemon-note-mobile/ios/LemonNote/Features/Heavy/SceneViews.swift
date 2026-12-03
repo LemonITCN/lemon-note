@@ -38,6 +38,8 @@ final class SceneCache {
 final class SceneView: UIView {
     var scene: Scene? { didSet { invalidateIntrinsicContentSize(); setNeedsDisplay(); loadImages() } }
     var fitWidth = true
+    /// 同时按高度缩放（白板、思维导图缩略图整幅放进有限高度里）
+    var fitHeight = false
     var onTapNode: ((Scene.Hit) -> Void)?
     private var images: [String: CGImage] = [:]
     private var tipLabel: UILabel?
@@ -56,7 +58,9 @@ final class SceneView: UIView {
 
     var scale: CGFloat {
         guard let s = scene, s.width > 0 else { return 1 }
-        return fitWidth ? min(1.5, bounds.width / s.width) : 1
+        guard fitWidth else { return 1 }
+        let k = min(1.5, bounds.width / s.width)
+        return fitHeight && s.height > 0 && bounds.height > 0 ? min(k, bounds.height / s.height) : k
     }
 
     override var intrinsicContentSize: CGSize {
@@ -180,6 +184,7 @@ final class SceneAtom: AtomView {
             layer.borderWidth = 1
             layer.borderColor = C.border.cgColor
             layer.cornerRadius = 6
+            sceneView.fitHeight = true
         }
         sceneView.onTapEmpty = { [weak self] in self?.openEditor() }
         sceneView.onTapNode = { [weak self] _ in self?.openEditor() }
@@ -226,8 +231,8 @@ final class SceneAtom: AtomView {
             if a["data"].isNull { return nil }
             return ("render.mindmap", ["data": a["data"], "layout": JSON(a["data"]["layout"].string ?? "logical"), "theme": theme])
         case "whiteboard":
-            // 缩略图：视口按内容自适应（fit），核心按视口裁剪（§12.7）
-            return ("render.whiteboard", ["data": a["data"], "theme": theme, "viewport": ["fit": true, "x": 0, "y": 0, "zoom": 1, "w": JSON(Double(width)), "h": 300]])
+            // 缩略图：不带视口时核心画全部内容（场景大小 = 内容外框加边距），界面按宽度缩放（§12.7）
+            return ("render.whiteboard", ["data": a["data"], "theme": theme])
         default:
             return nil
         }

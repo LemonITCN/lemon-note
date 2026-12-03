@@ -111,7 +111,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawVIcon(icon: VIcon, tint
             if (p.stroke) drawPath(
                 path, col,
                 style = Stroke(
-                    width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round,
+                    width = p.sw, cap = StrokeCap.Round, join = StrokeJoin.Round,
                     pathEffect = p.dash?.let { PathEffect.dashPathEffect(it) },
                 ),
             )
