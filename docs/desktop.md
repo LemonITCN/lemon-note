@@ -786,3 +786,42 @@ lemon-note/
 | D render | §12 公共引擎：从 Lemi 复制、Mermaid 补全、Graphviz、公式、代码着色、白板、思维导图、图谱布局 |
 | E web | §15 网页版 |
 | F macOS / G Windows / H Linux | §14 三端界面 |
+| J iOS / K Android | §19 移动端界面（mobilecore 绑定由 C 负责） |
+
+## 19. 移动端（iOS / Android）
+
+### 19.1 定位
+
+- 手机与平板**只连服务器作为数据源**，不支持本地仓库。原因：iOS 上 OneDrive 只是按需下载的文件提供程序，没有后台双向同步，也没有文件变化通知；Android 版 OneDrive 根本不做文件夹双向同步（只有手动「离线可用」，文件在它自己的私有目录里）。再加上仓库 `.lemon/data` 是「同一时间只能一台机器写」的设计，手机经同步盘与电脑同时改会频繁撞占用锁、产生冲突副本。所以移动端与本地仓库的协作方式是：电脑上把仓库「托管到服务器」（§8.4），手机连同一台服务器。
+- 缓存模式两种：「全部离线可用」（完整副本，存在应用沙盒里，**不投影成 Markdown 文件**）/「按需缓存」（同 §8.2）。两种都断网可编辑，离线改动持久化、恢复连接后补传，规则与桌面完全相同（§9）。
+- 移动端不做：本地仓库、本机 MCP、多标签与分屏、在线升级（走应用商店 / 安装包）。其余功能与网页版一致：页面与编辑器、数据库全部视图、评论、分享、历史、回收站、智能体、§13 的 Obsidian 功能、重内容原生绘制（白板与思维导图在手机上可编辑但以查看为主，平板完整编辑）、管理员设置。
+
+### 19.2 核心
+
+- Go 核心用 gomobile bind 编成库（iOS `LemonNoteCore.xcframework`、Android `lemon-note-core.aar`），在应用进程内运行。包 `lemon-note-service/mobile/mobilecore`：`Start(configJSON string, listener Listener) error`、`Send(line string)`、`Stop()`；`Listener.OnMessage(line string)`。消息就是 §4 的 NDJSON 行（请求、响应、事件格式完全相同），所以 RPC 客户端逻辑与桌面端一致。
+- 移动模式（`core.hello` 的 `ui` 为 `ios` / `android`）关闭：本地仓库、文件监视、仓库投影、本机 MCP、对外服务、在线升级。数据目录由宿主传入：iOS `Application Support/LemonNote`（标记不备份到 iCloud 的缓存放 `Caches`），Android `filesDir` / `cacheDir`。
+- 构建：`lemon-note-mobile/scripts/build-mobilecore.sh [ios|android|all]`（gomobile bind；输出到 `lemon-note-mobile/build/core/`：`LemonNoteCore.xcframework` 含真机 arm64 与模拟器 arm64/x86_64，最低 iOS 16；`lemon-note-core.aar` 含 arm64-v8a、armeabi-v7a、x86_64，最低 API 26，Java 包 `cn.lemonit.note.core.mobilecore`）。`Start` 的 `configJSON`：`{"data_dir": 必填, "cache_dir"?, "lang"?: "zh-CN"|"en", "hostname"?: 设备令牌名称里的设备名}`；`OnMessage` 在核心的协程里调用，宿主自己切回主线程；`Stop` 刷外箱、关引擎后返回（最多 10 秒）。
+- 移动模式下桌面专属方法（`ws.open_vault`、`ws.take_over`、`ws.host`、`ws.unhost`、`ws.reveal`、`ws.open_external`、`vault.*`、`import.obsidian_to_vault`、`mcp.*`、`update.*`）回 `e.code = "unsupported"`；`core.hello` 返回 `mobile: true`。
+- 移动端专用方法：`core.trim_memory {level?}` → `{closed: [ws], heap_mb, freed_mb}`（关闭非当前工作区的引擎、调公共引擎的 `render.trim` 释放绘制缓存、把空闲内存还给系统）；`sync.flush_all {timeout_ms?: 默认 25000}` → `{done, pending, errors: [{ws, message}]}`（把所有云端工作区的外箱推到服务器，`done` 表示全部推完；后台任务据此决定是否还要再排一次）。桌面端也可以调用。
+- 后台：iOS 进入后台时用 `beginBackgroundTask` 刷完外箱，另注册 `BGAppRefreshTask` 定期推送；Android 用 WorkManager（有网络约束）在联网后补传。收到内存警告（iOS `didReceiveMemoryWarning`、Android `onTrimMemory`）时核心释放渲染缓存、关闭非当前工作区的引擎。
+
+### 19.3 界面
+
+| | iOS / iPadOS | Android |
+|---|---|---|
+| 语言 / 框架 | Swift 6 + UIKit（编辑器用 TextKit 2 的 UITextView） | Kotlin + Jetpack Compose；文本块编辑用 Android View 的 EditText（经 AndroidView 嵌入，保证输入法与富文本 Span 完整） |
+| 工程 | `lemon-note-mobile/ios` | `lemon-note-mobile/android`（Gradle，包名 `cn.lemonit.note`） |
+| 最低系统 | iOS 16 | Android 8.0（API 26） |
+| 第三方库 | 无 | AndroidX、Compose、WorkManager；不引其他库 |
+
+- 手机布局参考 Notion 手机版：首页（最近、书签、日记入口）、搜索、收件箱、新建；页面树是从左侧滑出的抽屉；页面全屏编辑；键盘上方编辑工具条（斜杠菜单、转换为、格式、缩进 / 取消缩进、`@`、`[[`、图片、撤销重做、收起键盘）；长按块出块菜单、拖动把手排序。
+- 平板布局同桌面 §14.2（侧栏 + 主区 + 右侧面板，智能体面板从左侧竖条弹出），无多标签分屏。
+- 设计令牌同 §14.3（字号按平台习惯：手机正文 16、界面 15），颜色与图标同样来自核心；浅色 / 深色跟随系统。
+- 编辑语义同样走 `edit.apply`（§11），绘制同样照 Scene（§12，iOS 用 CoreGraphics，Android 用 Canvas）。
+- 内存：同 §14.8 的原则（虚拟化列表、离屏释放、位图按显示尺寸解码与 LRU 上限，手机上限 32 MB）。
+
+### 19.4 构建与验证
+
+- iOS：xcodebuild 构建；本机暂无 iOS 模拟器运行时，先只做构建与单元测试（XCTest 的逻辑部分可在 macOS 目标上跑）；没有签名证书时产出未签名构建。
+- Android：Gradle 构建 APK / AAB；不开模拟器，只做编译与 JVM 单元测试，真机测试由用户插手机时进行。
+- CI：两端都进 `.github/workflows/build.yml`，产物随同一个 Release 发布（Android APK；iOS 有证书时才出 ipa）。
