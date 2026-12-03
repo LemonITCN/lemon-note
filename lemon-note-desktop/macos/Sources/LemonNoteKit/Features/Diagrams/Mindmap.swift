@@ -143,7 +143,7 @@ final class MindmapCanvas: NSView, NSTextFieldDelegate {
             self.data = r["data"]
             self.changed = true
             if !r["selected"].str.isEmpty { self.selected = r["selected"].str }
-            self.refresh()
+            self.refresh(fit: op == "set_layout")
             then?()
         }
     }

@@ -80,6 +80,18 @@ enum SelfTest {
             png(root, to: "\(outDir)/page-\(i + 1).png")
             png(root, to: "\(outDir)/page-\(i + 1)-dark.png", dark: true)
             log("page \(id) → page-\(i + 1).png")
+            // LEMON_NOTE_SHOT_SCROLL=n：再往下滚 n 屏各出一张（看长页面下方的重内容）
+            if let n = Int(ProcessInfo.processInfo.environment["LEMON_NOTE_SHOT_SCROLL"] ?? ""), let pv = w.workbench.activePage,
+               let sv = pv.subviews.compactMap({ $0 as? NSScrollView }).first {
+                for k in 1...max(1, n) {
+                    sv.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(k) * (sv.contentView.bounds.height - 80)))
+                    sv.reflectScrolledClipView(sv.contentView)
+                    await wait(2)
+                    png(root, to: "\(outDir)/page-\(i + 1)-s\(k).png")
+                    png(root, to: "\(outDir)/page-\(i + 1)-s\(k)-dark.png", dark: true)
+                }
+                sv.contentView.scroll(to: .zero)
+            }
         }
         if let extra = ProcessInfo.processInfo.environment["LEMON_NOTE_SHOT_EXTRA"] {
             for k in extra.split(separator: ",") {
@@ -266,6 +278,8 @@ enum SelfTest {
         if !temp.isEmpty {
             try? await Workspaces.shared.activate(firstID)
             _ = try? await Core.shared.call("ws.remove", ["ws": JSON(temp), "delete_files": false])
+            // 自测自己在临时目录建的小仓库，测完删掉
+            try? FileManager.default.removeItem(atPath: (NSTemporaryDirectory() as NSString).appendingPathComponent("lemon-note-selftest-vault"))
         }
         let pass = (after - base) < 10 && (wafter - wbase) < 10
         report["pass"] = JSON(pass)
