@@ -266,6 +266,28 @@ impl Ctx {
         self.notify(Topic::Workspaces);
     }
 
+    /// `server.state` 事件：`seq` 比已知的小时丢弃（§4.3）。返回状态是否变了。
+    pub fn apply_server_state(&self, p: &Value) -> bool {
+        let id = api::s(p, "ws").to_string();
+        let changed = {
+            let mut l = self.workspaces.borrow_mut();
+            let Some(w) = l.iter_mut().find(|w| w.id == id) else { return false };
+            let seq = api::i(p, "seq");
+            let known = api::i(&w.server, "seq");
+            if seq > 0 && seq < known {
+                return false;
+            }
+            let changed = w.server_state() != api::s(p, "state");
+            w.server = p.clone();
+            if let Some(u) = p.get("user").filter(|u| u.is_object()) {
+                w.user = u.clone();
+            }
+            changed
+        };
+        self.notify(Topic::Workspaces);
+        changed
+    }
+
     /// `sync.state` 事件。
     pub fn apply_sync_state(&self, p: &Value) {
         let id = api::s(p, "ws").to_string();

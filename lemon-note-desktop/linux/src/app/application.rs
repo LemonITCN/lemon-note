@@ -325,6 +325,14 @@ fn wire_events(main: &Rc<MainWindow>) {
             }
         }
     });
+    // 服务器连接状态：当前工作区变成需要登录（设备令牌失效、被管理员注销）时弹一次登录
+    r.on("server.state", |p| {
+        let changed = ctx().apply_server_state(p);
+        let ws = api::s(p, "ws").to_string();
+        if changed && api::s(p, "state") == "auth_required" && ws == ctx().active() {
+            crate::features::workspace::prompt_login(&ws);
+        }
+    });
     r.on("ws.event", |p| {
         let ws = api::s(p, "ws").to_string();
         let msg = p.get("msg").cloned().unwrap_or(Value::Null);

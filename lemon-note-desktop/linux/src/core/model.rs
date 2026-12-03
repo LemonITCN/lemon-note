@@ -31,6 +31,8 @@ pub struct Workspace {
     pub spaces: Value,
     pub user: Value,
     pub remote: Value,
+    /// 服务器工作区的连接状态 `{seq, state: connected|connecting|offline|auth_required, stage, user, username, error}`（同 `server.state` 事件）
+    pub server: Value,
 }
 
 impl Workspace {
@@ -52,6 +54,11 @@ impl Workspace {
     /// 同步状态：online | offline | syncing | error（本地仓库没有托管时为空）。
     pub fn sync_state(&self) -> String {
         self.sync.get("state").and_then(Value::as_str).unwrap_or("").to_string()
+    }
+
+    /// 服务器连接状态词（本地仓库为空）。
+    pub fn server_state(&self) -> String {
+        self.server.get("state").and_then(Value::as_str).unwrap_or("").to_string()
     }
 
     pub fn pending(&self) -> i64 {

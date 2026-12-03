@@ -29,7 +29,12 @@ pub fn switch_to(id: &str) {
         m.workbench.save_layout();
         m.workbench.clear();
         crate::widgets::image::clear();
-        match ctx().activate(&id).await {
+        let mut r = ctx().activate(&id).await;
+        // 服务器工作区还没登录或设备令牌失效：先登录再进
+        if matches!(&r, Err(e) if e.code == "auth_required") && login_flow(&id, "").await {
+            r = ctx().activate(&id).await;
+        }
+        match r {
             Ok(()) => m.on_workspace_opened(),
             Err(e) => {
                 util::toast_error(&e.text());
@@ -37,6 +42,26 @@ pub fn switch_to(id: &str) {
             }
         }
         crate::app::tray::refresh();
+    });
+}
+
+thread_local! {
+    static LOGIN_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// 当前服务器工作区需要重新登录（`server.state` 变成 auth_required）：弹一次登录，同时只开一个。
+pub fn prompt_login(ws: &str) {
+    if LOGIN_OPEN.with(|o| o.replace(true)) {
+        return;
+    }
+    let ws = ws.to_string();
+    glib::spawn_future_local(async move {
+        let user = ctx().workspaces().into_iter().find(|w| w.id == ws).map(|w| api::s(&w.server, "username").to_string()).unwrap_or_default();
+        let ok = login_flow(&ws, &user).await;
+        LOGIN_OPEN.with(|o| o.set(false));
+        if ok && ws == ctx().active() {
+            switch_to(&ws);
+        }
     });
 }
 
@@ -52,11 +77,13 @@ fn ws_subtitle(w: &Workspace) -> String {
     } else {
         let u = w.url.trim_start_matches("https://").trim_start_matches("http://").to_string();
         let user = w.user.get("display_name").or_else(|| w.user.get("username")).and_then(Value::as_str).unwrap_or("");
-        if user.is_empty() {
-            u
-        } else {
-            format!("{user} · {u}")
+        let mut t = if user.is_empty() { u } else { format!("{user} · {u}") };
+        match w.server_state().as_str() {
+            "auth_required" => t = format!("{t} · {}", tr("desktop.server.auth_required")),
+            "offline" => t = format!("{t} · {}", tr("desktop.server.offline")),
+            _ => {}
         }
+        t
     }
 }
 
