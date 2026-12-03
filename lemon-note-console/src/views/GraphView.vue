@@ -63,10 +63,29 @@ async function load() {
   ctrl = new AbortController()
   loading.value = true
   try {
-    data.value = await getGraph({ scope: 'all', space: space.value, filters: { tags: f.tagFilter, folders: f.folder ? [f.folder] : [], show_tags: f.tags, show_attachments: f.attachments, show_orphans: f.orphans, show_unresolved: f.unresolved },
+    const g = await getGraph({ scope: 'all', space: space.value, filters: { tags: f.tagFilter, folders: f.folder ? [f.folder] : [], show_tags: f.tags, show_attachments: f.attachments, show_orphans: f.orphans, show_unresolved: f.unresolved },
       pinned, w: window.innerWidth, h: window.innerHeight }, ctrl.signal)
+    data.value = f.folder ? underFolder(g, f.folder) : g
     failed.value = ''
   } catch (e: any) { if (e?.name !== 'AbortError') failed.value = errorText(e) } finally { loading.value = false }
+}
+
+/** 只留某页面（含自身）下的页面，以及与它们相连的标签、附件、未创建链接节点。 */
+function underFolder(g: GraphData, root: string): GraphData {
+  const inside = (id: string) => {
+    let p = ws.pages.get(id)
+    let guard = 0
+    while (p && guard++ < 64) { if (p.id === root) return true; p = p.parent_id ? ws.pages.get(p.parent_id) : undefined }
+    return false
+  }
+  const keep = new Set(g.nodes.filter((n) => n.kind === 'page' && inside(n.id)).map((n) => n.id))
+  for (const e of g.edges) {
+    const na = g.nodes.find((n) => n.id === e.a)
+    const nb = g.nodes.find((n) => n.id === e.b)
+    if (keep.has(e.a) && nb && nb.kind !== 'page') keep.add(e.b)
+    if (keep.has(e.b) && na && na.kind !== 'page') keep.add(e.a)
+  }
+  return { nodes: g.nodes.filter((n) => keep.has(n.id)), edges: g.edges.filter((e) => keep.has(e.a) && keep.has(e.b)) }
 }
 
 function schedule(delay = 250) { clearTimeout(timer); timer = window.setTimeout(load, delay) }

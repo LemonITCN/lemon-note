@@ -57,7 +57,7 @@ async function link(u: Unlinked) {
   const k = u.page + ':' + u.block
   busy.value[k] = true
   try {
-    const ok = await linkUnlinked(schema, u.page, u.block, props.pageId, [props.title, ...props.aliases])
+    const ok = await linkUnlinked(schema, u.page, u.block, props.pageId, [u.text || '', props.title, ...props.aliases])
     if (!ok) toast.info(t('panel.linkGone'))
     await load()
   } catch (e) { toast.error(errorText(e)) } finally { busy.value[k] = false }

@@ -154,7 +154,7 @@ export const useWorkspace = defineStore('workspace', () => {
     if (on) await addBookmark({ kind: 'page', target: { page: id } })
     else {
       const b = pageBookmark(id)
-      if (b) await removeBookmark(b.id)
+      if (b) await removeBookmark(b.id, bookmarks.value.legacy ? id : undefined)
     }
     await loadBookmarks()
   }

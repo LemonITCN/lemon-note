@@ -74,13 +74,13 @@ async function bookmark() {
           <IconBtn icon="star" :label="t('bookmarks.add')" @click="bookmark" />
         </header>
         <p v-if="failed" class="empty">{{ failed }}</p>
-        <div v-for="p in pages" :key="p.meta.id" class="pg" @click="router.push(`/p/${p.meta.id}`)">
-          <PageIcon :icon="p.meta.icon" :kind="p.meta.kind" :size="18" />
+        <div v-for="p in pages" :key="p.id" class="pg" @click="router.push(`/p/${p.id}${p.block ? '#' + p.block : ''}`)">
+          <PageIcon :icon="p.icon ?? ws.pages.get(p.id)?.icon" :kind="ws.pages.get(p.id)?.kind || 'page'" :size="18" />
           <div class="pt">
-            <div class="ptt ln-ellipsis">{{ p.meta.title || t('common.untitled') }}</div>
+            <div class="ptt ln-ellipsis">{{ p.title || t('common.untitled') }}<span v-if="p.path && p.path !== p.title" class="pp"> · {{ p.path }}</span></div>
             <div v-if="p.snippet" class="ps ln-ellipsis">{{ plain(p.snippet) }}</div>
           </div>
-          <span class="tm">{{ formatRelative(p.meta.updated_at) }}</span>
+          <span v-if="p.updated_at" class="tm">{{ formatRelative(p.updated_at) }}</span>
         </div>
         <p v-if="!loading && !failed && !pages.length" class="empty">{{ t('tags.noPages') }}</p>
       </template>
@@ -105,6 +105,7 @@ async function bookmark() {
 .pg:hover { background: var(--bg-hover); }
 .pt { flex: 1; min-width: 0; }
 .ptt { font-weight: 500; }
+.pp { font-weight: 400; font-size: 12.5px; color: var(--text-3); }
 .ps { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
 .tm { font-size: 12px; color: var(--text-3); flex: none; }
 .empty { color: var(--text-3); font-size: 13.5px; padding: 16px 6px; margin: 0; }

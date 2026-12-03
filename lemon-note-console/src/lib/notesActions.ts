@@ -25,35 +25,26 @@ export async function openToday(router: Router, date?: string) {
   }
 }
 
-/** 日记文件夹下能按日期格式解析的页面，按日期排序。 */
-async function dailyPages(space: string): Promise<{ meta: PageMeta; date: Date }[]> {
-  const ws = useWorkspace()
-  const s = await ws.settingsOf(space)
-  await ws.loadTree(space)
-  const parent = s.daily.folder || undefined
-  const out: { meta: PageMeta; date: Date }[] = []
-  for (const p of ws.children(space, parent)) {
-    const d = parseDate(p.title, s.daily.format || 'YYYY-MM-DD')
-    if (d) out.push({ meta: p, date: d })
-  }
-  return out.sort((a, b) => a.date.getTime() - b.date.getTime())
-}
-
-/** 上一篇 / 下一篇日记；当前不是日记时以今天为基准。返回是否找到。 */
+/** 上一篇 / 下一篇日记：当前页面是日记时以它的日期为基准，否则以今天为基准。返回是否找到。 */
 export async function dailyNeighbor(router: Router, dir: -1 | 1): Promise<boolean> {
+  const ws = useWorkspace()
   const space = spaceNow()
-  const list = await dailyPages(space)
-  if (!list.length) return false
-  const idx = list.findIndex((x) => x.meta.id === pageCtx.id)
-  let target: { meta: PageMeta } | undefined
-  if (idx >= 0) target = list[idx + dir]
-  else {
-    const now = new Date(); now.setHours(0, 0, 0, 0)
-    target = dir < 0 ? [...list].reverse().find((x) => x.date < now) : list.find((x) => x.date > now)
+  const s = await ws.settingsOf(space)
+  const cur = pageCtx.id ? parseDate(pageCtx.title, s.daily.format || 'YYYY-MM-DD') : null
+  const d = cur || new Date()
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  const date = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
+  try {
+    const meta = await openDaily(space, date, dir < 0 ? 'prev' : 'next')
+    if (!meta?.id) return false
+    ws.upsert(meta)
+    ws.revealPath(meta.id)
+    router.push(`/p/${meta.id}`)
+    return true
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return false
+    throw e
   }
-  if (!target) return false
-  router.push(`/p/${target.meta.id}`)
-  return true
 }
 
 /** 当前空间的模板页面。服务器没有模板接口时，退回到「模板文件夹的子页面 + 标记为模板的页面」。 */
@@ -107,17 +98,14 @@ export async function createFromTemplate(router: Router, templateId: string) {
   const ws = useWorkspace()
   const space = spaceNow()
   const parentId = pageCtx.id && !pageCtx.isDb ? pageCtx.id : undefined
-  let created: PageMeta | null = null
+  let meta: PageMeta
   try {
-    created = await ws.createPage({ spaceId: space, parentId })
-    await applyTemplate(created.id, templateId)
-    router.push(`/p/${created.id}`)
-    return
+    meta = await applyTemplate(templateId, { newPage: { space_id: space, parent_id: parentId || '' } })
   } catch (e) {
     if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 405)) throw e
+    meta = await ws.createPage({ spaceId: space, parentId, templateId })
   }
-  // 没有 apply 接口：删掉刚建的空页面，改用旧的「按模板复制」
-  if (created) await ws.trashPage(created.id).catch(() => {})
-  const meta = await ws.createPage({ spaceId: space, parentId, templateId })
+  ws.upsert(meta)
+  if (parentId) ws.toggleExpanded(parentId, true)
   router.push(`/p/${meta.id}`)
 }

@@ -104,18 +104,16 @@ async function newGroup() {
 }
 
 async function remove(b: Bookmark) {
-  try { await removeBookmark(b.id); await ws.loadBookmarks() } catch (e) { toast.error(errorText(e)) }
+  try { await removeBookmark(b.id, bm.value.legacy ? b.target.page : undefined); await ws.loadBookmarks() } catch (e) { toast.error(errorText(e)) }
 }
 async function removeGroup(g: BookmarkGroup) {
   if (!(await confirmDialog({ title: t('bookmarks.deleteGroup'), message: t('bookmarks.deleteGroupMsg', { name: g.name }), danger: true }))) return
   try { await removeBookmarkGroup(g.id); await ws.loadBookmarks() } catch (e) { toast.error(errorText(e)) }
 }
 async function moveTo(b: Bookmark, gid: string) {
-  const list = itemsOf(gid)
-  const pos = between(list.at(-1)?.position || null, null)
   b.group_id = gid
-  b.position = pos
-  try { await updateBookmark(b.id, { group_id: gid, position: pos }) } catch (e) { toast.error(errorText(e)); ws.loadBookmarks() }
+  b.position = '\uffff'
+  try { await updateBookmark(b.id, { group_id: gid, move: true }); await ws.loadBookmarks() } catch (e) { toast.error(errorText(e)); ws.loadBookmarks() }
 }
 
 function itemMenu(b: Bookmark) {
@@ -156,6 +154,7 @@ function onDragOverHeader(e: DragEvent) {
   e.preventDefault()
   drop.value = { id: '', where: 'inside' }
 }
+/** 本地先挪到位（立刻看到效果），服务器按 after_id / first 排好后再拉一次。 */
 async function onDrop(e: DragEvent) {
   e.preventDefault()
   const d = drag.value
@@ -169,19 +168,22 @@ async function onDrop(e: DragEvent) {
       const i = list.findIndex((g) => g.id === target.id)
       if (i < 0) return
       const [a, b] = target.where === 'before' ? [list[i - 1], list[i]] : [list[i], list[i + 1]]
-      const pos = between(a?.position || null, b?.position || null)
       const g = bm.value.groups.find((x) => x.id === d.id)!
-      g.position = pos
-      await updateBookmarkGroup(d.id, { position: pos })
+      g.position = between(a?.position || null, b?.position || null)
+      await updateBookmarkGroup(d.id, a ? { after_id: a.id, move: true } : { first: true, move: true })
+      await ws.loadBookmarks()
       return
     }
     const b = bm.value.items.find((x) => x.id === d.id)
     if (!b) return
     let gid: string
+    let place: { after_id?: string; first?: boolean }
     let pos: string
     if (target.where === 'inside') {
       gid = target.id
-      pos = between(itemsOf(gid).filter((x) => x.id !== b.id).at(-1)?.position || null, null)
+      const last = itemsOf(gid).filter((x) => x.id !== b.id).at(-1)
+      place = last ? { after_id: last.id } : { first: true }
+      pos = between(last?.position || null, null)
       if (gid) { const s = new Set(collapsed.value); s.delete(gid); collapsed.value = s; save() }
     } else {
       const ref = bm.value.items.find((x) => x.id === target.id)
@@ -190,11 +192,13 @@ async function onDrop(e: DragEvent) {
       const list = itemsOf(gid).filter((x) => x.id !== b.id)
       const i = list.findIndex((x) => x.id === ref.id)
       const [x, y] = target.where === 'before' ? [list[i - 1], list[i]] : [list[i], list[i + 1]]
+      place = x ? { after_id: x.id } : { first: true }
       pos = between(x?.position || null, y?.position || null)
     }
     b.group_id = gid
     b.position = pos
-    await updateBookmark(b.id, { group_id: gid, position: pos })
+    await updateBookmark(b.id, { group_id: gid, move: true, ...place })
+    await ws.loadBookmarks()
   } catch (err) { toast.error(errorText(err)); ws.loadBookmarks() }
 }
 function onDragEnd() { drag.value = null; drop.value = null }
@@ -209,7 +213,7 @@ const dropCls = (id: string) => (drop.value?.id === id ? 'drop-' + drop.value.wh
     </div>
     <template v-if="open">
       <template v-for="b in ungrouped" :key="b.id">
-        <div class="item bm" :class="dropCls(b.id)" draggable="true" @dragstart="onDragStart($event, 'item', b.id)" @dragend="onDragEnd"
+        <div class="item bm" :class="[dropCls(b.id), { missing: b.missing }]" draggable="true" @dragstart="onDragStart($event, 'item', b.id)" @dragend="onDragEnd"
           @dragover="onDragOver($event, b.id, false)" @dragleave="drop = null" @drop="onDrop" @click="editing !== b.id && go(b)">
           <PageIcon v-if="b.kind === 'page'" :icon="pageOf(b)?.icon" :kind="pageOf(b)?.kind || 'page'" :size="17" />
           <Icon v-else :name="icon(b)" :size="16" class="bi" />
@@ -228,7 +232,7 @@ const dropCls = (id: string) => (drop.value?.id === id ? 'drop-' + drop.value.wh
           <span class="acts" @click.stop><Menu :items="groupMenu(g)"><IconBtn icon="more" :size="15" :label="t('common.more')" /></Menu></span>
         </div>
         <template v-if="!collapsed.has(g.id)">
-          <div v-for="b in itemsOf(g.id)" :key="b.id" class="item bm in" :class="dropCls(b.id)" draggable="true" @dragstart="onDragStart($event, 'item', b.id)" @dragend="onDragEnd"
+          <div v-for="b in itemsOf(g.id)" :key="b.id" class="item bm in" :class="[dropCls(b.id), { missing: b.missing }]" draggable="true" @dragstart="onDragStart($event, 'item', b.id)" @dragend="onDragEnd"
             @dragover="onDragOver($event, b.id, false)" @dragleave="drop = null" @drop="onDrop" @click="editing !== b.id && go(b)">
             <PageIcon v-if="b.kind === 'page'" :icon="pageOf(b)?.icon" :kind="pageOf(b)?.kind || 'page'" :size="17" />
             <Icon v-else :name="icon(b)" :size="16" class="bi" />
@@ -252,6 +256,7 @@ const dropCls = (id: string) => (drop.value?.id === id ? 'drop-' + drop.value.wh
 .item { position: relative; display: flex; align-items: center; gap: 8px; height: var(--row-h); padding: 0 4px 0 10px; margin: 0 6px; border-radius: 5px; color: var(--text-2); cursor: pointer; user-select: none; }
 .item:hover { background: var(--bg-hover); color: var(--text); }
 .item.in { padding-left: 30px; }
+.item.missing .lb { color: var(--text-3); text-decoration: line-through; }
 .grp { gap: 4px; padding-left: 4px; }
 .bi { color: var(--text-3); flex: none; }
 .tw { width: 18px; }
