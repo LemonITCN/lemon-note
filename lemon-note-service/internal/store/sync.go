@@ -207,15 +207,20 @@ func (c Clk) Compact() Clk {
 // ---------- 块正文 CRDT ----------
 
 // BlockCodec 是块正文 CRDT 的适配层（desktop.md §10），由 internal/sync 在初始化时注入。
-// 没有注入时块正文按字段时钟整体合并（后写者胜）。
+// 没有注入时块正文按字段时钟整体合并（后写者胜）。crdt 列是 base64 编码的 CRDT 文档。
 type BlockCodec interface {
+	// New 为新建的块生成 CRDT（元素归属 replica），返回 CRDT 与物化后的块 JSON。
+	New(data, replica string) (crdt, merged string, err error)
 	// Edit 把块正文改成 newData：以 baseSeq 时刻（<0 表示当前）物化出的内容为基准做差异，生成 CRDT 操作应用到当前状态。
-	// crdt 为空时先从 data 确定性地生成初始文档。返回新的 CRDT 与合并后物化的块 JSON。
+	// crdt 为空时先从 data 确定性地生成初始文档（旧数据）。返回新的 CRDT 与合并后物化的块 JSON。
 	Edit(crdt, data string, baseSeq int64, newData, replica string) (newCRDT, merged string, err error)
-	// Merge 合并远端的 CRDT（全量或增量均可），返回新的 CRDT 与物化 JSON。本地 crdt 为空时先从 data 生成初始文档。
-	Merge(crdt, data, remote string) (newCRDT, merged string, err error)
-	// Stamp 把尚未分配服务器序号的元素、格式与寄存器写入标为 s（只在服务器上调用）。
-	Stamp(crdt string, s int64) (string, error)
+	// Edit3 三方合并：把「baseData → newData」的改动应用到当前状态（客户端提交时带上它当时看到的内容作为基准）。
+	Edit3(crdt, data, baseData, newData, replica string) (newCRDT, merged string, err error)
+	// Merge 合并远端的 CRDT（全量或增量）。本地 crdt 为空时先从 data 生成初始文档（data 也为空表示本地没有这个块）。
+	// 两边起源不同（各自从不同的旧数据生成）时以服务器一方为准，把另一方的改动迁移过去：server 为真表示本进程是服务器。
+	Merge(crdt, data, remote string, server bool, replica string) (newCRDT, merged string, err error)
+	// Stamp 给尚未编号的内容分配服务器序号 max(minSeq, 文档最大序号 + 1)（只在服务器上调用），返回新 CRDT 与块序号（文档最大序号）。
+	Stamp(crdt string, minSeq int64) (stamped string, seq int64, err error)
 }
 
 var (
@@ -753,21 +758,30 @@ func (tx *Tx) putSynced(t *Table, row Row) error {
 	return tx.rawPut(t, clean, false)
 }
 
-// blockCRDT 维护块的 crdt 与 seq：正文变了而调用方没有给新的 CRDT 时，用「物化当前 → 差异 → CRDT 操作」得到新 CRDT；
-// 新建的块不生成 CRDT（第一次被编辑时再从 data 确定性生成）。服务器上每次 CRDT 变化给块分配新序号并标记新元素。
+// blockCRDT 维护块的 crdt 与 seq（desktop.md §9.7、§10）：
+//   - 新建的块：用 New 生成 CRDT（之后两端交换的都是同一个起源的增量）；
+//   - 正文变了而调用方没有给新的 CRDT：用「物化当前 → 差异 → CRDT 操作」得到新 CRDT（智能体、MCP、导入、整块替换都走这里）；
+//   - 服务器上 CRDT 有新内容时分配新序号并给新内容编号。
 func (tx *Tx) blockCRDT(old Row, exists bool, clean Row, supplied bool, role SyncRole) error {
 	cd := Codec()
-	if !exists {
-		clean["crdt"], clean["seq"] = "", int64(0)
-		return nil
-	}
 	if cd == nil {
+		if !exists {
+			clean["crdt"], clean["seq"] = "", int64(0)
+		}
 		return nil
 	}
-	oldData, _ := old["data"].(string)
 	newData, _ := clean["data"].(string)
 	crdt, _ := clean["crdt"].(string)
-	if !supplied {
+	switch {
+	case !exists:
+		nc, merged, err := cd.New(newData, tx.s.clock.Replica())
+		if err != nil {
+			return fmt.Errorf("生成块正文 CRDT 失败: %w", err)
+		}
+		crdt = nc
+		clean["data"], clean["seq"] = merged, int64(0)
+	case !supplied:
+		oldData, _ := old["data"].(string)
 		if oldData == newData {
 			return nil
 		}
@@ -781,16 +795,17 @@ func (tx *Tx) blockCRDT(old Row, exists bool, clean Row, supplied bool, role Syn
 	}
 	clean["crdt"] = crdt
 	if role == SyncServer {
-		seq, _ := toInt64(old["seq"])
-		if s2, ok := toInt64(clean["seq"]); ok && s2 > seq {
-			seq = s2
+		seq, _ := toInt64(clean["seq"])
+		if exists {
+			if s0, _ := toInt64(old["seq"]); s0 > seq {
+				seq = s0
+			}
 		}
-		seq++
-		st, err := cd.Stamp(crdt, seq)
+		st, ns, err := cd.Stamp(crdt, seq+1)
 		if err != nil {
 			return err
 		}
-		clean["crdt"], clean["seq"] = st, seq
+		clean["crdt"], clean["seq"] = st, ns
 	}
 	return nil
 }
@@ -1020,3 +1035,6 @@ func SyncedTables() []*Table {
 	}
 	return out
 }
+
+// ReplicaID 返回本工作库的副本 id（事务内用）。
+func (tx *Tx) ReplicaID() string { return tx.s.clock.Replica() }
