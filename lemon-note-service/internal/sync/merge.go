@@ -150,7 +150,7 @@ func MakePlan(tx *store.Tx, ch Change, server bool) (*Plan, error) {
 		}
 	}
 	if t.Name == "blocks" {
-		if err := mergeBlock(p, base, merged, fields, server); err != nil {
+		if err := mergeBlock(tx, p, base, merged, fields, server); err != nil {
 			return nil, err
 		}
 	}
@@ -163,13 +163,13 @@ func MakePlan(tx *store.Tx, ch Change, server bool) (*Plan, error) {
 	return p, nil
 }
 
-func mergeBlock(p *Plan, base, merged store.Row, fields map[string]string, server bool) error {
+func mergeBlock(tx *store.Tx, p *Plan, base, merged store.Row, fields map[string]string, server bool) error {
 	ch := p.Change
 	lc, ld := str(base["crdt"]), str(base["data"])
 	cd := store.Codec()
 	switch {
 	case ch.CRDT != "" && cd != nil:
-		nc, md, err := cd.Merge(lc, ld, ch.CRDT)
+		nc, md, err := cd.Merge(lc, ld, ch.CRDT, server, tx.ReplicaID())
 		if err != nil {
 			return fmt.Errorf("合并块 %s 的正文失败: %w", ch.ID, err)
 		}
@@ -194,12 +194,11 @@ func mergeBlock(p *Plan, base, merged store.Row, fields map[string]string, serve
 	seq := i64(base["seq"])
 	if server {
 		if str(merged["crdt"]) != lc && str(merged["crdt"]) != "" && cd != nil {
-			seq++
-			st, err := cd.Stamp(str(merged["crdt"]), seq)
+			st, ns, err := cd.Stamp(str(merged["crdt"]), seq+1)
 			if err != nil {
 				return err
 			}
-			merged["crdt"] = st
+			merged["crdt"], seq = st, ns
 		}
 	} else if s := i64(ch.Row["seq"]); s > seq {
 		seq = s

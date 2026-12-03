@@ -22,14 +22,22 @@ type BlockOp struct {
 	Data        json.RawMessage `json:"data,omitempty"`
 	Position    string          `json:"position,omitempty"`
 	BaseVersion int64           `json:"base_version"`
+	// BaseSeq 是客户端上次拿到的该块序号（desktop.md §9.7）：服务器把 CRDT 物化到这个时刻作为基准与提交的内容做差异，
+	// 合并进当前状态，不会覆盖别人已经合并进来的字。没带时以当前内容为基准。
+	BaseSeq *int64 `json:"base_seq,omitempty"`
+	// BaseData 是客户端提交时作为基准的块内容（三方合并，副本引擎与网页版都可用；优先于 BaseSeq）。
+	BaseData json.RawMessage `json:"base_data,omitempty"`
 }
 
 // OpResult 单个操作的结果。
 type OpResult struct {
 	ID       string `json:"id"`
 	Version  int64  `json:"version"`
+	Seq      int64  `json:"seq"`
 	Conflict bool   `json:"conflict,omitempty"`
 	Deleted  bool   `json:"deleted,omitempty"`
+	// Data 是合并后的块内容（与提交的不同时才给，客户端用它更新已确认状态）
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 // ApplyResult 一批操作的结果。
@@ -82,11 +90,15 @@ func (s *Service) ApplyOpsTx(tx *store.Tx, actor, pageID string, ops []BlockOp, 
 	for _, b := range existing {
 		byID[b.ID] = b
 	}
+	cd := store.Codec()
 	conflict := false
-	for _, op := range ops {
-		if b, ok := byID[op.ID]; ok && op.Op != "move" && op.BaseVersion != b.Version {
-			conflict = true
-			break
+	if cd == nil {
+		// 没有 CRDT：并发冲突后写者胜，被覆盖的内容先存历史
+		for _, op := range ops {
+			if b, ok := byID[op.ID]; ok && op.Op != "move" && op.BaseVersion != b.Version {
+				conflict = true
+				break
+			}
 		}
 	}
 	if conflict {
@@ -129,15 +141,43 @@ func (s *Service) ApplyOpsTx(tx *store.Tx, actor, pageID string, ops []BlockOp, 
 			b := model.Block{ID: op.ID, PageID: pageID, Position: pos, Type: typ, Data: data, Version: 1,
 				CreatedAt: now, CreatedBy: actor, UpdatedAt: now, UpdatedBy: actor}
 			if exists {
-				r.Conflict = op.BaseVersion != cur.Version
+				if cd == nil {
+					r.Conflict = op.BaseVersion != cur.Version
+				}
 				b.Version = cur.Version + 1
 				b.CreatedAt, b.CreatedBy = cur.CreatedAt, cur.CreatedBy
+				b.CRDT, b.Seq = cur.CRDT, cur.Seq
 				if cur.Data == data && cur.Position == pos && cur.Type == typ {
-					r.Version = cur.Version
+					r.Version, r.Seq = cur.Version, cur.Seq
 					res.Results = append(res.Results, r)
 					continue
 				}
-			} else if op.BaseVersion > 0 {
+				if cd != nil && cur.Data != data {
+					// 字符级合并：按客户端的基准算差异，合并进当前状态（§9.7）
+					var nc, merged string
+					var err error
+					switch {
+					case len(op.BaseData) > 0:
+						base, _, berr := NormalizeBlockData(op.ID, typ, op.BaseData)
+						if berr != nil {
+							return nil, berr
+						}
+						nc, merged, err = cd.Edit3(cur.CRDT, cur.Data, base, data, tx.ReplicaID())
+					case op.BaseSeq != nil && cur.CRDT != "" && s.st.SyncRole() == store.SyncServer:
+						base := *op.BaseSeq
+						if base <= 0 {
+							base = 1 // 客户端拿到时还没有 CRDT：基准就是从旧数据生成的初始内容（s = 1）
+						}
+						nc, merged, err = cd.Edit(cur.CRDT, cur.Data, base, data, tx.ReplicaID())
+					}
+					if err != nil {
+						return nil, fmt.Errorf("合并块 %s 失败: %w", op.ID, err)
+					}
+					if nc != "" {
+						b.CRDT, b.Data = nc, merged
+					}
+				}
+			} else if op.BaseVersion > 0 || (op.BaseSeq != nil && *op.BaseSeq > 0) {
 				r.Conflict = true // 别人已删除，这里重新创建
 			} else if !ids.Valid(op.ID) && len(op.ID) > 64 {
 				return nil, errors.New("块 id 不合法")
@@ -160,8 +200,21 @@ func (s *Service) ApplyOpsTx(tx *store.Tx, actor, pageID string, ops []BlockOp, 
 					return nil, err
 				}
 			}
+			if cd != nil {
+				// 存储层可能合并过正文、分配了新序号：读回最终结果
+				if row, ok, err := tx.LoadRow("blocks", op.ID); err == nil && ok {
+					b.Data, _ = row["data"].(string)
+					b.CRDT, _ = row["crdt"].(string)
+					if sq, ok := row["seq"].(int64); ok {
+						b.Seq = sq
+					}
+				}
+				if b.Data != data {
+					r.Data = json.RawMessage(b.Data)
+				}
+			}
 			byID[op.ID] = b
-			r.Version = b.Version
+			r.Version, r.Seq = b.Version, b.Seq
 			changed = true
 		case "move":
 			if !exists {
@@ -179,11 +232,11 @@ func (s *Service) ApplyOpsTx(tx *store.Tx, actor, pageID string, ops []BlockOp, 
 				return nil, err
 			}
 			byID[op.ID] = cur
-			r.Version = cur.Version
+			r.Version, r.Seq = cur.Version, cur.Seq
 			changed = true
 		case "del":
 			if exists {
-				r.Conflict = op.BaseVersion != 0 && op.BaseVersion != cur.Version
+				r.Conflict = cd == nil && op.BaseVersion != 0 && op.BaseVersion != cur.Version
 				if err := tx.DeleteHint("blocks", op.ID, store.Row{"page_id": pageID}); err != nil {
 					return nil, err
 				}
