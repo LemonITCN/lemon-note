@@ -178,7 +178,9 @@ function onMouseDown(ev: MouseEvent) {
     const at = (dom.node.nodeType === 3 ? dom.node.parentElement : dom.node as HTMLElement)?.closest?.('.ln-tag')
     if (at && at.getAttribute('data-tag') === tag && e.isEditable) return
   }
+  // 捕获阶段处理：赶在 ProseMirror 把光标放进标签之前
   ev.preventDefault()
+  ev.stopPropagation()
   router.push({ name: 'tag', params: { tag } })
 }
 
@@ -226,7 +228,7 @@ defineExpose({ flush: () => sync?.flush(), editor, applyComment, removeComment, 
         </BlockMenu>
       </div>
     </DragHandle>
-    <EditorContent :editor="editor" @click="onClick" @mousedown="onMouseDown" />
+    <EditorContent :editor="editor" @click="onClick" @mousedown.capture="onMouseDown" />
     <FormatBar v-if="editable" :editor="editor" :page-id="pageId" :page-title="pageTitle" />
     <FloatingList :open="slashState.open" :items="slashState.items" :index="slashState.index" :rect="slashState.rect" :empty="t('editor.noResults')"
       @hover="(i: number) => (slashState.index = i)" @pick="(i: number) => slashState.command?.(slashState.items[i])" />
