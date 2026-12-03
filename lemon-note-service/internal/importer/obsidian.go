@@ -315,7 +315,8 @@ func escapeLinkDest(s string) string {
 func (pl *vaultPlan) importLoose(roots []*pnode) error {
 	var list []string
 	for p, f := range pl.v.files {
-		if hiddenPath(p) || pageKind(p) != "" || strings.EqualFold(path.Ext(p), ".base") {
+		k := pageKind(p)
+		if hiddenPath(p) || (k != "" && !(k == "csv" && pl.obsidian)) || strings.EqualFold(path.Ext(p), ".base") {
 			continue
 		}
 		if _, ok := pl.b.uploaded["vfs:"+p]; ok {
@@ -742,7 +743,11 @@ func (pl *vaultPlan) baseExpr(e string, unknown *[]string) func(*noteInfo) bool 
 			if !ok {
 				return false
 			}
-			for _, x := range asList(v) {
+			vals, isList := v.([]any)
+			if !isList {
+				vals = []any{v}
+			}
+			for _, x := range vals {
 				s, _ := x.(string)
 				s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(s), "[["), "]]")
 				if i := strings.IndexByte(s, '|'); i >= 0 {

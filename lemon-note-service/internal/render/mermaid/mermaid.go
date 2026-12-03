@@ -34,9 +34,9 @@ const margin = 8
 type ctx struct {
 	th    *theme.Theme // 主题副本：Diagram 已换成 Mermaid 配色
 	p     *palette
-	maxW  float64 // 调用方给的最大宽度（0 = 不限）
-	title string  // front matter 里的标题
-	kind  string  // 图类型
+	maxW  float64  // 调用方给的最大宽度（0 = 不限）
+	title string   // front matter 里的标题
+	kind  string   // 图类型
 	raw   []string // 原始代码按行（缩进敏感的思维导图要用）
 }
 

@@ -26,16 +26,16 @@ func isSet(v float64) bool { return !math.IsNaN(v) }
 
 // cssStyle 是节点的内联样式，长度单位都是 em（节点自己的字号）。
 type cssStyle struct {
-	top, left, bottom                     float64
-	marginLeft, marginRight, marginTop    float64
-	paddingLeft                           float64
-	width, minWidth, height               float64
-	widthMinus                            float64 // width: calc(100% - x)
-	borderBottomWidth, borderRightWidth   float64
-	borderTopWidth, borderWidth           float64
-	verticalAlign                         float64
-	color, backgroundColor, borderColor   string
-	borderRightDashed                     bool
+	top, left, bottom                   float64
+	marginLeft, marginRight, marginTop  float64
+	paddingLeft                         float64
+	width, minWidth, height             float64
+	widthMinus                          float64 // width: calc(100% - x)
+	borderBottomWidth, borderRightWidth float64
+	borderTopWidth, borderWidth         float64
+	verticalAlign                       float64
+	color, backgroundColor, borderColor string
+	borderRightDashed                   bool
 }
 
 func newStyle() cssStyle {
@@ -421,17 +421,17 @@ func tryCombineChars(chars []*dnode) []*dnode {
 
 // vlistChild 是 makeVList 的一项：元素或间距。
 type vlistChild struct {
-	kern         bool
-	size         float64 // 间距
-	elem         *dnode
-	shift        float64
-	marginLeft   float64
-	marginRight  float64
-	wrapClasses  []string
-	wrapStyle    *cssStyle
+	kern        bool
+	size        float64 // 间距
+	elem        *dnode
+	shift       float64
+	marginLeft  float64
+	marginRight float64
+	wrapClasses []string
+	wrapStyle   *cssStyle
 }
 
-func vElem(e *dnode) vlistChild { return vlistChild{elem: e, marginLeft: unset, marginRight: unset} }
+func vElem(e *dnode) vlistChild  { return vlistChild{elem: e, marginLeft: unset, marginRight: unset} }
 func vKern(s float64) vlistChild { return vlistChild{kern: true, size: s} }
 func vShift(e *dnode, shift float64) vlistChild {
 	return vlistChild{elem: e, shift: shift, marginLeft: unset, marginRight: unset}

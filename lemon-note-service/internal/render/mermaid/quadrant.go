@@ -14,13 +14,13 @@ import (
 // 排版同 mermaid：500×500，有点时 x 轴文字在下方、象限文字在各象限上沿，没有点时 x 轴文字在上方、象限文字居中。
 
 type qPoint struct {
-	name                 string
-	x, y                 float64
-	radius               float64
-	color, stroke        string
-	strokeW              float64
-	class                string
-	hasR, hasSW          bool
+	name          string
+	x, y          float64
+	radius        float64
+	color, stroke string
+	strokeW       float64
+	class         string
+	hasR, hasSW   bool
 }
 
 type quadrant struct {

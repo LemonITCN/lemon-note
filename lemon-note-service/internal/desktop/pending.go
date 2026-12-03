@@ -11,14 +11,6 @@ func todo(name string) (any, error) {
 	return nil, Errf(CodeNotImplemented, "%s 还没有实现", name)
 }
 
-type mcpListener struct{}
-
-func newMCPListener(c *Core) *mcpListener { return &mcpListener{} }
-func (m *mcpListener) close()             {}
-func (c *Core) startMCP()                 {}
-func (c *Core) mcpEnabled(ws string) bool { return false }
-func (c *Core) setMCP(ws string, on bool) {}
-
 type UpdateOptions struct{}
 type updater struct{}
 
@@ -31,13 +23,6 @@ func (c *Core) mVaultSecretSet(ctx context.Context, p json.RawMessage) (any, err
 }
 func (c *Core) mVaultSecretGet(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("vault.secret.get")
-}
-func (c *Core) mMCPStatus(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("mcp.status")
-}
-func (c *Core) mMCPSet(ctx context.Context, p json.RawMessage) (any, error) { return todo("mcp.set") }
-func (c *Core) mMCPResetToken(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("mcp.reset_token")
 }
 func (c *Core) mGraphGet(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("graph.get")

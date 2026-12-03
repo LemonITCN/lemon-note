@@ -571,13 +571,13 @@ func getHLines(p *parser) []bool {
 }
 
 type arrayOpts struct {
-	hskip, addJot    bool
-	cols             []alignSpec
-	arraystretch     float64
-	colSepType       string
-	singleRow        bool
-	emptySingleRow   bool
-	maxNumCols       int
+	hskip, addJot  bool
+	cols           []alignSpec
+	arraystretch   float64
+	colSepType     string
+	singleRow      bool
+	emptySingleRow bool
+	maxNumCols     int
 }
 
 func parseArray(p *parser, o arrayOpts, style string) *pnode {

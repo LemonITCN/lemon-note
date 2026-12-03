@@ -17,44 +17,44 @@ type pnode struct {
 	text   string // mathord / textord / atom / spacing / op-token / accent-token / verb
 	family string // atom：bin rel open close punct inner
 
-	body                     []*pnode
-	base, sup, sub           *pnode
-	numer, denom, index      *pnode
-	below                    *pnode
-	label                    string // accent / accentUnder / horizBrace / xArrow / enclose
-	isStretchy, isShifty     bool
-	isOver                   bool
-	continued, hasBarLine    bool
-	leftDelim, rightDelim    string // genfrac："" 表示无
-	name                     string // op / environment
-	limits, alwaysHandle     bool
-	symbol, suppressShift    bool
-	left, right, rightColor  string // leftright
-	size                     int    // delimsizing / sizing
-	mclass                   string // delimsizing / mclass / pmb
-	delim                    string // delimsizing / middle / leftright-right
-	color                    string // color / color-token / leftright-right
-	style                    string // styling
-	resetFont                bool
-	font                     string // font / text
-	dim                      measurement
-	ruleW, ruleH             measurement
-	shift                    *measurement
-	arr                      *arrayData
-	smashHeight, smashDepth  bool
-	alignment                string // lap
-	bg, border               string // enclose
-	replaceWith              string // infix
-	choices                  [4][]*pnode
-	newLine                  bool // cr
-	crSize                   *measurement
-	sizeVal                  measurement // size
-	isBlank                  bool
-	str                      string // raw / url
-	isCharBox                bool   // mclass
-	hasCharBoxSet            bool
-	semisimple               bool
-	star                     bool // verb
+	body                    []*pnode
+	base, sup, sub          *pnode
+	numer, denom, index     *pnode
+	below                   *pnode
+	label                   string // accent / accentUnder / horizBrace / xArrow / enclose
+	isStretchy, isShifty    bool
+	isOver                  bool
+	continued, hasBarLine   bool
+	leftDelim, rightDelim   string // genfrac："" 表示无
+	name                    string // op / environment
+	limits, alwaysHandle    bool
+	symbol, suppressShift   bool
+	left, right, rightColor string // leftright
+	size                    int    // delimsizing / sizing
+	mclass                  string // delimsizing / mclass / pmb
+	delim                   string // delimsizing / middle / leftright-right
+	color                   string // color / color-token / leftright-right
+	style                   string // styling
+	resetFont               bool
+	font                    string // font / text
+	dim                     measurement
+	ruleW, ruleH            measurement
+	shift                   *measurement
+	arr                     *arrayData
+	smashHeight, smashDepth bool
+	alignment               string // lap
+	bg, border              string // enclose
+	replaceWith             string // infix
+	choices                 [4][]*pnode
+	newLine                 bool // cr
+	crSize                  *measurement
+	sizeVal                 measurement // size
+	isBlank                 bool
+	str                     string // raw / url
+	isCharBox               bool   // mclass
+	hasCharBoxSet           bool
+	semisimple              bool
+	star                    bool // verb
 }
 
 // arrayData 是数组环境的数据（KaTeX array 节点）。
@@ -70,10 +70,10 @@ type arrayData struct {
 }
 
 type alignSpec struct {
-	separator         string // "|" 或 ":"，空表示列
-	align             string
-	pregap, postgap   float64
-	hasPre, hasPost   bool
+	separator       string // "|" 或 ":"，空表示列
+	align           string
+	pregap, postgap float64
+	hasPre, hasPost bool
 }
 
 const errColor = "\x00error" // 不认识的命令的颜色，渲染时换成主题的危险色

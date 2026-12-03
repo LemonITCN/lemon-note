@@ -75,6 +75,10 @@ func planVault(ctx context.Context, b *builder, v *vfs, kind, uploadName string)
 		if kind == KindCSV && k != "csv" {
 			continue
 		}
+		if kind == KindObsidian && k == "csv" {
+			// Obsidian 库里的 CSV 只是文件（Notion 的数据库已由 obsidian-importer 转成 .base + 笔记）：按散落文件原样导入
+			continue
+		}
 		if k != "" {
 			items = append(items, p)
 		}
@@ -669,7 +673,11 @@ func (pl *vaultPlan) wikilink(bang, inner string, cur *pnode, file string, stand
 		label = path.Base(label)
 	}
 	ext := strings.ToLower(path.Ext(strings.SplitN(target, "#", 2)[0]))
-	isAttachment := ext != "" && pageKind(target) == "" && ext != ".md"
+	isAttachment := ext != "" && (pageKind(target) == "" || pl.obsidian && pageKind(target) == "csv") && ext != ".md"
+	// 文件名里带点的笔记（「001.项目」「0.0.12版本」）：扩展名不像真的扩展名、或者能找到这篇笔记时按笔记处理
+	if isAttachment && (!plausibleExt(ext) || pl.resolveFile(target, file) == nil && pl.resolveNote(target, file) != nil) {
+		isAttachment = false
+	}
 	if isAttachment {
 		f := pl.resolveFile(target, file)
 		if f == nil {
@@ -813,4 +821,18 @@ func frontmatterCallout(props []kv) string {
 	}
 	b.WriteString("</callout>\n\n")
 	return b.String()
+}
+
+// plausibleExt 像不像文件扩展名：点后 1–8 个 ASCII 字母数字。
+func plausibleExt(ext string) bool {
+	e := strings.TrimPrefix(ext, ".")
+	if e == "" || len(e) > 8 {
+		return false
+	}
+	for _, c := range e {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }

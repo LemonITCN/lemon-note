@@ -87,6 +87,8 @@ func (s *Service) StartLocal(ctx context.Context, userID, kind string, tgt Targe
 	name := filepath.Base(filepath.Clean(src))
 	wrapped := func(ctx context.Context, b *builder) error {
 		b.keepPaths, b.flatten = o.KeepPaths, o.Flatten
+		// 本机文件不经上传：不受服务器上传大小上限限制
+		b.maxFile = 1 << 50
 		var v *vfs
 		var err error
 		if st.IsDir() {
