@@ -40,7 +40,7 @@ type WebSearch struct {
 // Defaults 返回默认系统设置。
 func Defaults() System {
 	return System{
-		SiteName: "Lemon Note", SessionIdleDays: 14, SessionMaxDays: 30, MaxUploadMB: 200, PublicSharing: true,
+		SiteName: "Lemon Note", SessionIdleDays: 14, SessionMaxDays: 30, MaxUploadMB: 1024, PublicSharing: true,
 		DefaultLocale: "zh-CN", TrashRetainDays: 30, HistoryRetainDays: 90, AgentMaxSteps: 200, AgentBudgetTokens: 160000,
 	}
 }
