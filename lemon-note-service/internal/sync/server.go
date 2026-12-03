@@ -52,10 +52,10 @@ type Deps struct {
 // Service 是服务端同步。
 type Service struct {
 	Deps
-	epochMu  gosync.Mutex
-	epoch    string
-	presence *presenceHub
-	uploadMu gosync.Mutex
+	epochMu     gosync.Mutex
+	epoch       string
+	presence    *presenceHub
+	uploadLocks gosync.Map // 半截文件路径 → *sync.Mutex
 }
 
 // New 创建服务端同步：把工作库设为服务器角色（每次提交写 sync_log），注册 WebSocket 消息与提交订阅。
@@ -130,7 +130,7 @@ func (s *Service) handleHello(w http.ResponseWriter, r *http.Request) error {
 		"server_replica": s.Store.ReplicaID(), "server_hlc": s.Store.Clock().Now(), "protocol": Protocol,
 		"user":     map[string]any{"id": u.ID, "username": u.Username, "display_name": u.DisplayName, "avatar": u.Avatar, "role": u.Role, "locale": u.Locale},
 		"features": []string{"crdt", "presence", "blobs_resume", "ondemand", "tombstones"},
-		"epoch":    s.epoch, "version": version.Version, "codec": store.Codec() != nil,
+		"epoch":    s.curEpoch(), "version": version.Version, "codec": store.Codec() != nil,
 	})
 }
 
@@ -422,12 +422,12 @@ func (s *Service) handlePull(w http.ResponseWriter, r *http.Request) error {
 	c, ok := parseCursor(in.Cursor)
 	floor := s.floor(ctx)
 	s.refreshEpoch(ctx)
-	if !ok || c.epoch != s.epoch || (!c.reset && c.sseq < floor) {
+	if !ok || c.epoch != s.curEpoch() || (!c.reset && c.sseq < floor) {
 		seq, err := s.maxSSeq(ctx)
 		if err != nil {
 			return err
 		}
-		c = cursor{epoch: s.epoch, reset: true, resetAt: seq}
+		c = cursor{epoch: s.curEpoch(), reset: true, resetAt: seq}
 		out.Reset = true
 	}
 	var err error
@@ -528,7 +528,7 @@ func (s *Service) pullReset(ctx context.Context, v *viewer, c *cursor, limit int
 		}
 	}
 	// 扫描完：接着走增量日志
-	*c = cursor{epoch: s.epoch, sseq: c.resetAt}
+	*c = cursor{epoch: s.curEpoch(), sseq: c.resetAt}
 	return s.pullLog(ctx, v, c, limit-len(out.Changes), out)
 }
 
@@ -697,7 +697,7 @@ func (s *Service) handlePush(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	seq, _ := s.Store.Seq(r.Context())
-	return web.OK(w, map[string]any{"results": results, "cursor": cursor{epoch: s.epoch, sseq: seq}.String()})
+	return web.OK(w, map[string]any{"results": results, "cursor": cursor{epoch: s.curEpoch(), sseq: seq}.String()})
 }
 
 // Push 在一个事务里逐条检查权限并合并。被拒收的变化不影响其他变化。
@@ -960,4 +960,11 @@ func (s *Service) GCTombstones(ctx context.Context, retain time.Duration) (int, 
 			return total, nil
 		}
 	}
+}
+
+// curEpoch 当前纪元（refreshEpoch 会在请求里改它，读写都要加锁）。
+func (s *Service) curEpoch() string {
+	s.epochMu.Lock()
+	defer s.epochMu.Unlock()
+	return s.epoch
 }

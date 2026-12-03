@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
@@ -39,6 +40,8 @@ type Syncer struct {
 	closed   bool
 	helloOK  bool
 	hostDone chan struct{}
+	// 附件上传进度（托管进度里报告字节数）：本轮要传的总字节数与已传字节数
+	upTotal, upDone atomic.Int64
 }
 
 // 同步状态键（sync_state 表，进日志）

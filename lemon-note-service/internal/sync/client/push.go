@@ -3,10 +3,12 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/ids"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/store"
@@ -21,6 +23,9 @@ const (
 	maxTransient = 5       // 暂时性拒收（上级或附件还没到）重试几次后转进「未能同步」
 	uploadChunk  = 8 << 20
 )
+
+// uploadWorkers 附件内容同时上传几个。
+var uploadWorkers = 4
 
 type dirtyRow struct {
 	ID    string  `db:"id"`
@@ -41,6 +46,7 @@ func (s *Syncer) pushAll(ctx context.Context) error {
 		}
 		var batch []lnsync.Change
 		var gens []dirtyRow
+		var batchSha []string // 与 batch 对应：files 行的内容哈希（其他表为空）
 		size := 0
 		var shas []string
 		for _, d := range dirty {
@@ -63,17 +69,20 @@ func (s *Syncer) pushAll(ctx context.Context) error {
 					continue
 				}
 				ch = lnsync.ChangeFromRow(d.T, rows[0], 0)
-				if d.T == "files" {
-					if sha, _ := rows[0]["sha256"].(string); sha != "" {
-						shas = append(shas, sha)
-					}
-				}
+			}
+			sha := ""
+			if d.T == "files" && d.Del == "" {
+				sha, _ = ch.Row["sha256"].(string)
 			}
 			n := approx(ch)
 			if len(batch) > 0 && size+n > pushBytes {
 				break
 			}
+			if sha != "" {
+				shas = append(shas, sha)
+			}
 			batch = append(batch, ch)
+			batchSha = append(batchSha, sha)
 			gens = append(gens, d)
 			size += n
 			if len(batch) >= pushBatch {
@@ -84,8 +93,46 @@ func (s *Syncer) pushAll(ctx context.Context) error {
 			return nil
 		}
 		if len(shas) > 0 {
-			if err := s.uploadMissing(ctx, shas); err != nil {
+			rejected, err := s.uploadMissing(ctx, shas)
+			if err != nil {
 				return err
+			}
+			if len(rejected) > 0 {
+				// 服务器不收的附件内容（超过大小上限等）：这几条 files 行转进「未能同步」，同一批其余的照常推，不挡后面的外箱
+				var keepB []lnsync.Change
+				var keepG []dirtyRow
+				var dropped []dirtyRow
+				var why []*APIError
+				for i := range batch {
+					if e := rejected[batchSha[i]]; e != nil {
+						dropped, why = append(dropped, gens[i]), append(why, e)
+						continue
+					}
+					keepB, keepG = append(keepB, batch[i]), append(keepG, gens[i])
+				}
+				if _, err := s.st.Write(ctx, "sync", func(tx *store.Tx) error {
+					for i, d := range dropped {
+						if row, ok, err := tx.LoadRow(d.T, d.RowID); err != nil {
+							return err
+						} else if ok {
+							if err := s.saveIssue(tx, row, d.T, why[i].Code, why[i].Message); err != nil {
+								return err
+							}
+						}
+						if err := tx.Delete("sync_dirty", d.ID); err != nil {
+							return err
+						}
+					}
+					return nil
+				}); err != nil {
+					return err
+				}
+				s.emit("issue", map[string]any{"count": len(dropped)})
+				s.cfg.Log.Warn("附件被服务器拒收，转进未能同步", "count", len(dropped), "reason", why[0].Message)
+				batch, gens = keepB, keepG
+				if len(batch) == 0 {
+					continue
+				}
 			}
 		}
 		var out struct {
@@ -257,26 +304,77 @@ func (s *Syncer) reid(tx *store.Tx, table, oldID string) error {
 	return tx.PurgeLocal(table, oldID)
 }
 
-// uploadMissing 先问服务器缺哪些附件内容，再逐个上传（可续传）。
-func (s *Syncer) uploadMissing(ctx context.Context, shas []string) error {
+// uploadMissing 先问服务器缺哪些附件内容，再并发上传（每个可续传）。返回服务器明确不收的（超过大小上限、内容与哈希不符）：
+// 这些不是暂时性问题，重试也没用，由调用方把对应的 files 行转进「未能同步」；网络、登录失效等错误照常返回（整轮稍后重试）。
+func (s *Syncer) uploadMissing(ctx context.Context, shas []string) (map[string]*APIError, error) {
 	if s.cfg.Blobs == nil {
-		return nil
+		return nil, nil
 	}
 	var out struct {
 		Missing []string `json:"missing"`
 	}
 	if err := s.call(ctx, "POST", "/api/sync/blobs/missing", map[string]any{"sha": shas}, &out); err != nil {
-		return err
+		return nil, err
 	}
+	var todo []string
+	seen := map[string]bool{}
 	for _, sha := range out.Missing {
-		if !s.cfg.Blobs.Has(sha) {
+		if seen[sha] || !s.cfg.Blobs.Has(sha) {
 			continue // 本机也没有（按需缓存没下载过）：服务器会以 blob_missing 拒收，稍后重试
 		}
-		if err := s.uploadBlob(ctx, sha); err != nil {
-			return err
+		seen[sha] = true
+		todo = append(todo, sha)
+		if rc, size, err := s.cfg.Blobs.Open(sha); err == nil {
+			rc.Close()
+			s.upTotal.Add(size)
 		}
 	}
-	return nil
+	if len(todo) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var mu sync.Mutex
+	rejected := map[string]*APIError{}
+	var firstErr error
+	jobs := make(chan string)
+	var wg sync.WaitGroup
+	for i := 0; i < min(uploadWorkers, len(todo)); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for sha := range jobs {
+				err := s.uploadBlob(ctx, sha)
+				if err == nil {
+					continue
+				}
+				var ae *APIError
+				mu.Lock()
+				if errors.As(err, &ae) && (ae.Status == http.StatusRequestEntityTooLarge || ae.Code == "too_large" || ae.Code == "sha_mismatch") {
+					rejected[sha] = ae
+				} else if firstErr == nil {
+					firstErr = err
+					cancel()
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, sha := range todo {
+		select {
+		case jobs <- sha:
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return rejected, nil
 }
 
 // uploadBlob 上传一个附件内容：先 HEAD 查服务器已收到多少，再从断点按块续传。
@@ -303,6 +401,7 @@ func (s *Syncer) uploadBlob(ctx context.Context, sha string) error {
 		return nil
 	}
 	defer f.Close()
+	s.upDone.Add(off) // 续传：服务器已有的部分算已传
 	rs, seekable := f.(io.ReadSeeker)
 	if !seekable || off > size {
 		off = 0
@@ -332,6 +431,7 @@ func (s *Syncer) uploadBlob(ctx context.Context, sha string) error {
 		if resp.StatusCode != http.StatusOK {
 			return fmt.Errorf("上传附件失败：%s", resp.Status)
 		}
+		s.upDone.Add(n)
 		off += n
 		if size == 0 {
 			break

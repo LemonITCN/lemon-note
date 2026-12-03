@@ -37,7 +37,7 @@ func (s *Service) onCommit(c store.Commit) {
 	if len(rows) == 0 {
 		return
 	}
-	poke, _ := json.Marshal(realtime.Message{Type: "sync.poke", Data: map[string]any{"cursor": cursor{epoch: s.epoch, sseq: c.Seq}.String()}})
+	poke, _ := json.Marshal(realtime.Message{Type: "sync.poke", Data: map[string]any{"cursor": cursor{epoch: s.curEpoch(), sseq: c.Seq}.String()}})
 	type target struct {
 		conn *realtime.Conn
 		user string

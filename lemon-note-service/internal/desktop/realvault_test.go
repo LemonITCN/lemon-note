@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -147,4 +148,55 @@ func TestRealVaultReopen(t *testing.T) {
 		}
 	}
 	t.Logf("仓库文件 %d 个，被改写 %d 个", len(before), changed)
+}
+
+// TestRealVaultHost 把真实库（只读）转换到 LEMON_NOTE_REAL_OUT 下的新仓库，再托管到本测试自己起的服务器，量用时与内存。
+// 只输出统计。LEMON_NOTE_REAL_HOST=1 时才跑。
+func TestRealVaultHost(t *testing.T) {
+	src, out := os.Getenv("LEMON_NOTE_REAL_VAULT"), os.Getenv("LEMON_NOTE_REAL_OUT")
+	if src == "" || out == "" || os.Getenv("LEMON_NOTE_REAL_HOST") == "" {
+		t.Skip("没有设置 LEMON_NOTE_REAL_VAULT / LEMON_NOTE_REAL_OUT / LEMON_NOTE_REAL_HOST")
+	}
+	srv := newTestServer(t)
+	if mb, _ := strconv.Atoi(os.Getenv("LEMON_NOTE_REAL_MAX_UPLOAD_MB")); mb > 0 {
+		// 服务器默认附件上限 200 MB：调大后量全部内容的上传
+		sys := srv.svc.Settings.System(context.Background())
+		sys.MaxUploadMB = mb
+		if err := srv.svc.Settings.SaveSystem(context.Background(), srv.user.ID, sys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _ := startCore(t)
+	dst := filepath.Join(out, "托管仓库")
+	_ = os.RemoveAll(dst)
+	var r struct {
+		Task string `json:"task"`
+	}
+	start := time.Now()
+	call(t, c, "import.obsidian_to_vault", map[string]any{"source_path": src, "target_path": dst}, &r)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	if _, err := c.WaitEvent(ctx, "ws.task", 0, func(p json.RawMessage) bool {
+		var x struct{ Task, Status string }
+		_ = json.Unmarshal(p, &x)
+		return x.Task == r.Task && (x.Status == "done" || x.Status == "failed")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("导入：%s", time.Since(start).Round(time.Second))
+	var list struct {
+		Workspaces []struct{ ID, Kind string } `json:"workspaces"`
+	}
+	call(t, c, "ws.list", nil, &list)
+	vws := ""
+	for _, w := range list.Workspaces {
+		if w.Kind == "vault" {
+			vws = w.ID
+		}
+	}
+	el, total, peak := hostAndWatch(t, c, srv, vws, 3*time.Minute)
+	var nFiles int
+	var bytes int64
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*), coalesce(sum(size),0) FROM files WHERE deleted_at IS NULL").Scan(&nFiles, &bytes)
+	t.Logf("托管：%s，变更 %d 条，服务器附件 %d 个 %.1f MB，测试进程堆峰值 %.0f MB", el.Round(time.Second), total, nFiles, float64(bytes)/(1<<20), float64(peak)/(1<<20))
 }
