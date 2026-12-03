@@ -233,6 +233,20 @@ func (v *Vault) project(ctx context.Context, dirty, dbDirty map[string]bool) err
 	})
 	moved := map[string]bool{}
 	placed := map[string]bool{}
+	var kept []*model.Page
+	for _, p := range live {
+		// 文件在磁盘上不见了（被外部移动或删除，读回还没处理）：先不动它，让读回先认领新位置，避免在旧位置再写一份
+		if r, ok := v.ix.ofPage(p.ID); ok && r.Kind != kindFolder {
+			if _, err := os.Lstat(v.abs(r.Path)); errors.Is(err, fs.ErrNotExist) {
+				if v.rd != nil {
+					v.rd.kick(100 * time.Millisecond)
+				}
+				continue
+			}
+		}
+		kept = append(kept, p)
+	}
+	live = kept
 	for _, p := range live {
 		ch, err := v.place(ctx, p, placed)
 		note(err)

@@ -163,5 +163,25 @@ func (s *selftester) run(vaultDir string) error {
 	if _, err := s.call("graph.get", map[string]any{"ws": ws, "scope": "all", "size": map[string]any{"w": 800, "h": 600}}); err != nil {
 		return err
 	}
+	more := []struct {
+		m string
+		p any
+	}{
+		{"edit.slash_items", map[string]any{"lang": "zh-CN"}},
+		{"api", map[string]any{"ws": ws, "path": "/api/search", "query": map[string]any{"q": "自测", "mode": "titles"}}},
+		{"vault.conflicts", map[string]any{"ws": ws}},
+		{"vault.recovery", map[string]any{"ws": ws}},
+		{"vault.secret.get", map[string]any{"ws": ws}},
+		{"task.list", nil},
+		{"core.trim_memory", nil},
+		{"sync.flush_all", nil},
+		{"ws.activate", map[string]any{"ws": ws}},
+		{"core.logs", map[string]any{"tail": 10}},
+	}
+	for _, st := range more {
+		if _, err := s.call(st.m, st.p); err != nil {
+			return err
+		}
+	}
 	return nil
 }

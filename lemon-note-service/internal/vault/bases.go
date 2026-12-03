@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/fracidx"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/pages"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/store"
@@ -45,12 +46,31 @@ func (v *Vault) loadBase(ctx context.Context, pageID string) map[string]string {
 	return m
 }
 
+// sameBlocks 两组块内容是否一样（按渲染出的增强 Markdown 比较：存储层物化的 JSON 与解析出的 JSON 写法可能不同，内容一样就算一样）。
+// 子页面块不写进文件，不参与比较。
 func sameBlocks(a, b map[string]string) bool {
-	if len(a) != len(b) {
+	norm := func(m map[string]string) map[string]string {
+		out := map[string]string{}
+		for k, x := range m {
+			var n lnmd.Node
+			if json.Unmarshal([]byte(x), &n) != nil {
+				out[k] = x
+				continue
+			}
+			if n.Type == "childPage" {
+				continue
+			}
+			delete(n.Attrs, "id")
+			out[k] = lnmd.RenderBlock(n, lnmd.RenderOptions{})
+		}
+		return out
+	}
+	na, nb := norm(a), norm(b)
+	if len(na) != len(nb) {
 		return false
 	}
-	for k, x := range a {
-		if b[k] != x {
+	for k, x := range na {
+		if nb[k] != x {
 			return false
 		}
 	}
