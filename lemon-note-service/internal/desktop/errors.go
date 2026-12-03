@@ -67,6 +67,11 @@ func toRPCError(err error) *Error {
 		code, msg := ce.RPCError()
 		return &Error{Code: code, Message: msg}
 	}
+	// 编辑语义（internal/editcore.Error）等注入方法的错误：RPCCode() 是错误码，Error() 是说明
+	var rc interface{ RPCCode() string }
+	if errors.As(err, &rc) {
+		return &Error{Code: rc.RPCCode(), Message: err.Error()}
+	}
 	var tu *TLSUntrustedError
 	if errors.As(err, &tu) {
 		return tu.rpcError()

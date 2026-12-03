@@ -50,6 +50,8 @@ type Options struct {
 	Hostname string
 	// IdleClose 切走的工作区多久没用就关闭引擎（§5.2，默认 5 分钟；测试用）
 	IdleClose time.Duration
+	// OutboxInterval 探测「离线时关掉的、还有外箱的工作区」能否联网的间隔（默认 30 秒；测试用）
+	OutboxInterval time.Duration
 	// Update 在线升级（§16，同 Lemi §11.4）
 	Update UpdateOptions
 	// Mobile 移动端（§19.2）：只连服务器，关闭本地仓库、文件监视、投影、本机 MCP、在线升级。
@@ -128,6 +130,9 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.IdleClose <= 0 {
 		opts.IdleClose = 5 * time.Minute
 	}
+	if opts.OutboxInterval <= 0 {
+		opts.OutboxInterval = 30 * time.Second
+	}
 	c := &Core{opts: opts, dataDir: dir, cacheDir: cache, calls: map[int64]*call{}, shutdownCh: make(chan struct{}),
 		engines: map[string]*engineSlot{}, remotes: map[string]*remote{}, lang: normalizeLang(opts.Lang), stop: make(chan struct{})}
 	c.log, c.logRing, c.logCloser = setupLog(filepath.Join(dir, logsDirName), os.Getenv("LEMON_NOTE_LOG_LEVEL"), opts.Stderr)
@@ -175,8 +180,9 @@ func Run(ctx context.Context, opts Options) error {
 	defer c.reqCancel()
 
 	go c.followLogs(ctx)
-	c.bg.Add(1)
+	c.bg.Add(2)
 	go c.idleLoop()
+	go c.outboxLoop()
 	c.startRemotes()
 	if !opts.Mobile {
 		c.startMCP()

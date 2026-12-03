@@ -1,0 +1,14 @@
+flowchart TD
+    A[开始] & B[备用入口] --> C{判断} & D[(数据库)]
+    C -->|通过| E:::ok
+    C -.->|拒绝| F:::bad
+    D ==> E
+    subgraph S1 [审批子流程]
+        E --> G[归档]
+    end
+    classDef ok fill:#d9f7be,stroke:#389e0d,color:#135200,stroke-width:2px
+    classDef bad fill:#ffccc7,stroke:#cf1322,color:#820014,stroke-dasharray: 5 3
+    style G fill:#fff,stroke:#333,stroke-width:3px,font-weight:bold
+    style S1 fill:#f0f5ff,stroke:#2f54eb,color:#1d39c4
+    linkStyle 0 stroke:#fa8c16,stroke-width:3px
+    linkStyle 4,5 stroke:#13c2c2,stroke-dasharray:6 4

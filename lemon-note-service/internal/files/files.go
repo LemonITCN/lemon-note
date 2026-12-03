@@ -37,6 +37,7 @@ type Hint struct {
 	Name    string // 清理过的原文件名
 	Path    string // 可选：希望放在仓库里的相对路径（导入 Obsidian 库时保留原位置）
 	Pasted  bool   // 粘贴的图片（按 attachment_name 设置可用时间戳命名）
+	Loose   bool   // 散落文件（导入时原样复制的非笔记文件，§6.6）
 }
 
 // Store 是附件内容的存放位置。默认是数据目录里按内容寻址的 blobs/；桌面仓库模式换成仓库附件适配器：
@@ -107,7 +108,7 @@ func (s *Service) SaveHint(ctx context.Context, actor string, hint Hint, r io.Re
 	if err != nil {
 		return nil, err
 	}
-	f := &model.File{ID: ids.New(), SpaceID: spaceID, PageID: model.StrPtr(pageID), SHA256: sha, Size: size, Mime: mt, Name: name, CreatedAt: model.Now(), CreatedBy: actor}
+	f := &model.File{ID: ids.New(), SpaceID: spaceID, PageID: model.StrPtr(pageID), SHA256: sha, Size: size, Mime: mt, Name: name, CreatedAt: model.Now(), CreatedBy: actor, Loose: hint.Loose}
 	if strings.HasPrefix(mt, "image/") && mt != "image/svg+xml" {
 		if fh, err := s.blobs.Open(sha); err == nil {
 			if cfg, _, err := image.DecodeConfig(fh); err == nil {

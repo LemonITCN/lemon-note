@@ -27,7 +27,7 @@ type clientConfig struct {
 var freeformSettings = map[string]bool{"layouts": true, "ui": true, "shortcuts": true, "mcp_ports": true}
 
 // 强调色（与网页版 tokens.css 一致，§14.3）。
-var accentNames = []string{"blue", "purple", "pink", "red", "orange", "green", "gray"}
+var accentNames = []string{"blue", "green", "purple", "orange", "pink", "lemon", "graphite"}
 
 func defaultSettings() map[string]any {
 	return map[string]any{

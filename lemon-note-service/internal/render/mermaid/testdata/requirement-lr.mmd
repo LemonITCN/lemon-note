@@ -1,0 +1,19 @@
+requirementDiagram
+    direction LR
+    designConstraint dc {
+    id: D1
+    text: 只用纯 Go
+    risk: low
+    verifymethod: demonstration
+    }
+    interfaceRequirement api:::warn {
+    id: I1
+    text: 提供 MCP 接口
+    }
+    element server {
+    type: service
+    }
+    server - traces -> dc
+    server - refines -> api
+    api - derives -> dc
+    classDef warn fill:#fff1b8,stroke:#d48806

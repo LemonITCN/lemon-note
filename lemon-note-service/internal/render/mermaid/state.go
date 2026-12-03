@@ -3,6 +3,7 @@ package mermaid
 import (
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/layout"
@@ -16,6 +17,7 @@ type stNode struct {
 	parent    string
 	note      *stNote
 	classes   []string
+	style     map[string]string
 	order     int
 }
 
@@ -45,6 +47,17 @@ type stModel struct {
 	edges    []stEdge
 	stack    []string
 	classDef map[string]map[string]string
+	regions  int
+}
+
+// region 在复合状态 comp 里新建一块并发区。
+func (m *stModel) region(comp string) *stNode {
+	m.regions++
+	id := comp + "\x00region" + strconv.Itoa(m.regions)
+	n := &stNode{id: id, kind: "region", parent: comp, order: len(m.order)}
+	m.nodes[id] = n
+	m.order = append(m.order, id)
+	return n
 }
 
 func (m *stModel) scope() string {
@@ -101,8 +114,34 @@ func renderState(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
 			if len(m.stack) == 0 {
 				return nil, &Error{Line: l.no, Message: "多余的 }"}
 			}
+			if top := m.nodes[m.stack[len(m.stack)-1]]; top != nil && top.kind == "region" {
+				m.stack = m.stack[:len(m.stack)-1] // 并发区连同所在的复合状态一起结束
+			}
 			m.stack = m.stack[:len(m.stack)-1]
 			stackNo = stackNo[:len(stackNo)-1]
+			continue
+		}
+		if s == "--" {
+			// 并发区：复合状态里用 -- 分成几块，各块单独一个子框（虚线框），[*] 各自独立
+			if len(m.stack) == 0 {
+				return nil, &Error{Line: l.no, Message: "-- 只能写在复合状态里"}
+			}
+			top := m.nodes[m.stack[len(m.stack)-1]]
+			comp := top
+			if top.kind == "region" {
+				comp = m.nodes[top.parent]
+				m.stack = m.stack[:len(m.stack)-1]
+			} else {
+				// 第一次分隔：之前写的状态归入第一块
+				r0 := m.region(comp.id)
+				for _, id := range m.order {
+					if n := m.nodes[id]; n != r0 && n.parent == comp.id {
+						n.parent = r0.id
+					}
+				}
+			}
+			r := m.region(comp.id)
+			m.stack = append(m.stack, r.id)
 			continue
 		}
 		if rest, ok := hasKeyword(s, "direction"); ok {
@@ -112,12 +151,23 @@ func renderState(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
 			}
 			continue
 		}
-		if s == "--" || strings.HasPrefix(s, "hide ") || strings.HasPrefix(s, "scale ") || strings.HasPrefix(s, "accTitle") || strings.HasPrefix(s, "accDescr") {
+		if strings.HasPrefix(s, "hide ") || strings.HasPrefix(s, "scale ") || strings.HasPrefix(s, "accTitle") || strings.HasPrefix(s, "accDescr") {
 			continue
 		}
 		if rest, ok := hasKeyword(s, "classDef"); ok {
 			name, body, _ := strings.Cut(rest, " ")
 			m.classDef[name] = parseStyle(body)
+			continue
+		}
+		if rest, ok := hasKeyword(s, "style"); ok {
+			id, body, _ := strings.Cut(rest, " ")
+			n := m.ref(strings.TrimSpace(id), true)
+			if n.style == nil {
+				n.style = map[string]string{}
+			}
+			for k, v := range parseStyle(body) {
+				n.style[k] = v
+			}
 			continue
 		}
 		if rest, ok := hasKeyword(s, "class"); ok {
@@ -233,11 +283,18 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 			g.Clusters = append(g.Clusters, layout.Cluster{ID: id, Parent: n.parent, LabelW: tw + 16, LabelH: tht + 8})
 			continue
 		}
+		if n.kind == "region" {
+			g.Clusters = append(g.Clusters, layout.Cluster{ID: id, Parent: n.parent})
+			continue
+		}
 		bx := &stBox{style: style{fill: d.NodeFill, stroke: d.NodeStroke, color: d.NodeText, sw: 1.2}}
 		for _, cl := range n.classes {
 			if st, ok := m.classDef[cl]; ok {
 				bx.style.apply(st)
 			}
+		}
+		if n.style != nil {
+			bx.style.apply(n.style)
 		}
 		switch n.kind {
 		case "start", "end":
@@ -265,8 +322,14 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 			bx.noteText = c.wrapText(n.note.text, fd, 200)
 			nw, nh := c.textBox(bx.noteText, fd)
 			bx.noteW, bx.noteH = nw+20, nh+14
-			bx.lw = bx.w + 24 + bx.noteW
-			bx.lh = math.Max(bx.h, bx.noteH)
+			if horiz {
+				// LR/RL 时连线从左右进出，注释改放在状态上方（left of）或下方（right of），不挡连线
+				bx.lw = math.Max(bx.w, bx.noteW)
+				bx.lh = bx.h + 16 + bx.noteH
+			} else {
+				bx.lw = bx.w + 24 + bx.noteW
+				bx.lh = math.Max(bx.h, bx.noteH)
+			}
 		}
 		boxes[id] = bx
 		g.Nodes = append(g.Nodes, layout.Node{ID: id, W: bx.lw, H: bx.lh, Cluster: n.parent})
@@ -291,8 +354,14 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 			continue
 		}
 		n := m.nodes[id]
-		cx := rc.CX()
-		if n.note != nil && bx.noteW > 0 {
+		cx, cy := rc.CX(), rc.CY()
+		if n.note != nil && bx.noteW > 0 && horiz {
+			if n.note.side == "left" {
+				cy = rc.Y + rc.H - bx.h/2
+			} else {
+				cy = rc.Y + bx.h/2
+			}
+		} else if n.note != nil && bx.noteW > 0 {
 			if n.note.side == "left" {
 				cx = rc.X + rc.W - bx.w/2
 			} else {
@@ -306,14 +375,15 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 		case "choice":
 			kind = "diamond"
 		}
-		stateShape[id] = &shape{kind: kind, cx: cx, cy: rc.CY(), w: bx.w, h: bx.h}
+		stateShape[id] = &shape{kind: kind, cx: cx, cy: cy, w: bx.w, h: bx.h}
 	}
 	b := scene.New(0, 0, "")
 	eb := scene.New(0, 0, "") // 连线先排，复合状态的标题要避开它们
 	var paths [][]scene.Seg
 	type lbl struct {
-		x, y float64
-		s    string
+		x, y   float64
+		ox, oy float64
+		s      string
 	}
 	var labels []lbl
 	for i, e := range m.edges {
@@ -349,7 +419,7 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 		drawHead(eb, headArrow, tip, from, d.Line, th.Bg, 1.4)
 		if rt.HasLabel && e.label != "" {
 			p := nearestOnPath(pd, rt.Label)
-			labels = append(labels, lbl{p[0], p[1], e.label})
+			labels = append(labels, lbl{p[0], p[1], rt.Label[0], rt.Label[1], e.label})
 		}
 	}
 	// 复合状态（外层先画）
@@ -362,7 +432,7 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 	}
 	var comps []string
 	for _, id := range m.order {
-		if m.nodes[id].kind == "composite" {
+		if k := m.nodes[id].kind; k == "composite" || k == "region" {
 			comps = append(comps, id)
 		}
 	}
@@ -374,6 +444,11 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 			continue
 		}
 		n := m.nodes[id]
+		if n.kind == "region" {
+			// 并发区：虚线框
+			b.Add(&scene.Rect{X: rc.X + 2, Y: rc.Y + 2, W: rc.W - 4, H: rc.H - 4, R: 4, Stroke: d.NodeStroke, SW: 1, Dash: []float64{5, 4}})
+			continue
+		}
 		fb := scene.Font{Size: 13, Bold: true}
 		tw, tht := c.textBox(n.label, fb)
 		head := tht + 8 + 6
@@ -390,6 +465,17 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 	b.Add(eb.Items...)
 	for _, t := range late {
 		c.haloText(b, t, d.NodeFill)
+	}
+	{
+		pos, orig, size := make([]pt, len(labels)), make([]pt, len(labels)), make([]pt, len(labels))
+		for i, l := range labels {
+			w, h := c.textBox(l.s, scene.Font{Size: 12})
+			pos[i], orig[i], size[i] = pt{l.x, l.y}, pt{l.ox, l.oy}, pt{w + 6, h + 2}
+		}
+		declutter(pos, orig, size)
+		for i := range labels {
+			labels[i].x, labels[i].y = pos[i][0], pos[i][1]
+		}
 	}
 	for _, l := range labels {
 		c.labelBox(b, l.x, l.y, l.s, 12, d.EdgeText, d.EdgeLabelBg)
@@ -424,7 +510,18 @@ func (m *stModel) render(c *ctx) *scene.Scene {
 				b.Add(text(x0+12, ly+7, bx.desc, 12, bx.style.color, "start", "top", false))
 			}
 		}
-		if bx.noteW > 0 {
+		if bx.noteW > 0 && horiz {
+			nx := sh.cx - bx.noteW/2
+			ny := y0 + sh.h + 16
+			ly1, ly2 := y0+sh.h, ny
+			if n.note.side == "left" {
+				ny = y0 - 16 - bx.noteH
+				ly1, ly2 = ny+bx.noteH, y0
+			}
+			b.Add(&scene.Line{X1: sh.cx, Y1: ly1, X2: sh.cx, Y2: ly2, Stroke: d.NoteStroke, SW: 1, Dash: []float64{3, 3}})
+			b.Add(&scene.Path{D: notePath(nx, ny, bx.noteW, bx.noteH), Fill: d.NoteFill, Stroke: d.NoteStroke, SW: 1})
+			b.Add(text(nx+10, ny+7, bx.noteText, 12, d.NoteText, "start", "top", false))
+		} else if bx.noteW > 0 {
 			var nx float64
 			if n.note.side == "left" {
 				nx = x0 - 24 - bx.noteW

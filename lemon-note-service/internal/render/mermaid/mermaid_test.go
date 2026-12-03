@@ -15,11 +15,14 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/theme"
 )
 
-// 这几个用例另外生成深色版本。
-var darkCases = map[string]bool{"flowchart-basic": true, "sequence-blocks": true}
+// 这几个用例另外生成深色版本（新增的图类型各一个）。
+var darkCases = map[string]bool{"flowchart-basic": true, "sequence-blocks": true, "journey-cn": true, "mindmap-cn": true,
+	"timeline-sections": true, "quadrant-styled": true, "gitgraph-full": true, "xychart-basic": true, "sankey-dark": true,
+	"block-nested": true, "requirement-full": true, "state-concurrent": true, "class-notes-ns": true, "gantt-weekday": true}
 
 // 语法错误用例期望的行号。
-var errorLines = map[string]int{"error-syntax": 3, "error-unsupported": 2, "error-block": 3}
+var errorLines = map[string]int{"error-syntax": 3, "error-unsupported": 2, "error-block": 3, "error-gitgraph": 4, "error-mindmap": 4,
+	"error-quadrant": 5}
 
 func TestGolden(t *testing.T) {
 	files, err := filepath.Glob("testdata/*.mmd")

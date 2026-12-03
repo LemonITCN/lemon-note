@@ -13,7 +13,8 @@ import (
 // injectedMethods 由公共引擎（internal/render、internal/editcore）提供的方法名（docs/desktop.md §11、§12）。
 // 没有接上时回 not_implemented，方便三端在公共引擎合并前联调其他部分。
 var injectedMethods = []string{
-	"edit.apply", "edit.slash_items", "edit.text",
+	"edit.apply", "edit.paste", "edit.copy", "edit.slash_items", "edit.trigger", "edit.offsets", "edit.leaves", "edit.config",
+	"edit.html_to_blocks", "edit.merge3",
 	"md.parse", "md.render",
 	"render.mermaid", "render.graphviz", "render.math", "render.chart", "render.mindmap", "render.whiteboard", "render.graph", "render.icon_bitmap",
 	"mindmap.edit", "whiteboard.edit", "whiteboard.hit",
@@ -46,6 +47,10 @@ func (c *Core) registerMethods() {
 		"core.set_theme":    c.mSetTheme,
 		"core.logs":         c.mLogs,
 		"qr.encode":         mQREncode,
+		"edit.text":         c.mEditText,
+		"page.open":         c.mPageOpen,
+		"page.close":        c.mPageClose,
+		"presence.send":     c.mPresenceSend,
 		"core.trim_memory":  c.mTrimMemory,
 		"sync.flush_all":    c.mSyncFlushAll,
 		"cmd.list":          c.mCmdList,

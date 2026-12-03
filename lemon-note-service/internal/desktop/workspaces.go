@@ -39,8 +39,11 @@ type wsItem struct {
 	Folder       string  `json:"folder,omitempty"`     // full 模式的本机文件夹
 	CacheLimitMB *int64  `json:"cache_limit_mb,omitempty"`
 	HostedFrom   *string `json:"hosted_from"` // 由哪个本地仓库托管而来（仓库的 vault_id）
-	// MCP 本机 MCP 是否开启（§7.7，只对本地仓库）
-	MCP bool `json:"mcp,omitempty"`
+	// MCP 本机 MCP 是否开启（§7.7，只对本地仓库）；MCPTokenID 是给它发的个人访问令牌（重置时撤销）
+	MCP        bool   `json:"mcp,omitempty"`
+	MCPTokenID string `json:"mcp_token_id,omitempty"`
+	// Outbox 引擎关闭时还没推到服务器的外箱条数（§5.2：离线时引擎不保持打开，联网后核心在后台短暂打开推送）
+	Outbox int `json:"outbox,omitempty"`
 }
 
 type wsFile struct {
