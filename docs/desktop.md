@@ -379,6 +379,7 @@ updated: 2026-12-03T11:20:00+08:00
 
 - 「添加服务器」：填地址 → 选缓存模式（§8.2）→ 登录（账号口令 + 两步验证，照 Lemi §6）→ 列出可见空间 → 完成。
 - 设备令牌：服务端新增设备令牌（`api_tokens` 加 `kind = "device"`，名称为「<主机名> 上的 Lemon Note」，权限读写，60 天未用过期，每次使用续期），存客户端 `secrets/`。在网页版「设置 → 登录设备」里可见可撤销；被撤销后客户端提示重新登录，外箱保留。
+- 落地（模块 B）：客户端照网页版走 `POST /api/auth/login`（+ `POST /api/auth/mfa`）拿到会话，再 `POST /api/auth/device-token {name}`（要求已通过两步验证的会话）换设备令牌 `{token, id, name, expires_at, user}`，之后可以 `POST /api/auth/logout` 丢掉会话，全程用 `Authorization: Bearer <设备令牌>`。设备令牌等同网页会话：可建实时连接（`/api/ws`）、可调只限网页的操作（建空间、改账号、管理员接口等）；个人访问令牌仍不行。`GET /api/me/devices` 列出、`DELETE /api/me/devices/{id}` 撤销；`GET /api/me/sessions` 的返回同时带 `devices`；`GET /api/me/tokens` 不再列设备令牌。过期时间 = max(创建时间, 最近使用时间) + 60 天，使用时每小时续期一次。
 
 ### 8.2 缓存模式
 
@@ -399,6 +400,7 @@ updated: 2026-12-03T11:20:00+08:00
 
 ### 8.4 托管与取消托管
 
+- 落地（模块 B，`client.Host`）：①目标为新空间时经 `POST /api/spaces` 建空间；②在本地把全部页面与附件的 `space_id` 改成目标空间，target=page 时顶层页面的上级改成目标页面；③工作库设为副本角色，全部行按上级在前的顺序（页面按深度，再数据库、视图、块、评论、附件、历史、书签、用户级设置）放进外箱；④启动同步引擎照常推送（附件先查缺失再续传上传）。进度存 `sync_state.host`，中途退出后再调 `Host` 跳过前三步接着推；完成前本地照常可编辑。服务器覆盖新行的 `created_by` 为托管账号；仓库原来的本机用户「我」与空间行不上传，托管完成后核心要把引擎的本机身份换成服务器用户（`Syncer.User()`）。`client.Unhost` 去掉副本角色并清空同步状态、外箱与未能同步列表，内容保留。
 - 托管：本地仓库 → 选服务器工作区（没有就先添加）→ 选目标：新建共享空间（默认，名 = 仓库名）/ 已有空间根 / 某个页面下面 → 上传（§9.4，保留全部页面 id、块、数据库、评论、历史、附件）→ 完成后这个仓库就是该服务器工作区的「完整副本」（`vault.json.settings.remote` 记录绑定，工作区列表里合并成一个条目，仓库文件夹就是副本文件夹）。上传中途断开可续传；完成前本地照常可编辑。
 - 取消托管：解除绑定，仓库变回纯本地（内容保留到最后一次同步的状态加本机外箱）；服务器上的内容不删（提示用户可去服务器删除）。
 
@@ -457,15 +459,31 @@ Change：
 - 新建行用客户端生成的 ULID；与服务器上别的空间里的 id 冲突时拒收（`code: "id_conflict"`，客户端换 id 重写引用后重推）。
 - 托管上传（§8.4）就是一次大推送：先 `blobs/missing` → 上传附件 → 按父子顺序分批推送全部行 → 最后推根页面的父级改动把整棵树挂到目标位置。
 
+### 9.4.1 接口落地细节（模块 B）
+
+- **游标是不透明字符串**（不是数字）：增量为 `"<纪元>.<sseq>"`，整体重新同步进行中为 `"<纪元>.r.<起点>.<表序号>.<上一个 id>"`。客户端原样保存、原样带回；空串或认不出时服务器从头整体同步（`reset: true`）。纪元存服务器本机 `meta.sync_epoch`：工作库重建（`sync_log` 丢了）时纪元自动变，所有客户端整体重新同步；墓碑清理后游标早于 `meta.sync_floor` 的客户端也整体重新同步。`sseq` 就是服务器提交的日志序号（同一事务分配，提交顺序 = 序号顺序，并发写入不会漏拉）。
+- `pull` 请求另有：`mode: "full"|"ondemand"`、`cached: [页面 id]`（按需缓存模式下已缓存的页面，只给这些页面的块、评论、附件元数据与数据库行；页面树、数据库结构与视图、用户、空间、设置、书签总是全给）、`scope: {spaces, pages}`（客户端现有的范围，服务器据此算出 `revoked`，无状态）、`rows: [{t, id}]`（取指定行的当前状态，推送被拒收后用服务器版本原样覆盖本地；返回 `changes` 与 `missing`）。`pages` 与 `rows` 请求只给内容、游标原样返回。响应另有 `scope`（当前可见范围：所在空间 + 分享给我且我不在其空间里的根页面）与 `server_hlc`。整体重新同步按表扫描（用户、空间、成员、设置、页面、数据库、视图、分享、书签、块、评论、附件），扫完从起点 `sseq` 接着走增量。
+- `pull` 不下发 `page_versions`（历史按需走 `GET /api/pages/{id}/versions`）；`users` 只下发 id、用户名、显示名、头像、状态、角色、时间（自己的另含语言）；`page_shares` 去掉口令哈希，不能管理该页面的人只看到分享给自己的那条、且没有公开链接令牌；`settings` 只下发 `user:<我>:*` 与可见空间的 `space:<空间>:*`，`system` 不下发也不接受推送。
+- `push` 每条变化带**整行**（不只变了的字段；字段时钟决定谁胜，多带的字段幂等）。结果码：`id_conflict`（服务器上已有同 id、你对它所在位置没有任何权限的行）、`forbidden`、`read_only`（只下行的表）、`invalid`（字段类型不对、CRDT 数据坏了）、`deleted`（服务器墓碑晚于这次修改，删除胜）、`parent_missing` / `blob_missing`（上级页面或附件内容还没到，客户端重试几次后才转为拒收）。数据库错误（例如 MySQL 死锁）整批回滚重试，不当成拒收。系统字段：新建行的 `created_by`、页面与块的 `updated_by` 由服务器改成推送者，改了值就记服务器的时钟，客户端拉回时收敛。远端删除早于服务器上的修改时（修改胜）服务器重写一次该行，让发起删除的客户端拉回它。
+- 附件：`HEAD /api/sync/blobs/{sha}` 已有回 200，没有回 404 并带 `X-Upload-Offset`（已收到的字节数）；`PUT` 可带 `Content-Range: bytes 起-止/总` 分段续传，位置对不上回 409 `offset_mismatch`（`extra.offset`）；收齐后按内容入库并校验哈希。下载 `GET` 支持 `Range`，要求能读到引用该内容的某个附件。缺失查询另支持 `POST /api/sync/blobs/missing {sha: [...]}`（列表长时用）。
+- 实时连接：客户端同步引擎连上 `/api/ws` 后发 `{type:"sync.sub"}` 才收 `sync.poke`（`{cursor}`，只发给能看到这次提交里至少一行的连接）与 `crdt`（`{page, block, delta, seq}`，`delta` 是该块合并后的整份 CRDT（base64），只发给订阅了该页面、且不是这次提交发起者的同步连接；客户端只合并本地已有的块，新块等拉取）。推送请求带 `X-Lemon-Conn: <本连接 id>`。
+- 只下行 / 双向以外的同步内部表：`sync_tombstones`（墓碑，进日志）、`sync_dirty`（副本外箱，进日志）、`sync_state`（游标、绑定、托管进度，进日志）、`sync_issues`（未能同步，进日志）、`sync_log`（服务器本机）、`sync_cache`（按需缓存的使用记录，本机）。
+- **墓碑不加 `deleted_at` 列**（与 §9.2 原文不同）：`comments`、`files`、`spaces` 已经有同名列且含义不同（软删除、待回收），而且所有查询都要改过滤条件。改为删除时把旧行（含 clk、crdt）与删除时钟写进 `sync_tombstones`（键 `表:id`），行照常物理删除；远端修改的任一字段时钟晚于删除时钟时用墓碑里的旧行复活再合并。
+- 字段时钟压缩：新建行只记 `{"*": HLC}`，之后改动的字段单独记；读某字段时没有单独记录就取 `*`。没有 clk 的旧数据所有字段时钟为空串（任何改动都胜）。
+- 一轮同步顺序：hello（首次或断线后）→ 拉 → 推 → 再拉（先拉让收回的范围先处理，再拉取回服务器合并与覆盖后的结果）。
+- 行锁：读出来要改写的行（合并字段时钟、CRDT，块操作接口读页面与块）在 MySQL / PostgreSQL 上用 `SELECT … FOR UPDATE`，并发推送不会互相覆盖合并结果。
+
 ### 9.5 在线状态与光标
 
 - 客户端（核心 / 网页版）打开页面时经 WebSocket 发 `{type:"presence", page, state: {block, anchor, head, color, name}}`，服务器转发给同页面的其他连接（不落库，30 秒无更新视为离开）。`anchor` / `head` 是「块 id + 该块物化文本里的 UTF-16 偏移」；核心收到后用 CRDT 元素 id 换算成本地偏移（对方的改动还没到时按最近元素修正），网页版按偏移直接用。
 - 界面在对方光标处画 2 px 竖线与名字小标签（对方颜色），选区画淡色底；页面顶栏头像列表。
+- 落地：客户端发 `{type:"presence", data:{page, state}}`（`state` 为 null 表示离开），连接要先 `{type:"sub", channel:"page:<id>"}`。服务器转发 `{type:"presence", data:{page, conn, user:{id, name, username, avatar}, state}}` 给订阅了该页面的其他连接；某连接第一次报某页面时服务器回它一条 `{type:"presence.list", data:{page, peers:[{conn, user, state}]}}`；连接断开、30 秒没更新、换页面时服务器代发 `state: null`。单条消息上限 8 KB。
 
 ### 9.6 拒收与恢复
 
 - 服务器拒收的变化（权限收回、页面被别人永久删除、id 冲突以外的校验失败）：客户端把它从外箱移到「未能同步」列表（本机表 `sync_issues`，保存原始改动），**不丢弃**。界面在同步状态里提示数量，逐条可：重试 / 另存为本地页面副本（放进「未能同步的内容」页面）/ 丢弃（二次确认）。
 - 空间访问权被收回：拉取时 `revoked` → 副本删除该空间的数据前，先把该空间里外箱未推的改动按上一条另存，再删。
+- 落地：`sync_issues` 保存整行（与 Change 同结构，块含 CRDT），之后与本地行无关（本地行已用服务器版本覆盖或已删除）。重试 = 把保存的内容作为一次新的本地改动写回（新时钟，推送时胜出）；另存 = 在个人空间根下的「未能同步的内容」页面里建一个子页面放内容；丢弃 = 删掉记录。只改了记账字段（`updated_at`、`updated_by`、`content_rev`、`version`）的拒收、以及历史版本的拒收不进列表（外箱记录每行本地改过哪些字段）。远端删除晚于本地未推的修改时（删除胜）本地内容同样先进列表（`deleted_remotely`）再删。
 
 ### 9.7 网页版与块操作接口的扩展
 
@@ -473,6 +491,12 @@ Change：
 - 没带 `base_seq` 的旧客户端：按「当前内容为基准」处理（等同旧行为，但不会覆盖别人已经合并进来的字）。
 - `GET /api/pages/{id}` 的块带 `seq`；WebSocket `blocks` 消息带合并后的 `data` 与 `seq`。
 - 智能体与 MCP 的整块写入（`ReplaceBlocksTx`）同样走「物化当前 → 差异 → CRDT 操作」，所以用户打字与智能体改同一段时都保留。
+- 落地（模块 B）：
+  - `put` 另可带 `base_data`（客户端当时看到的块内容）：服务器做三方合并（「base_data → 提交」的改动应用到当前状态），优先于 `base_seq`。块还没有 CRDT 时网页版带它；**副本引擎上（核心）只能用 `base_data` 或 ApplyText**——副本里本地未推的内容没有服务器序号，`base_seq` 在副本上被忽略（按当前内容为基准）。
+  - `base_seq` ≤ 0 而块已有 CRDT：按 1 处理（旧数据生成的初始内容都是 1 号）。
+  - 结果 `results[i]` 带 `seq`；合并后的内容与提交的不同时另带 `data`。块有 CRDT 时不再存「冲突」历史版本，`conflict` 只在块被删除后又按旧版本提交（重建）时为真。
+  - 块的 CRDT 维护在存储层（`store.Tx.Put`）：新建块用 `crdt.New()` + `ApplyJSON`（元素归属本引擎副本 id）；已有块正文变了而调用方没给新 CRDT 时，从当前 CRDT（没有时 `FromPM(旧 data)`）做 `ApplyJSON`；服务器上 CRDT 有未编号内容时分配序号 `max(旧 seq + 1, 文档最大序号 + 1)`。`blocks.seq` 就是该块 CRDT 的最大服务器序号（每块各自递增）。合并远端 CRDT 起源不同（`ErrEpoch`）时以服务器的文档为准，用 `Rebase` 把另一方的改动迁移过去。
+  - 墓碑回收：服务器每周检查编码后超过 64 KB、存在超过 90 天、墓碑超过 2 万的块，`crdt.Compact` 成新纪元写回；客户端合并时遇到纪元变化按上一条迁移本地未推的改动。
 
 ## 10. CRDT（`internal/crdt`，服务端与核心共用）
 
@@ -817,6 +841,19 @@ Selection（偏移一律 UTF-16）：
 ### 13.7 文件树与散落文件
 
 - 页面树显示散落文件（§6.6）的开关在网页版与云端工作区同样生效（服务器 `tree` 接口带 `files=1` 时返回）；点击在网页版里下载或预览。
+
+### 13.7.1 服务端接口落地（模块 B）
+
+- 页面属性：`PATCH /api/pages/{id}` 的 `props`（整体替换）/ `props_patch`（只改给出的键，null 删除）对普通页面生效，值可以是 `{type, value}` 或直接给值（按键名与值推断类型：`tags` / `aliases` 键为标签 / 别名，布尔为 checkbox，数字为 number，`YYYY-MM-DD` 为 date，带时间为 datetime，数组为 list，其余 text）；标签去掉开头的 `#`；§6.2 的固定字段名不能当属性名；最多 200 个。`POST /api/pages` 也接受 `props`。给智能体的 `read_page` 在正文前输出 YAML front matter（`aliases`、`tags` 在前，其余按键排序，列表写成 `[a, b]`），`create_pages` 的正文开头写 front matter 即为属性；`update_page` 加 `props`。公共代码在 `lnmd`：`ParseProps`、`RenderFrontMatter`、`SplitFrontMatter`、`ReservedFrontMatter`。
+- 链接索引 `internal/linkindex`：本机表 `link_edges(src_page, src_block, space_id, kind, target, snippet)`，`kind` 为 `page`（提及、页面链接块、内嵌数据库、`lemon://page/<id>[#块]` 链接）、`unresolved`、`tag`、`alias`、`file`；页面属性的标签与别名记在 `src_block = props:<页面>`。提交后后台增量更新，版本号（`meta.linkindex_version`）变了或表空而有块时整体重建。标签不区分大小写（存小写），`#` 前必须是开头或非字母数字，代码块与行内代码里的不算，纯数字不算。
+  - `GET /api/links/{page}` → `{backlinks: [{page, title, icon, path, blocks: [{id, snippet}]}], outgoing: [{kind, target, title, path, count}], unlinked: [{page, title, path, block, snippet, text}], tags}`；文字等于本页标题或别名的未解析链接也算反向链接。
+  - `GET /api/tags?space=` → `{tags: [{tag, name, count, children}]}`（count 含子标签的页面数）；`GET /api/tags/{tag}/pages?space=`，标签里有 `/` 时用 `GET /api/tags/pages?tag=a/b`。
+  - `GET /api/graph?space=&under=&page=&depth=&tags=a,b&show_orphans=&show_tags=&show_attachments=&show_unresolved=&w=&h=&pinned={"id":[x,y]}`（`pinned` 多时 `POST /api/graph` 带 `{pinned}`）→ `{nodes: [{id, title, kind, x, y, r, links}], edges: [{a, b}], bounds, laid_out}`。节点 id：页面就是页面 id，其余为 `tag:<标签>`、`file:<附件 id>`、`unresolved:<原文>`。布局函数 `linkindex.Layout` 由公共引擎注入（§12.9，模块 D）；注入之前 `laid_out: false`，只有 `pinned` 的节点有坐标。
+- 书签：`favorites` 加 `kind`（page / block / search / graph）、`target`（JSON：`{page_id, block_id?, title?, …}`）、`group_id`；新表 `bookmark_groups(user_id, name, position)`。`(user_id, page_id)` 有唯一索引，所以只有 `kind=page` 的 `page_id` 是真实页面 id，其他种类放书签自己的 id。接口 `GET /api/bookmarks`（`{groups, items}`）、`POST /api/bookmarks {kind, target, title?, group_id?, after_id?, first?}`、`PATCH /api/bookmarks/{id} {title?, group_id?, after_id?, first?, move?}`、`DELETE /api/bookmarks/{id}`、`POST|PATCH|DELETE /api/bookmark-groups[/{id}]`（删分组时书签回到未分组）。旧的 `/api/favorites` 只列 page 书签。
+- 快速切换：`GET /api/search?mode=titles&q=&limit=` → `{results: [{meta, path, score, match: title|pinyin|alias|path|recent, alias?}]}`；q 为空返回最近打开的页面。拼音首字母用 GB2312 一级汉字（3755 个常用字）的拼音排序区间换算（`internal/pinyin`），二级汉字没有首字母。
+- 日记与模板（`internal/daily`）：设置存 `settings` 表的 `space:<空间>:daily`（`{parent_id, format, template_id, open_on_start}`）与 `space:<空间>:templates`（`{parent_id, date_format, time_format}`），随同步走；`GET|PUT /api/daily/settings?space=`、`GET|PUT /api/templates/settings?space=`（改设置要空间管理员）。`POST /api/daily {space, date?, direction?: prev|next, tz?}` → `{page, created}`（按格式化后的标题在上级页面下找，没有就按模板建；prev / next 按标题解析日期找最近一篇，没有回 404）。`GET /api/templates?space=` 列出模板上级页面下的页面与标记为模板的页面；`POST /api/templates/apply {template, page?, mode?: append|prepend|replace, new_page?: {space_id, parent_id, title}, tz?}`。占位符 `{{title}}`、`{{date}}`、`{{time}}`、`{{date:格式}}`、`{{time:格式}}`（代码、公式源码里的也替换）。日期格式是 moment 写法（`YYYY MM DD Do dddd ddd dd MMMM MMM HH hh mm ss A Q W ww [文字]` 等），月份星期按用户语言（中文「星期四」「十二月」）。
+- 散落文件：`GET /api/spaces/{id}/tree?files=1` 另返回 `files: [{id, name, page_id, size, mime, created_at}]`（`files.loose = 1`、未删除、所在页面可见）。
+- 智能体工具：`search` 加 `tag` 参数（按标签找页面，query 可空）；新工具 `list_tags`、`page_links`。
 
 ### 13.8 多标签与分屏（只客户端）
 

@@ -307,6 +307,15 @@ func (s *Syncer) loop() {
 func (s *Syncer) round(ctx context.Context, manual bool) error {
 	s.running.Lock()
 	defer s.running.Unlock()
+	s.mu.Lock()
+	authFailed, paused := s.authFailed, s.paused
+	s.mu.Unlock()
+	if !manual && authFailed {
+		return ErrAuth // 排队期间令牌已失效：不动状态
+	}
+	if !manual && paused {
+		return nil
+	}
 	err := s.roundLocked(ctx)
 	s.mu.Lock()
 	s.lastErr = err
@@ -322,6 +331,7 @@ func (s *Syncer) round(ctx context.Context, manual bool) error {
 		s.mu.Lock()
 		s.authFailed = true
 		s.online = false
+		s.helloOK = false
 		s.mu.Unlock()
 		s.setState(StateError, "auth_required")
 	case IsOffline(err) || errors.Is(err, context.Canceled):

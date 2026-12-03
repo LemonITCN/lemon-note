@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -754,7 +755,11 @@ func (s *Service) pushOne(tx *store.Tx, v *viewer, ch Change, overlay map[string
 	}
 	plan, err := MakePlan(tx, ch, true)
 	if err != nil {
-		return "invalid", err.Error(), nil
+		var pe *PlanError
+		if errors.As(err, &pe) {
+			return "invalid", pe.Msg, nil
+		}
+		return "", "", err // 数据库错误（例如死锁）：整批回滚重试
 	}
 	before := plan.Before()
 	// 已有的行（或墓碑）：用户必须对它原来所在的位置有权限，否则视为 id 冲突（别的空间里的同 id 行）

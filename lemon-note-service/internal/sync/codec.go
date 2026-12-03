@@ -1,12 +1,15 @@
 package sync
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/crdt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/store"
 )
 
@@ -155,4 +158,65 @@ func (blockCodec) Stamp(crdtStr string, minSeq int64) (string, int64, error) {
 	}
 	d.AssignSeq(func() uint64 { return next })
 	return base64.StdEncoding.EncodeToString(d.Encode()), int64(d.MaxSeq()), nil
+}
+
+// CompactThreshold：块的 CRDT 里墓碑超过这个数（且块已存在超过 90 天）时生成新纪元（§10.4）。
+// compactMinBytes：只检查编码后超过这个大小的块（墓碑少的块很小，不必逐个解码）。测试里用 SetCompactThresholds 调小。
+var (
+	CompactThreshold = 20000
+	compactMinBytes  = 64 << 10
+)
+
+// SetCompactThresholds 测试用：改墓碑回收的门槛，返回恢复函数。
+func SetCompactThresholds(tombstones, minBytes int) func() {
+	a, b := CompactThreshold, compactMinBytes
+	CompactThreshold, compactMinBytes = tombstones, minBytes
+	return func() { CompactThreshold, compactMinBytes = a, b }
+}
+
+// CompactBlocks 墓碑回收：重新生成墓碑过多的块的 CRDT（新纪元，确定性）。客户端拉到纪元变化时，
+// 合并会返回 ErrEpoch，按服务器的新文档为准用 Rebase 迁移本地未推的改动（见 blockCodec.Merge）。
+func (s *Service) CompactBlocks(ctx context.Context, minAge time.Duration) (int, error) {
+	type row struct {
+		ID string `db:"id"`
+	}
+	var rows []row
+	cut := time.Now().Add(-minAge).UnixMilli()
+	if err := s.Store.Select(ctx, &rows, "SELECT id FROM blocks WHERE length(crdt) > ? AND created_at < ?", compactMinBytes, cut); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		changed := false
+		_, err := s.Store.Write(ctx, "system", func(tx *store.Tx) error {
+			var b model.Block
+			if err := tx.Get(&b, "SELECT * FROM blocks WHERE id = ?"+tx.ForUpdate(), r.ID); err != nil {
+				return nil
+			}
+			d, err := decodeDoc(b.CRDT)
+			if err != nil {
+				return nil
+			}
+			if d.Stats().Tombstones <= CompactThreshold {
+				return nil
+			}
+			nd, err := crdt.Compact(d)
+			if err != nil {
+				return err
+			}
+			b.CRDT, b.Data, err = encodeDoc(nd)
+			if err != nil {
+				return err
+			}
+			changed = true
+			return tx.Put("blocks", b)
+		})
+		if err != nil {
+			return n, err
+		}
+		if changed {
+			n++
+		}
+	}
+	return n, nil
 }

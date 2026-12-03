@@ -2,12 +2,14 @@ package client_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -36,6 +38,61 @@ type engine struct {
 }
 
 func openEngine(t *testing.T, dir string, replica bool) *engine {
+	return openEngineWith(t, dir, replica, store.SQLite, "")
+}
+
+// serverEngine 选测试服务器的数据库：LEMON_NOTE_TEST_SYNC_ENGINE=mysql|postgres 时用对应的
+// LEMON_NOTE_TEST_MYSQL_DSN / LEMON_NOTE_TEST_PG_DSN（测试会清空该库的全部表，只能指向专用测试库）；默认 SQLite。
+func serverEngine(t *testing.T) (store.Engine, string, func()) {
+	switch os.Getenv("LEMON_NOTE_TEST_SYNC_ENGINE") {
+	case "mysql":
+		dsn := os.Getenv("LEMON_NOTE_TEST_MYSQL_DSN")
+		wipeDB(t, "mysql", dsn)
+		return store.MySQL, dsn, func() { wipeDB(t, "mysql", dsn) }
+	case "postgres":
+		dsn := os.Getenv("LEMON_NOTE_TEST_PG_DSN")
+		wipeDB(t, "pgx", dsn)
+		return store.Postgres, dsn, func() { wipeDB(t, "pgx", dsn) }
+	}
+	return store.SQLite, "", func() {}
+}
+
+func wipeDB(t *testing.T, driver, dsn string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("连接测试库失败: %v", err)
+	}
+	defer conn.Close()
+	q, drop := "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()", `DROP TABLE IF EXISTS "%s" CASCADE`
+	if driver == "mysql" {
+		q, drop = "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()", "DROP TABLE IF EXISTS `%s`"
+	}
+	rows, err := conn.QueryContext(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		names = append(names, n)
+	}
+	rows.Close()
+	for _, n := range names {
+		if _, err := conn.ExecContext(ctx, fmt.Sprintf(drop, n)); err != nil {
+			t.Fatalf("删除表 %s 失败: %v", n, err)
+		}
+	}
+}
+
+func openEngineWith(t *testing.T, dir string, replica bool, eng store.Engine, dsn string) *engine {
 	t.Helper()
 	ctx := context.Background()
 	boot, err := config.Load(filepath.Join(dir, "lemon-note.toml"), config.UserMode)
@@ -43,9 +100,9 @@ func openEngine(t *testing.T, dir string, replica bool) *engine {
 		t.Fatal(err)
 	}
 	boot.DataDir, boot.CacheDir = filepath.Join(dir, "data"), filepath.Join(dir, "cache")
-	pc := persist.Config{DataDir: boot.DataDir, CacheDir: boot.CacheDir, HostID: "sync-test", Version: "test", Logger: discard}
-	if err := persist.Initialize(ctx, pc, store.SQLite); err != nil && !strings.Contains(err.Error(), "已") {
-		// 已初始化的目录直接打开
+	pc := persist.Config{DataDir: boot.DataDir, CacheDir: boot.CacheDir, HostID: "sync-test", Version: "test", Logger: discard, DSN: dsn}
+	if err := persist.Initialize(ctx, pc, eng); err != nil {
+		t.Fatal(err)
 	}
 	inst, err := persist.Open(ctx, pc)
 	if err != nil {
@@ -82,7 +139,8 @@ type server struct {
 
 func newServer(t *testing.T) *server {
 	t.Helper()
-	e := openEngine(t, t.TempDir(), false)
+	eng, dsn, cleanup := serverEngine(t)
+	e := openEngineWith(t, t.TempDir(), false, eng, dsn)
 	ctx := context.Background()
 	alice, err := e.svc.Accounts.CreateUser(ctx, "", accounts.NewUser{Username: "alice", DisplayName: "爱丽丝", Password: "Alice-Pass-2026!x", Role: model.RoleAdmin, Locale: "zh-CN"})
 	if err != nil {
@@ -114,6 +172,7 @@ func newServer(t *testing.T) *server {
 	t.Cleanup(func() {
 		s.http.Close()
 		e.close()
+		cleanup()
 	})
 	return s
 }
