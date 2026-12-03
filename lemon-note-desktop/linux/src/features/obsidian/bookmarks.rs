@@ -28,7 +28,7 @@ pub fn row(item: &Value) -> gtk::Widget {
     let page_id = bookmark_page_id(item);
     let page = ctx().page(&page_id);
     let (icon, title): (gtk::Widget, String) = match kind.as_str() {
-        "heading" => (icons::image("h2", 16).upcast(), {
+        "block" | "heading" => (icons::image("h2", 16).upcast(), {
             let t = api::s(item, "title");
             if t.is_empty() {
                 api::s(&target, "text").to_string()
@@ -53,7 +53,7 @@ pub fn row(item: &Value) -> gtk::Widget {
             }
         }),
         _ => {
-            let p = item.get("page").cloned().unwrap_or(Value::Null);
+            let p = item.get("meta").or_else(|| item.get("page")).cloned().unwrap_or(Value::Null);
             let icon = page.as_ref().map(|p| p.icon().to_string()).unwrap_or_else(|| api::s(&p, "icon").to_string());
             let kind = page.as_ref().map(|p| p.kind.clone()).unwrap_or_else(|| api::s(&p, "kind").to_string());
             let t = page.as_ref().map(|p| p.title.clone()).unwrap_or_else(|| api::s(&p, "title").to_string());
@@ -104,7 +104,7 @@ pub fn open(item: &Value, new_tab: bool) {
     let Some(m) = crate::app::main() else { return };
     let target = item.get("target").cloned().unwrap_or(Value::Null);
     match api::s(item, "kind") {
-        "heading" => {
+        "block" | "heading" => {
             let page = bookmark_page_id(item);
             let block = api::s(&target, "block_id").to_string();
             m.workbench.open_page(&page, new_tab);
@@ -188,7 +188,7 @@ fn remove(item: &Value) {
     let page = bookmark_page_id(item);
     let kind = api::s(item, "kind").to_string();
     glib::spawn_future_local(async move {
-        let r = if (kind.is_empty() || kind == "page") && !page.is_empty() {
+        let r = if id.is_empty() && !page.is_empty() {
             api::del(&ws, &format!("/api/favorites/{}", api::enc(&page))).await
         } else {
             api::del(&ws, &format!("/api/bookmarks/{}", api::enc(&id))).await
@@ -204,7 +204,7 @@ fn remove(item: &Value) {
 
 /// 收藏当前页面里的一个标题块。
 pub fn add_heading(page: &str, block: &str, text: &str) {
-    add(json!({"kind": "heading", "target": {"page_id": page, "block_id": block, "text": text}, "title": text}));
+    add(json!({"kind": "block", "target": {"page_id": page, "block_id": block, "title": text}, "title": text}));
 }
 
 /// 收藏一个搜索条件。

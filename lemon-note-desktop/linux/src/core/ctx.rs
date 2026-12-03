@@ -155,6 +155,12 @@ impl Ctx {
                     }
                 });
             }
+            "favorites" | "bookmarks" => {
+                let me = ctx();
+                gtk::glib::spawn_future_local(async move {
+                    let _ = me.load_side().await;
+                });
+            }
             "shares" => {
                 let me = ctx();
                 gtk::glib::spawn_future_local(async move {
@@ -405,7 +411,11 @@ impl Ctx {
     /// 书签（§13.4，原收藏）与「与我共享」。
     pub async fn load_side(&self) -> Result<(), RpcError> {
         let ws = self.active();
-        let f = api::get(&ws, "/api/favorites").await;
+        // 书签（§13.7.1）：新接口 /api/bookmarks，老服务器退回 /api/favorites
+        let f = match api::get(&ws, "/api/bookmarks").await {
+            Ok(v) => Ok(v),
+            Err(_) => api::get(&ws, "/api/favorites").await,
+        };
         let s = api::get(&ws, "/api/shared-with-me").await;
         {
             let mut d = self.data.borrow_mut();
@@ -607,7 +617,7 @@ impl Ctx {
 
     pub fn is_bookmarked(&self, page: &str) -> bool {
         let (_, items) = self.bookmarks();
-        items.iter().any(|i| bookmark_page_id(i) == page && api::s(i, "kind") != "heading")
+        items.iter().any(|i| bookmark_page_id(i) == page && matches!(api::s(i, "kind"), "" | "page"))
     }
 
     pub async fn set_bookmark(&self, page: &str, on: bool) -> Result<(), RpcError> {
@@ -642,6 +652,7 @@ pub fn bookmark_page_id(item: &Value) -> String {
     item.get("target")
         .and_then(|t| t.get("page_id").or_else(|| t.get("page")))
         .and_then(Value::as_str)
+        .or_else(|| item.get("meta").and_then(|p| p.get("id")).and_then(Value::as_str))
         .or_else(|| item.get("page").and_then(|p| p.get("id")).and_then(Value::as_str))
         .or_else(|| item.get("page_id").and_then(Value::as_str))
         .unwrap_or("")

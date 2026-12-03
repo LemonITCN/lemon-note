@@ -24,6 +24,9 @@ use crate::trf;
 use crate::widgets::menu::{self, Item};
 use crate::widgets::{dialogs, iconpicker, pageicon, util};
 
+/// 块把手区宽度：内容列左边多留出来放加号与拖动把手（§14.3 把手在块左侧）。
+pub const GUTTER: i32 = 48;
+
 pub struct PageView {
     pub id: String,
     pub ws: String,
@@ -106,7 +109,7 @@ impl PageView {
         outer.append(&cover_box);
         let column = util::vbox(0);
         column.set_halign(gtk::Align::Center);
-        column.set_size_request(708, -1);
+        column.set_size_request(708 + GUTTER, -1);
         column.set_margin_bottom(240);
         outer.append(&column);
         scroller.set_child(Some(&outer));
@@ -114,6 +117,7 @@ impl PageView {
 
         let head = util::vbox(0);
         head.set_margin_top(80);
+        head.set_margin_start(GUTTER);
         column.append(&head);
         let title_view = gtk::TextView::new();
         title_view.add_css_class("ln-page-title");
@@ -124,6 +128,7 @@ impl PageView {
         title_view.set_left_margin(2);
         title_view.buffer().set_enable_undo(false);
         let props_box = util::vbox(0);
+        props_box.set_margin_start(GUTTER);
         let body_box = util::vbox(0);
         column.append(&props_box);
         column.append(&body_box);
@@ -361,13 +366,18 @@ impl PageView {
         if wide {
             self.column.set_halign(gtk::Align::Fill);
             self.column.set_size_request(-1, -1);
-            self.column.set_margin_start(96);
+            self.column.set_margin_start(96 - GUTTER);
             self.column.set_margin_end(96);
         } else {
             self.column.set_halign(gtk::Align::Center);
-            self.column.set_size_request(708, -1);
+            self.column.set_size_request(708 + GUTTER, -1);
             self.column.set_margin_start(24);
-            self.column.set_margin_end(24);
+            self.column.set_margin_end(24 + GUTTER);
+        }
+        if self.is_db() {
+            self.body_box.set_margin_start(GUTTER);
+        } else {
+            self.body_box.set_margin_start(0);
         }
         self.render_cover();
         self.render_head();
@@ -851,6 +861,9 @@ impl PageView {
     fn render_body(self: &Rc<Self>) {
         if let Some(e) = self.editor.borrow_mut().take() {
             e.close();
+            if let Some(p) = e.findbar.parent().and_downcast::<gtk::Box>() {
+                p.remove(&e.findbar);
+            }
         }
         util::clear_box(&self.body_box);
         self.db_view.replace(None);
@@ -896,6 +909,12 @@ impl PageView {
             });
         }
         self.body_box.append(&ed.root);
+        // 查找栏放在滚动区上方（不随页面滚动）
+        if let Some(sc_parent) = self.scroller.parent().and_downcast::<gtk::Box>() {
+            if ed.findbar.parent().is_none() {
+                sc_parent.insert_child_after(&ed.findbar, Some(&self.banner));
+            }
+        }
         ed.restore_state(&self.initial_state);
         self.editor.replace(Some(ed));
         self.render_presence();
