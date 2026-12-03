@@ -42,6 +42,9 @@ type Service struct {
 	provKey  string
 	provider *llm.OpenCodeGo
 	clients  sync.Map // callID → chan json.RawMessage
+	// LocalKey 桌面仓库「密钥只存本机」（docs/desktop.md §7.6）：按供应商 id 从客户端本机密钥库取密钥；
+	// 不为空时优先于数据库里的密钥。服务端为 nil。
+	LocalKey func(providerID string) string
 }
 
 func New(st *store.Store, cat *catalog.Catalog, pg *pages.Service, set *settings.Service, box *crypt.Box, hub *realtime.Hub, log *slog.Logger, toolSvc *tools.Services) *Service {
@@ -57,6 +60,8 @@ type ProviderConfig struct {
 	Kind    string `json:"kind"`
 	Enabled bool   `json:"enabled"`
 	HasKey  bool   `json:"has_key"`
+	// LocalOnly 密钥只存在本机（桌面仓库，§7.6）
+	LocalOnly bool `json:"local_only,omitempty"`
 }
 
 // Provider 返回当前可用的供应商。
@@ -66,6 +71,11 @@ func (s *Service) Provider(ctx context.Context) (*llm.OpenCodeGo, error) {
 		return nil, ErrNoProvider
 	}
 	key, err := s.box.Open(p.APIKey)
+	if s.LocalKey != nil {
+		if k := s.LocalKey(p.ID); k != "" {
+			key, err = k, nil
+		}
+	}
 	if err != nil || key == "" {
 		return nil, ErrNoProvider
 	}
@@ -108,7 +118,27 @@ func (s *Service) ProviderStatus(ctx context.Context) ProviderConfig {
 	if err := s.st.Get(ctx, &p, "SELECT * FROM ai_providers WHERE kind = ? ORDER BY created_at LIMIT 1", "opencode-go"); err != nil {
 		return ProviderConfig{Kind: "opencode-go"}
 	}
-	return ProviderConfig{ID: p.ID, Kind: p.Kind, Enabled: p.Enabled, HasKey: p.APIKey != ""}
+	local := s.LocalKey != nil && s.LocalKey(p.ID) != ""
+	return ProviderConfig{ID: p.ID, Kind: p.Kind, Enabled: p.Enabled, HasKey: p.APIKey != "" || local, LocalOnly: local}
+}
+
+// SetProviderKeyLocal 桌面仓库把密钥改成只存本机：确保供应商存在并启用，清掉数据库里的密钥（同步盘上不留密钥）。返回供应商 id。
+func (s *Service) SetProviderKeyLocal(ctx context.Context, actor string) (string, error) {
+	var id string
+	_, err := s.st.Write(ctx, actor, func(tx *store.Tx) error {
+		var p model.AIProvider
+		now := model.Now()
+		if err := tx.Get(&p, "SELECT * FROM ai_providers WHERE kind = ? ORDER BY created_at LIMIT 1", "opencode-go"); err != nil {
+			p = model.AIProvider{ID: ids.New(), Kind: "opencode-go", Name: "OpenCode Go", Settings: "{}", CreatedAt: now}
+		}
+		p.APIKey, p.Enabled, p.UpdatedAt = "", true, now
+		id = p.ID
+		return tx.Put("ai_providers", p)
+	})
+	s.mu.Lock()
+	s.provider = nil
+	s.mu.Unlock()
+	return id, err
 }
 
 // DefaultModel 选默认模型：管理员设置的，否则套餐额度最大的推荐模型。

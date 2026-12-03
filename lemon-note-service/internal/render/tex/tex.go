@@ -40,7 +40,7 @@ type Result struct {
 	Baseline float64
 	Error    *Error
 
-	Width, Height, Depth float64 // KaTeX 盒子：宽、基线以上、基线以下（像素）
+	Width, Height, Depth float64 // KaTeX 盒子：宽（含 \tag 编号）、基线以上、基线以下（像素）
 	Left                 float64 // KaTeX 盒子左边在 Scene 里的横坐标（墨迹伸到左边外面时大于 0）
 }
 
@@ -71,12 +71,18 @@ func Render(req Request, th *theme.Theme) Result {
 		return errorResult(req.Latex, size, th, err)
 	}
 	l := &layouter{m: th.M, size: size, color: color, danger: th.Danger, glyphs: map[string][]scene.Seg{}, display: req.Display}
-	w := l.width(root, 1)
-	h, d := root.height, root.depth
-	if tag != nil {
-		h, d = math.Max(h, tag.height), math.Max(d, tag.depth)
+	var w, h, d float64
+	if lines := splitLines(root); len(lines) > 1 {
+		// 环境之外的 \\：多行（编号对齐第一行）
+		w, h, d = l.placeLines(lines, req.Display)
+	} else {
+		w = l.width(root, 1)
+		h, d = root.height, root.depth
+		if tag != nil {
+			h, d = math.Max(h, tag.height), math.Max(d, tag.depth)
+		}
+		l.place(root, 0, h, 1, alignLeft, math.NaN(), "")
 	}
-	l.place(root, 0, h, 1, alignLeft, math.NaN(), "")
 	if tag != nil {
 		// 公式编号（\tag）：KaTeX 网页版绝对定位到行的最右端；这里排在公式右边、隔 tagGap，
 		// 包成 ID 为 "tag" 的组，界面要贴右边时可以按组单独平移
@@ -88,6 +94,66 @@ func Render(req Request, th *theme.Theme) Result {
 		w += tagGap + tw
 	}
 	return finish(l, w, h, d)
+}
+
+// line 是公式里用 \\ 断开的一行（环境之外的 \\，KaTeX 输出 newline 块）。
+type line struct {
+	nodes         []*dnode
+	marginTop     float64 // 前一个 \\[长度] 指定的额外行距（em）
+	w, h, d, base float64
+}
+
+// splitLines 按 newline 节点把 katex-html 的子节点分成行。
+func splitLines(root *dnode) []*line {
+	lines := []*line{{}}
+	for _, c := range root.children {
+		if c.hasClass("newline") {
+			lines = append(lines, &line{marginTop: num(c.st.marginTop)})
+			continue
+		}
+		cur := lines[len(lines)-1]
+		cur.nodes = append(cur.nodes, c)
+	}
+	return lines
+}
+
+// lineSkip 是相邻两行基线的最小距离（em），对应 katex.css 的 line-height: 1.2；
+// 行比较高（含分式等）时上一行的深度与下一行的高度之间至少留 lineGap（TeX 的 \lineskip 是 1pt，这里略放宽以免贴在一起）。
+const (
+	lineSkip = 1.2
+	lineGap  = 0.2
+)
+
+// placeLines 把多行公式竖着排：块级公式各行居中，行内公式左对齐（与网页版 KaTeX 一致）。
+// 返回总宽与第一行基线以上、以下的高度（em）。
+func (l *layouter) placeLines(lines []*line, center bool) (w, h, d float64) {
+	y := 0.0
+	for i, ln := range lines {
+		for _, n := range ln.nodes {
+			ln.w += l.width(n, 1)
+			ln.h = math.Max(ln.h, n.height)
+			ln.d = math.Max(ln.d, n.depth)
+		}
+		if i == 0 {
+			ln.base = ln.h
+		} else {
+			prev := lines[i-1]
+			ln.base = prev.base + math.Max(lineSkip, prev.d+ln.h+lineGap) + ln.marginTop
+		}
+		y = ln.base + ln.d
+		w = math.Max(w, ln.w)
+	}
+	for _, ln := range lines {
+		x := 0.0
+		if center {
+			x = (w - ln.w) / 2
+		}
+		for _, n := range ln.nodes {
+			x += l.place(n, x, ln.base, 1, alignLeft, math.NaN(), "")
+		}
+	}
+	h = lines[0].h
+	return w, h, y - h
 }
 
 // tagGap 是公式与编号之间的距离（em）。

@@ -265,6 +265,7 @@ var (
 	serverOnlyPage = regexp.MustCompile(`^/api/pages/[^/]+/(sharing|export)(/|$)`)
 	spaceTree      = regexp.MustCompile(`^/api/spaces/[^/]+/(tree|trash)$`)
 	pageIDOf       = regexp.MustCompile(`^/api/pages/([0-9a-z]{26})(/|$)`)
+	fileIDOf       = regexp.MustCompile(`^/api/files/([0-9a-z]{26})$`)
 )
 
 // routeLocal 这个路径是否走副本引擎。
@@ -297,7 +298,24 @@ func (c *Core) serverAPI(ctx context.Context, it wsItem, call *apiCall, via stri
 	if local {
 		s, err := c.openReplicaEngine(ctx, it)
 		if err == nil {
+			if s.syncer != nil && call.method == "GET" {
+				if m := pageIDOf.FindStringSubmatch(call.path); m != nil {
+					// 打开页面：订阅块 CRDT 直推与在线状态（§9.5）
+					s.syncer.Watch(m[1])
+				}
+			}
 			if s.syncer != nil && it.CacheMode != "full" {
+				if m := fileIDOf.FindStringSubmatch(call.path); m != nil && call.method == "GET" {
+					// 按需缓存：附件内容打开前先取到本机
+					var sha string
+					if s.a.Services().Inst.Store.QueryRow(ctx, "SELECT sha256 FROM files WHERE id = ?", m[1]).Scan(&sha) == nil && sha != "" {
+						if err := s.syncer.FetchBlob(ctx, sha); err != nil && !errors.Is(err, client.ErrNotCached) {
+							c.log.Debug("取附件内容失败", "file", m[1], "err", err)
+						} else if errors.Is(err, client.ErrNotCached) {
+							return nil, Errf(CodeNotCached, "离线，附件未缓存")
+						}
+					}
+				}
 				if m := pageIDOf.FindStringSubmatch(call.path); m != nil {
 					if err := s.syncer.EnsurePages(ctx, []string{m[1]}); err != nil {
 						if errors.Is(err, client.ErrNotCached) {

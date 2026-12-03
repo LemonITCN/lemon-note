@@ -7,10 +7,10 @@ import (
 // 本文件移植自 KaTeX 的 stretchy.ts：宽重音、伸缩箭头、横向括号、框线。
 
 type imageData struct {
-	paths     []string
-	minWidth  float64
-	vbHeight  float64
-	align     string
+	paths    []string
+	minWidth float64
+	vbHeight float64
+	align    string
 }
 
 var katexImagesData = map[string]imageData{

@@ -364,8 +364,13 @@ func TestObsidianVault(t *testing.T) {
 		t.Fatal("目录页面应当带上文件夹笔记的正文")
 	}
 	ns := e.nodes(home.ID)
-	if ns[0].Type != "callout" || !strings.Contains(lnmd.PlainText(ns[0]), "#alpha") || !strings.Contains(lnmd.PlainText(ns[0]), "draft") {
-		t.Fatalf("属性区应当变成开头的标注框：%s", e.markdown(home.ID))
+	hp, _ := e.pg.Get(e.ctx, home.ID)
+	if !strings.Contains(hp.Props, `"tags":{"type":"tags","value":["alpha","beta"]}`) || !strings.Contains(hp.Props, `"status":{"type":"text","value":"draft"}`) ||
+		!strings.Contains(hp.Props, `"aliases":{"type":"aliases","value":["Start"]}`) {
+		t.Fatalf("属性区应当变成页面属性：%s", hp.Props)
+	}
+	if ns[0].Type == "callout" {
+		t.Fatalf("属性区不应再变成标注框：%s", e.markdown(home.ID))
 	}
 	mentions := 0
 	walkNodes(ns, func(n *lnmd.Node) {
@@ -423,13 +428,87 @@ func TestObsidianVault(t *testing.T) {
 	if arrow["startBinding"].(map[string]any)["elementId"] != "r-n1" || arrow["endBinding"].(map[string]any)["elementId"] != "r-n2" {
 		t.Fatalf("箭头应当绑定两端：%v", arrow)
 	}
-	for _, code := range []string{"embed_note", "unreferenced_files", "link_unresolved"} {
+	for _, code := range []string{"embed_note", "loose_files", "link_unresolved"} {
 		if !hasWarning(v, code) {
 			t.Fatalf("应当报告 %s：%+v", code, v.Report.Warnings)
 		}
 	}
-	if v.Report.Files != 1 {
-		t.Fatalf("只有被引用的附件导入：%d", v.Report.Files)
+	if v.Report.Files != 2 {
+		t.Fatalf("被引用的附件与没被引用的 PDF（散落文件）都应导入：%d", v.Report.Files)
+	}
+	var loose int
+	_ = e.st.QueryRow(e.ctx, "SELECT count(*) FROM files WHERE loose = 1 AND name = 'unused.pdf'").Scan(&loose)
+	if loose != 1 {
+		t.Fatal("没被引用的 PDF 应当是散落文件")
+	}
+	if !strings.Contains(md, "lemon://unresolved/Missing%20note") {
+		t.Fatalf("不存在的笔记应当是未解析链接：%s", md)
+	}
+}
+
+func TestObsidianExtras(t *testing.T) {
+	e := setup(t)
+	data := zipOf(t, [][2]string{
+		{"V/Note.md", "---\ncssclasses: [wide]\ncover: \"[[img/c.png]]\"\nrating: 4\ndone: true\nwhen: 2026-12-03\n---\n" +
+			"> [!tip]- 折起来\n> 里面的内容\n\n%%\n单独成段的注释\n%%\n\n正文 %%行内注释%% 结束\n"},
+		{"V/img/c.png", pngBytes(t)},
+		{"V/Tasks/Tasks.base", "filters:\n  and:\n    - note[\"base\"] == link(\"Tasks.base\")\n    - file.ext == \"md\"\nproperties:\n  file.name:\n    displayName: 任务\n  状态:\n    displayName: 状态\nviews:\n  - type: cards\n    name: 卡片\n    order:\n      - file.name\n      - 状态\n"},
+		{"V/Tasks/A.md", "---\nbase: \"[[Tasks.base]]\"\n状态: 进行中\n---\n任务 A 正文\n"},
+		{"V/Tasks/B.md", "---\nbase: \"[[Tasks.base]]\"\n状态: 完成\n---\n"},
+		{"V/Other.md", "不是行\n"},
+	})
+	v := e.run(KindObsidian, "V.zip", data, Target{})
+	mustDone(t, v)
+	root := e.child("", "V")
+	note := e.child(root.ID, "Note")
+	np, _ := e.pg.Get(e.ctx, note.ID)
+	if strings.Contains(np.Props, "cssclasses") || !strings.Contains(np.Props, `"rating":{"type":"number","value":4}`) ||
+		!strings.Contains(np.Props, `"done":{"type":"checkbox","value":true}`) || !strings.Contains(np.Props, `"when":{"type":"date","value":"2026-12-03"}`) {
+		t.Fatalf("页面属性不对：%s", np.Props)
+	}
+	if !strings.HasPrefix(np.Cover, "lemon://file/") {
+		t.Fatalf("cover 应当变成封面：%q", np.Cover)
+	}
+	ns := e.nodes(note.ID)
+	tg := find(ns, ofType("toggle"))
+	if tg == nil || find(tg.Content, func(n lnmd.Node) bool { return n.Type == "toggleBody" && find(n.Content, ofType("callout")) != nil }) == nil {
+		t.Fatalf("可折叠的标注框应当是折叠块里套标注框：%s", e.markdown(note.ID))
+	}
+	if tg.Attrs["open"] == true {
+		t.Fatal("- 折叠的标注框默认收起")
+	}
+	md := e.markdown(note.ID)
+	if strings.Contains(md, "注释") || !strings.Contains(md, "正文") {
+		t.Fatalf("注释应当去掉：%s", md)
+	}
+	var comments int
+	_ = e.st.QueryRow(e.ctx, "SELECT count(*) FROM comments WHERE page_id = ? AND body = '单独成段的注释'", note.ID).Scan(&comments)
+	if comments != 1 {
+		t.Fatal("单独成段的注释应当写成页面讨论")
+	}
+	// .base → 数据库
+	tasks := e.child(root.ID, "Tasks")
+	if tasks.Kind != model.KindDatabase {
+		t.Fatalf("Tasks 文件夹应当变成数据库：%s", tasks.Kind)
+	}
+	info, err := e.db.Info(e.ctx, tasks.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Schema.Properties[0].Name != "任务" || info.Schema.Find("状态") == nil || info.Schema.Find("base") != nil {
+		t.Fatalf("数据库结构不对：%+v", info.Schema.Properties)
+	}
+	if len(info.Views) != 1 || info.Views[0].Type != "gallery" || info.Views[0].Name != "卡片" {
+		t.Fatalf("视图不对：%+v", info.Views)
+	}
+	tbl, _ := e.db.Load(e.ctx, tasks.ID)
+	if len(tbl.Rows) != 2 {
+		t.Fatalf("应有 2 行：%d", len(tbl.Rows))
+	}
+	for _, code := range []string{"prop_dropped", "comment_to_discussion", "base_converted", "base_filter_unsupported"} {
+		if !hasWarning(v, code) {
+			t.Fatalf("应当报告 %s：%+v", code, v.Report.Warnings)
+		}
 	}
 }
 

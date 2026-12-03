@@ -556,3 +556,41 @@ func contains(l []string, s string) bool {
 	}
 	return false
 }
+
+// 外部编辑与同时到达的别人的改动（还没写出到文件）三方合并都保留（§7.3 基准）。
+func TestReadbackKeepsConcurrentEngineEdits(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "库")
+	v := openTest(t, root, filepath.Join(dir, "cache"))
+	defer v.Close(ctx)
+	p := v.mustCreate(t, pages.CreateInput{Title: "合并", Blocks: md(t, "第一段 原文\n\n第二段 原文")})
+	if err := v.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ids := blockIDs(t, v, p.ID)
+	// 引擎里第一段被别人改了（还没写出：投影暂停期间）
+	v.proj.mu.Lock()
+	v.proj.stopped = true
+	v.proj.mu.Unlock()
+	nd, _ := json.Marshal(lnmd.Node{Type: "paragraph", Content: []lnmd.Node{{Type: "text", Text: "第一段 原文 别人加的字"}}})
+	if _, err := v.svc.Pages.ApplyOps(ctx, v.actor(), "", p.ID, []pages.BlockOp{{Op: "put", ID: ids[0], Type: "paragraph", Data: nd}}); err != nil {
+		t.Fatal(err)
+	}
+	// 同时外部编辑器改了第二段
+	f := filepath.Join(root, "合并.md")
+	s := strings.Replace(readFile(t, f), "第二段 原文", "第二段 外部改过", 1)
+	if err := os.WriteFile(f, []byte(s), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := v.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := pageMarkdown(t, v, p.ID)
+	if !strings.Contains(got, "别人加的字") || !strings.Contains(got, "第二段 外部改过") {
+		t.Fatalf("两边的改动都应保留：\n%s", got)
+	}
+	v.proj.mu.Lock()
+	v.proj.stopped = false
+	v.proj.mu.Unlock()
+}

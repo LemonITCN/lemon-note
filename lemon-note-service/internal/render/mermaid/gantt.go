@@ -28,6 +28,9 @@ type gantt struct {
 	tickUnit     string
 	tickN        int
 	weekends     bool
+	weekendFri   bool         // weekend friday：周五、周六算周末（默认周六、周日）
+	weekStart    time.Weekday // weekday：按周的刻度从哪天开始（默认周日，同 mermaid）
+	topAxis      bool
 	excluded     map[string]bool
 	inclusive    bool
 	sections     []string
@@ -81,7 +84,26 @@ func renderGantt(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
 		case "inclusiveenddates":
 			g.inclusive = true
 			continue
-		case "todaymarker", "weekday", "topaxis", "acctitle", "accdescr", "includes", "displaymode", "click":
+		case "weekday":
+			if wd, ok := weekdayOf(rest); ok {
+				g.weekStart = wd
+				continue
+			}
+			return nil, &Error{Line: l.no, Message: "weekday 应是 monday 到 sunday：" + rest}
+		case "weekend":
+			switch strings.ToLower(rest) {
+			case "friday":
+				g.weekendFri = true
+			case "saturday":
+				g.weekendFri = false
+			default:
+				return nil, &Error{Line: l.no, Message: "weekend 只能是 friday 或 saturday：" + rest}
+			}
+			continue
+		case "topaxis":
+			g.topAxis = true
+			continue
+		case "todaymarker", "acctitle", "accdescr", "includes", "displaymode", "click":
 			continue
 		case "section":
 			g.sections = append(g.sections, cleanLabel(rest))
@@ -278,8 +300,11 @@ func (g *gantt) endOf(t *gTask, start time.Time) (*time.Time, *Error) {
 }
 
 func (g *gantt) isExcluded(t time.Time) bool {
-	if g.weekends && (t.Weekday() == time.Saturday || t.Weekday() == time.Sunday) {
-		return true
+	if g.weekends {
+		wd := t.Weekday()
+		if g.weekendFri && (wd == time.Friday || wd == time.Saturday) || !g.weekendFri && (wd == time.Saturday || wd == time.Sunday) {
+			return true
+		}
 	}
 	return g.excluded[t.Format("2006-01-02")]
 }
@@ -507,8 +532,17 @@ var tickSteps = []tickStep{
 	{"M", 1, 30 * 24 * time.Hour}, {"M", 3, 91 * 24 * time.Hour}, {"M", 6, 182 * 24 * time.Hour}, {"y", 1, 365 * 24 * time.Hour},
 }
 
-// floorTick 把时间按步长对齐（周对齐到周一）。
-func floorTick(t time.Time, st tickStep) time.Time {
+func weekdayOf(s string) (time.Weekday, bool) {
+	for i, n := range dayLong {
+		if strings.EqualFold(s, n) {
+			return time.Weekday(i), true
+		}
+	}
+	return 0, false
+}
+
+// floorTick 把时间按步长对齐（周对齐到 weekStart）。
+func floorTick(t time.Time, st tickStep, weekStart ...time.Weekday) time.Time {
 	switch st.unit {
 	case "s":
 		return t.Truncate(time.Duration(st.n) * time.Second)
@@ -521,7 +555,11 @@ func floorTick(t time.Time, st tickStep) time.Time {
 		return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 	case "w":
 		d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-		off := (int(d.Weekday()) + 6) % 7
+		ws := time.Sunday
+		if len(weekStart) > 0 {
+			ws = weekStart[0]
+		}
+		off := (int(d.Weekday()) - int(ws) + 7) % 7
 		return d.AddDate(0, 0, -off)
 	case "M":
 		m := (int(t.Month()) - 1) / st.n * st.n
@@ -624,7 +662,7 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 	}
 	// 排除的周末
 	if g.weekends && tmax.Sub(tmin) <= 200*24*time.Hour {
-		day := floorTick(tmin, tickStep{unit: "d", n: 1})
+		day := floorTick(tmin, tickStep{unit: "d", n: 1}, g.weekStart)
 		for day.Before(tmax) {
 			if g.isExcluded(day) {
 				a := math.Max(xOf(day), x0)
@@ -654,7 +692,11 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 	}
 	axisY := chartH + 4
 	count := 0
-	for t := floorTick(tmin, st); !t.After(tmax) && count < 400; t = nextTick(t, st) {
+	topH := 0.0
+	if g.topAxis {
+		topH = m.LineH(11) + 14
+	}
+	for t := floorTick(tmin, st, g.weekStart); !t.After(tmax) && count < 400; t = nextTick(t, st) {
 		count++
 		if t.Before(tmin) {
 			continue
@@ -663,8 +705,15 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 		b.Add(&scene.Line{X1: x, Y1: 0, X2: x, Y2: chartH, Stroke: d.Grid, SW: 1})
 		b.Add(&scene.Line{X1: x, Y1: axisY, X2: x, Y2: axisY + 5, Stroke: d.Muted, SW: 1})
 		b.Add(&scene.Text{X: x, Y: axisY + 8, S: strftime(g.axisFormat, t), Size: 11, Color: d.Muted, Anchor: "middle", Baseline: "top"})
+		if g.topAxis {
+			b.Add(&scene.Line{X1: x, Y1: -4, X2: x, Y2: -9, Stroke: d.Muted, SW: 1})
+			b.Add(&scene.Text{X: x, Y: -12, S: strftime(g.axisFormat, t), Size: 11, Color: d.Muted, Anchor: "middle", Baseline: "bottom"})
+		}
 	}
 	b.Add(&scene.Line{X1: x0, Y1: axisY, X2: x0 + chartW, Y2: axisY, Stroke: d.Muted, SW: 1})
+	if g.topAxis {
+		b.Add(&scene.Line{X1: x0, Y1: -4, X2: x0 + chartW, Y2: -4, Stroke: d.Muted, SW: 1})
+	}
 	// 任务（配色同 Mermaid gantt：普通、进行中、完成、关键各一套）
 	pl := c.p
 	for _, r := range rows {
@@ -711,6 +760,9 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 		default:
 			b.Add(&scene.Text{X: xa - 6, Y: ys + barH/2, S: t.name, Size: 12, Color: d.NodeText, Anchor: "end", Baseline: "middle"})
 		}
+	}
+	if topH > 0 {
+		return c.finish([]scene.Item{&scene.Group{Items: b.Items, TY: topH}}, width, topH+axisY+8+m.LineH(11), b.Tips)
 	}
 	return c.finish(b.Items, width, axisY+8+m.LineH(11), b.Tips)
 }

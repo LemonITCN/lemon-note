@@ -885,6 +885,7 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 	}
 	meta := v.metaFromFM(pf, lc, p)
 	conflict := saveVersion && v.proj.pending(p.ID)
+	base := v.loadBase(ctx, p.ID)
 	err = v.write(ctx, func(tx *store.Tx) error {
 		reason := "external"
 		if conflict {
@@ -938,7 +939,7 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 				return err
 			}
 		}
-		if _, err := v.svc.Pages.ReplaceBlocksTx(tx, v.actor(), p.ID, docs); err != nil {
+		if err := v.replaceWithBase(tx, p.ID, docs, base); err != nil {
 			return err
 		}
 		if !saveVersion {
@@ -955,6 +956,19 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 	})
 	if lc.missed {
 		v.anchorRetry[p.ID] = true
+	}
+	if err == nil {
+		// 新的基准就是文件里的内容；三方合并后引擎里的结果与文件不同（同时到达了别人的改动）时，把合并结果写回文件
+		newBase := map[string]string{}
+		for _, d := range docs {
+			if data, _, e := pages.NormalizeBlockData(d.ID, d.Type, d.Data); e == nil {
+				newBase[d.ID] = data
+			}
+		}
+		v.saveBase(ctx, p.ID, newBase)
+		if cur, e := v.blockDataMap(ctx, p.ID); e == nil && !sameBlocks(cur, newBase) {
+			v.proj.markPages(p.ID)
+		}
 	}
 	if err == nil && conflict && v.opts.OnConflict != nil {
 		v.opts.OnConflict(p.ID, rel)

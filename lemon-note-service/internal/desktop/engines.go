@@ -116,6 +116,10 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 		return nil, err
 	}
 	s.v, s.a, s.syncer = v, v.App, syncer
+	if svc := v.Services(); svc != nil && svc.Agent != nil {
+		vid := v.Info.VaultID
+		svc.Agent.LocalKey = func(pid string) string { return c.secrets.get("key", vid+"/"+pid) }
+	}
 	s.client = &http.Client{Transport: &inprocTransport{handler: v.Handler()}}
 	if syncer != nil && syncer.HostDone() != nil {
 		go func() {
@@ -304,7 +308,8 @@ func (c *Core) idleLoop() {
 		}
 		c.engMu.Unlock()
 		for _, ws := range idle {
-			if c.tasks.busy(ws) || c.mcpEnabled(ws) || c.hasPending(ws) {
+			// 开了本机 MCP 的仓库照样空闲关闭：MCP 请求到来时再按需打开（§5.2）
+			if c.tasks.busy(ws) || c.hasPending(ws) {
 				continue
 			}
 			c.closeEngine(ws, "idle")

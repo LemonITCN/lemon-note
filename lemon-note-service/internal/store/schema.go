@@ -183,6 +183,9 @@ var Tables = []*Table{
 		Indexes: []Index{idx("ix_recent_user", "user_id", "visited_at")}},
 	{Name: "import_jobs", Columns: cols(one(id(), ref("user_id"), key("kind"), key("status"), text("progress"), text("report")), timestamps())},
 	{Name: "meta", Columns: cols(one(key("id"), text("value")))},
+	// 本地仓库的读回基准（docs/desktop.md §7.3）：页面文件上次写出时对应的各块内容（块 id → data），
+	// 读回外部改动时作三方合并的基准，外部编辑与同时到达的同步改动都保留
+	{Name: "vault_bases", Columns: cols(one(key("id"), text("data"), integer("updated_at")))},
 	// 本地仓库的文件记录（docs/desktop.md §7.2）：仓库内相对路径 → 页面 / 附件，用来区分「我们写的」与「外部改的」。
 	// kind：page（页面文件）、note（文件夹笔记）、folder（文件夹页）、database（_database.json）、attachment（附件）、loose（散落文件）、conflict（同步盘冲突副本）
 	{Name: "vault_files", Columns: cols(one(key("id"), key("page_id"), key("kind"), key("sha256"), integer("size"), integer("mtime_ns"),

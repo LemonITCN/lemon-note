@@ -233,6 +233,20 @@ func (v *Vault) project(ctx context.Context, dirty, dbDirty map[string]bool) err
 	})
 	moved := map[string]bool{}
 	placed := map[string]bool{}
+	var kept []*model.Page
+	for _, p := range live {
+		// 文件在磁盘上不见了（被外部移动或删除，读回还没处理）：先不动它，让读回先认领新位置，避免在旧位置再写一份
+		if r, ok := v.ix.ofPage(p.ID); ok && r.Kind != kindFolder {
+			if _, err := os.Lstat(v.abs(r.Path)); errors.Is(err, fs.ErrNotExist) {
+				if v.rd != nil {
+					v.rd.kick(100 * time.Millisecond)
+				}
+				continue
+			}
+		}
+		kept = append(kept, p)
+	}
+	live = kept
 	for _, p := range live {
 		ch, err := v.place(ctx, p, placed)
 		note(err)
@@ -368,6 +382,9 @@ func (v *Vault) place(ctx context.Context, p *model.Page, placed map[string]bool
 		kind = kindNote
 	case s.FolderNote == "inside" && v.hasChildren(p.ID):
 		kind = kindNote
+	case !had && v.hasChildren(p.ID) && v.isBare(ctx, p):
+		// 新页面只有子页面、没有自己的内容（导入的文件夹、外部建的文件夹）：写成文件夹页，不另建空的 .md（§6.1）
+		kind = kindFolder
 	}
 	untitled := v.untitled()
 	want := SafeName(p.Title, untitled)
@@ -756,11 +773,20 @@ func (v *Vault) writePage(ctx context.Context, p *model.Page, lc *linkCtx) error
 	if r.Kind != kindPage && r.Kind != kindNote {
 		return nil
 	}
+	base, err := v.blockDataMap(ctx, p.ID)
+	if err != nil {
+		return err
+	}
 	content, err := v.renderPage(ctx, p, lc.withFrom(dirOf(r.Path)), pageStem(r))
 	if err != nil {
 		return err
 	}
-	return v.writeIfChanged(ctx, r.Path, v.lineEnding(content), fileRec{Path: r.Path, PageID: p.ID, Kind: r.Kind})
+	if err := v.writeIfChanged(ctx, r.Path, v.lineEnding(content), fileRec{Path: r.Path, PageID: p.ID, Kind: r.Kind}); err != nil {
+		return err
+	}
+	// 记下这一版文件对应的块内容：之后读回外部改动时用它作三方合并的基准
+	v.saveBase(ctx, p.ID, base)
+	return nil
 }
 
 func dirOf(rel string) string {

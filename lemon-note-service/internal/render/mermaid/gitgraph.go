@@ -17,16 +17,16 @@ import (
 // 分出与合并的连线是带圆角的直角折线（宽 8），提交号斜 45° 写在提交下方，标签画在上方。
 
 type gCommit struct {
-	id         string
-	branch     string
-	seq        int
-	kind       string // NORMAL REVERSE HIGHLIGHT MERGE CHERRY
-	custom     string // merge / cherry-pick 时 type: 指定的外观
-	tags       []string
-	parents    []string
-	customID   bool
-	no         int
-	a, c       float64 // 沿提交方向、沿泳道方向的坐标
+	id       string
+	branch   string
+	seq      int
+	kind     string // NORMAL REVERSE HIGHLIGHT MERGE CHERRY
+	custom   string // merge / cherry-pick 时 type: 指定的外观
+	tags     []string
+	parents  []string
+	customID bool
+	no       int
+	a, c     float64 // 沿提交方向、沿泳道方向的坐标
 }
 
 type gBranch struct {

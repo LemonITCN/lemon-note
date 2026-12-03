@@ -1,0 +1,7 @@
+gitGraph BT:
+    commit id: "init"
+    branch docs
+    commit id: "写文档" tag: "draft"
+    checkout main
+    commit id: "fix" type: REVERSE
+    merge docs tag: "v2"

@@ -55,11 +55,11 @@ var styleByName = map[string]*mathStyle{
 
 // fontMetricsT 是一个字号档（text / script / scriptscript）的 TeX 参数（sigma、xi）。
 type fontMetricsT struct {
-	slant, space, stretch, shrink, xHeight, quad, extraSpace         float64
-	num1, num2, num3, denom1, denom2, sup1, sup2, sup3, sub1, sub2   float64
-	supDrop, subDrop, delim1, delim2, axisHeight                     float64
-	defaultRuleThickness, bigOpSpacing1, bigOpSpacing2               float64
-	bigOpSpacing3, bigOpSpacing4, bigOpSpacing5, sqrtRuleThickness   float64
+	slant, space, stretch, shrink, xHeight, quad, extraSpace              float64
+	num1, num2, num3, denom1, denom2, sup1, sup2, sup3, sub1, sub2        float64
+	supDrop, subDrop, delim1, delim2, axisHeight                          float64
+	defaultRuleThickness, bigOpSpacing1, bigOpSpacing2                    float64
+	bigOpSpacing3, bigOpSpacing4, bigOpSpacing5, sqrtRuleThickness        float64
 	ptPerEm, doubleRuleSep, arrayRuleWidth, fboxsep, fboxrule, cssEmPerMu float64
 }
 

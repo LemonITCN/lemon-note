@@ -216,6 +216,9 @@ func (l *layouter) resolveColor(c string) string {
 	if c == errColor {
 		return l.danger
 	}
+	if v, ok := cssColors[strings.ToLower(c)]; ok {
+		c = v
+	}
 	rgba, ok := scene.ParseColor(c)
 	if !ok {
 		return l.color
@@ -462,7 +465,7 @@ func (l *layouter) placeSymbol(n *dnode, x, base, fs float64, color string) floa
 		flush()
 		if draw {
 			name := glyphName(n.font, r)
-			if segs, ok := fd().glyphs[name]; ok {
+			if segs, ok := glyphSegs(name); ok {
 				if _, have := l.glyphs[name]; !have {
 					l.glyphs[name] = append([]scene.Seg(nil), segs...)
 				}

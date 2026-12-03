@@ -108,7 +108,7 @@ func (s *Service) SaveHint(ctx context.Context, actor string, hint Hint, r io.Re
 	if err != nil {
 		return nil, err
 	}
-	f := &model.File{ID: ids.New(), SpaceID: spaceID, PageID: model.StrPtr(pageID), SHA256: sha, Size: size, Mime: mt, Name: name, CreatedAt: model.Now(), CreatedBy: actor}
+	f := &model.File{ID: ids.New(), SpaceID: spaceID, PageID: model.StrPtr(pageID), SHA256: sha, Size: size, Mime: mt, Name: name, CreatedAt: model.Now(), CreatedBy: actor, Loose: hint.Loose}
 	if strings.HasPrefix(mt, "image/") && mt != "image/svg+xml" {
 		if fh, err := s.blobs.Open(sha); err == nil {
 			if cfg, _, err := image.DecodeConfig(fh); err == nil {
