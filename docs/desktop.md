@@ -514,6 +514,49 @@ Change：
 - 差异最小性测试：随机编辑后 `ApplyJSON` 产生的元素数量 = 真实插入字数。
 - 性能：1 万字的块，单次本地按键 < 0.2 ms；合并 1000 个增量 < 50 ms；编码后大小不超过物化 JSON 的 3 倍（不含墓碑时）。
 
+### 10.6 Go 接口（`internal/crdt`）
+
+```go
+type ReplicaID string                     // 10 位小写 base32；GenesisReplica = "0000000000"
+func NewReplicaID() ReplicaID
+type Clock struct{ Lamport uint64 }       // 文档内 lamport，Doc 自己维护
+type Delta []byte                         // 编码后的增量；len == 0 表示没有变化
+type Anchor struct{ Elem string `json:"e"`; After bool `json:"a,omitempty"` } // 元素 id "<lamport>.<副本>" + 侧
+type Stats struct{ Elements, Visible, Tombstones, Formats, Registers, Pending, Bytes int; MinDelSeq, MaxSeq, Epoch uint64 }
+var ErrEpoch error                        // 增量与文档纪元 / 起源不一致
+
+func New() *Doc                                           // 空文档（新建块用：New + ApplyJSON，增量可推送）
+func FromPM(pm json.RawMessage) (*Doc, error)             // 旧数据确定性生成（§10.4），全部 s = 1
+func Decode(b []byte) (*Doc, error)                       // 也接受 DeltaSince(0) 的输出
+func (d *Doc) Encode() []byte
+func (d *Doc) Materialize() (json.RawMessage, error)
+func (d *Doc) MaterializeAt(s uint64) (json.RawMessage, error)
+func (d *Doc) ApplyJSON(rep ReplicaID, pm json.RawMessage) (Delta, error)
+func (d *Doc) ApplyJSONAt(rep ReplicaID, base uint64, pm json.RawMessage) (Delta, error) // §9.7 三方合并
+func (d *Doc) ApplyText(rep ReplicaID, leaf, from, to int, text string) (Delta, error)
+func (d *Doc) ApplyTextMarks(rep ReplicaID, leaf, from, to int, text string, marks json.RawMessage) (Delta, error)
+func (d *Doc) ApplyDelta(delta Delta) error               // 幂等、可交换
+func (d *Doc) Merge(o *Doc) error
+func (d *Doc) DeltaSince(s uint64) Delta                  // s 之后（含未编号）的全部内容；s = 0 全部
+func (d *Doc) PendingDelta() Delta                        // 未编号的全部内容
+func (d *Doc) AssignSeq(next func() uint64)               // 每次最多调用一次 next，同批共用一个序号
+func (d *Doc) MaxSeq() uint64
+func (d *Doc) Clock() Clock
+func (d *Doc) Epoch() uint64
+func (d *Doc) Genesis() uint64                            // 起源指纹，只有指纹相同的文档之间能交换增量
+func (d *Doc) AnchorAt(leaf, offset int) Anchor
+func (d *Doc) Resolve(a Anchor) (leaf, offset int)        // 元素未到达时 (-1, -1)
+func (d *Doc) Stats() Stats
+func (d *Doc) Clone() *Doc
+func Compact(d *Doc) (*Doc, error)                        // 新纪元，确定性
+func Rebase(old, fresh *Doc, rep ReplicaID) (Delta, error) // 纪元变化时迁移本地未推改动
+func TextLeaves(pm json.RawMessage) ([][]int, error)      // §10.3 叶子编号对应的子节点路径
+```
+
+- Doc 不是并发安全的，调用方加锁。
+- **叶子编号**（ApplyText、AnchorAt、editcore 的 Selection.leaf 共用）：物化结果里 paragraph、heading、toggleTitle、codeBlock（以及内容是行内节点的未知类型）按文档顺序编号；根本身是文本块时它就是 0 号。mermaid / graphviz / mathBlock 的文本属性不计入。行内节点（mention、mathInline、hardBreak）各占 1 个 UTF-16 单位。
+- **新建块**用 `New()` 再 `ApplyJSON`（得到可推送的增量）；**旧数据**（没有 crdt 列）两端各自 `FromPM(data)`，起源指纹相同才能交换增量，不同则 ApplyDelta 返回 ErrEpoch，此时以服务器的整份 CRDT 为准再用 Rebase 迁移本地改动。
+
 ## 11. 编辑语义（`internal/editcore`，核心提供，三端共用）
 
 原生界面自己处理「在一个文本块里打字、选择、输入法」，其余所有编辑行为由核心的纯函数决定，三端行为因此完全一致：
@@ -803,3 +846,39 @@ lemon-note/
 | D render | §12 公共引擎：从 Lemi 复制、Mermaid 补全、Graphviz、公式、代码着色、白板、思维导图、图谱布局 |
 | E web | §15 网页版 |
 | F macOS / G Windows / H Linux | §14 三端界面 |
+| J iOS / K Android | §19 移动端界面（mobilecore 绑定由 C 负责） |
+
+## 19. 移动端（iOS / Android）
+
+### 19.1 定位
+
+- 手机与平板**只连服务器作为数据源**，不支持本地仓库。原因：iOS 上 OneDrive 只是按需下载的文件提供程序，没有后台双向同步，也没有文件变化通知；Android 版 OneDrive 根本不做文件夹双向同步（只有手动「离线可用」，文件在它自己的私有目录里）。再加上仓库 `.lemon/data` 是「同一时间只能一台机器写」的设计，手机经同步盘与电脑同时改会频繁撞占用锁、产生冲突副本。所以移动端与本地仓库的协作方式是：电脑上把仓库「托管到服务器」（§8.4），手机连同一台服务器。
+- 缓存模式两种：「全部离线可用」（完整副本，存在应用沙盒里，**不投影成 Markdown 文件**）/「按需缓存」（同 §8.2）。两种都断网可编辑，离线改动持久化、恢复连接后补传，规则与桌面完全相同（§9）。
+- 移动端不做：本地仓库、本机 MCP、多标签与分屏、在线升级（走应用商店 / 安装包）。其余功能与网页版一致：页面与编辑器、数据库全部视图、评论、分享、历史、回收站、智能体、§13 的 Obsidian 功能、重内容原生绘制（白板与思维导图在手机上可编辑但以查看为主，平板完整编辑）、管理员设置。
+
+### 19.2 核心
+
+- Go 核心用 gomobile bind 编成库（iOS `LemonNoteCore.xcframework`、Android `lemon-note-core.aar`），在应用进程内运行。包 `lemon-note-service/mobile/mobilecore`：`Start(configJSON string, listener Listener) error`、`Send(line string)`、`Stop()`；`Listener.OnMessage(line string)`。消息就是 §4 的 NDJSON 行（请求、响应、事件格式完全相同），所以 RPC 客户端逻辑与桌面端一致。
+- 移动模式（`core.hello` 的 `ui` 为 `ios` / `android`）关闭：本地仓库、文件监视、仓库投影、本机 MCP、对外服务、在线升级。数据目录由宿主传入：iOS `Application Support/LemonNote`（标记不备份到 iCloud 的缓存放 `Caches`），Android `filesDir` / `cacheDir`。
+- 后台：iOS 进入后台时用 `beginBackgroundTask` 刷完外箱，另注册 `BGAppRefreshTask` 定期推送；Android 用 WorkManager（有网络约束）在联网后补传。收到内存警告（iOS `didReceiveMemoryWarning`、Android `onTrimMemory`）时核心释放渲染缓存、关闭非当前工作区的引擎。
+
+### 19.3 界面
+
+| | iOS / iPadOS | Android |
+|---|---|---|
+| 语言 / 框架 | Swift 6 + UIKit（编辑器用 TextKit 2 的 UITextView） | Kotlin + Jetpack Compose；文本块编辑用 Android View 的 EditText（经 AndroidView 嵌入，保证输入法与富文本 Span 完整） |
+| 工程 | `lemon-note-mobile/ios` | `lemon-note-mobile/android`（Gradle，包名 `cn.lemonit.note`） |
+| 最低系统 | iOS 16 | Android 8.0（API 26） |
+| 第三方库 | 无 | AndroidX、Compose、WorkManager；不引其他库 |
+
+- 手机布局参考 Notion 手机版：首页（最近、书签、日记入口）、搜索、收件箱、新建；页面树是从左侧滑出的抽屉；页面全屏编辑；键盘上方编辑工具条（斜杠菜单、转换为、格式、缩进 / 取消缩进、`@`、`[[`、图片、撤销重做、收起键盘）；长按块出块菜单、拖动把手排序。
+- 平板布局同桌面 §14.2（侧栏 + 主区 + 右侧面板，智能体面板从左侧竖条弹出），无多标签分屏。
+- 设计令牌同 §14.3（字号按平台习惯：手机正文 16、界面 15），颜色与图标同样来自核心；浅色 / 深色跟随系统。
+- 编辑语义同样走 `edit.apply`（§11），绘制同样照 Scene（§12，iOS 用 CoreGraphics，Android 用 Canvas）。
+- 内存：同 §14.8 的原则（虚拟化列表、离屏释放、位图按显示尺寸解码与 LRU 上限，手机上限 32 MB）。
+
+### 19.4 构建与验证
+
+- iOS：xcodebuild 构建；本机暂无 iOS 模拟器运行时，先只做构建与单元测试（XCTest 的逻辑部分可在 macOS 目标上跑）；没有签名证书时产出未签名构建。
+- Android：Gradle 构建 APK / AAB；不开模拟器，只做编译与 JVM 单元测试，真机测试由用户插手机时进行。
+- CI：两端都进 `.github/workflows/build.yml`，产物随同一个 Release 发布（Android APK；iOS 有证书时才出 ipa）。

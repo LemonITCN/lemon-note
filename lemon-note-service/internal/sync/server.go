@@ -51,6 +51,7 @@ type Deps struct {
 // Service 是服务端同步。
 type Service struct {
 	Deps
+	epochMu  gosync.Mutex
 	epoch    string
 	presence *presenceHub
 	uploadMu gosync.Mutex
@@ -62,8 +63,11 @@ func New(d Deps) (*Service, error) {
 		d.Log = slog.New(slog.DiscardHandler)
 	}
 	s := &Service{Deps: d}
-	if err := d.Store.SetSyncRole(store.SyncServer); err != nil {
-		return nil, err
+	// 桌面核心里的副本引擎（以及托管后的本地仓库）是副本角色：不改成服务器角色
+	if d.Store.SyncRole() != store.SyncReplica {
+		if err := d.Store.SetSyncRole(store.SyncServer); err != nil {
+			return nil, err
+		}
 	}
 	ctx := context.Background()
 	ep, err := d.Store.Meta(ctx, "sync_epoch")
@@ -416,6 +420,7 @@ func (s *Service) handlePull(w http.ResponseWriter, r *http.Request) error {
 	}
 	c, ok := parseCursor(in.Cursor)
 	floor := s.floor(ctx)
+	s.refreshEpoch(ctx)
 	if !ok || c.epoch != s.epoch || (!c.reset && c.sseq < floor) {
 		seq, err := s.maxSSeq(ctx)
 		if err != nil {
@@ -444,6 +449,15 @@ func trimQuotes(raw json.RawMessage) string {
 		return sv
 	}
 	return string(raw)
+}
+
+// refreshEpoch 重新读纪元（运维清空同步日志时改 meta.sync_epoch 即可让客户端整体重新同步）。
+func (s *Service) refreshEpoch(ctx context.Context) {
+	if ep, err := s.Store.Meta(ctx, "sync_epoch"); err == nil && ep != "" {
+		s.epochMu.Lock()
+		s.epoch = ep
+		s.epochMu.Unlock()
+	}
 }
 
 func (s *Service) floor(ctx context.Context) int64 {

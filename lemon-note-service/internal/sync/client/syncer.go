@@ -347,14 +347,15 @@ func (s *Syncer) roundLocked(ctx context.Context) error {
 		}
 	}
 	s.setState(StateSyncing, "")
-	if err := s.pushAll(ctx); err != nil {
-		return err
-	}
+	// 先拉：被收回的范围先处理（外箱里该范围的改动另存后清掉），之后推送不会撞上没有权限的行
 	if err := s.pullAll(ctx); err != nil {
 		return err
 	}
-	// 拉取可能带来拒收后要覆盖的行、被收回的范围；再推一次（例如 id 冲突换 id 之后）
 	if err := s.pushAll(ctx); err != nil {
+		return err
+	}
+	// 再拉一次：取回服务器合并与覆盖后的结果（系统字段、块序号、别人同时的改动）
+	if err := s.pullAll(ctx); err != nil {
 		return err
 	}
 	if s.cfg.Mode == ModeFull {

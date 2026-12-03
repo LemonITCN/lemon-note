@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -620,13 +621,43 @@ func (tx *Tx) markOp(table, id string, merged bool, row Row, delHLC string) {
 	if space == "" && page != "" && delHLC != "" {
 		_ = tx.QueryRow("SELECT space_id FROM sync_tombstones WHERE id = ?", tombKey(table, id)).Scan(&space)
 	}
-	tx.syncInfo[table+"\x00"+id] = &opSync{merged: merged, space: space, page: page, del: delHLC}
+	key := table + "\x00" + id
+	fields := tx.nextFields
+	tx.nextFields = nil
+	if fields == nil {
+		fields = []string{"*"}
+	}
+	info := &opSync{merged: merged, space: space, page: page, del: delHLC}
+	if prev := tx.syncInfo[key]; prev != nil && !merged && !prev.merged && delHLC == "" {
+		info.fields = mergeFields(prev.fields, fields)
+	} else {
+		info.fields = mergeFields(nil, fields)
+	}
+	tx.syncInfo[key] = info
 }
 
 type opSync struct {
 	merged      bool
 	space, page string
 	del         string
+	fields      []string // 本地改了哪些字段（"*" 表示整行，新建或复写）
+}
+
+// mergeFields 合并字段集合（有 "*" 就只剩 "*"）。
+func mergeFields(a, b []string) []string {
+	set := map[string]bool{}
+	for _, f := range append(append([]string{}, a...), b...) {
+		if f == "*" {
+			return []string{"*"}
+		}
+		set[f] = true
+	}
+	out := make([]string, 0, len(set))
+	for f := range set {
+		out = append(out, f)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ---------- 本地写入 ----------
@@ -713,6 +744,11 @@ func (tx *Tx) putSynced(t *Table, row Row) error {
 		if err := tx.dropTombstone(t.Name, id); err != nil {
 			return err
 		}
+	} else {
+		if suppliedCRDT {
+			changed = append(changed, "data")
+		}
+		tx.nextFields = changed
 	}
 	return tx.rawPut(t, clean, false)
 }
@@ -927,13 +963,31 @@ const DirtyOrderScale = 1_000_000
 func (tx *Tx) markDirty(table, id string, seq, order int64, info *opSync) error {
 	key := table + ":" + id
 	first := order
-	var prev int64
-	if err := tx.QueryRow("SELECT first_seq FROM sync_dirty WHERE id = ?", key).Scan(&prev); err == nil && prev > 0 {
-		first = prev
+	fields := info.fields
+	var prev struct {
+		First  int64  `db:"first_seq"`
+		Fields string `db:"fields"`
+		Del    string `db:"del"`
 	}
+	if err := tx.Get(&prev, "SELECT first_seq, fields, del FROM sync_dirty WHERE id = ?", key); err == nil {
+		if prev.First > 0 {
+			first = prev.First
+		}
+		if info.del == "" && prev.Del == "" {
+			var pf []string
+			_ = json.Unmarshal([]byte(prev.Fields), &pf)
+			fields = mergeFields(pf, fields)
+		} else if info.del == "" {
+			fields = []string{"*"} // 删了又建
+		}
+	}
+	if info.del != "" {
+		fields = []string{}
+	}
+	fj, _ := json.Marshal(fields)
 	t, _ := TableByName("sync_dirty")
 	return tx.rawPut(t, Row{"id": key, "t": table, "row_id": id, "gen": seq, "first_seq": first, "del": info.del,
-		"page_id": nilIfEmpty(info.page), "created_at": time.Now().UnixMilli()}, false)
+		"page_id": nilIfEmpty(info.page), "fields": string(fj), "created_at": time.Now().UnixMilli()}, false)
 }
 
 // putLocalTx 在事务里写本机表（不进日志）。

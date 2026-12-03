@@ -187,8 +187,16 @@ func (s *Syncer) clearDirty(tx *store.Tx, table, id string) error {
 
 // saveIssue 把一行本地内容存进「未能同步」列表（保存完整的行，之后可以重试或另存为页面副本）。
 func (s *Syncer) saveIssue(tx *store.Tx, row store.Row, table, code, msg string) error {
-	if row == nil {
-		return nil
+	if row == nil || table == "page_versions" {
+		return nil // 历史快照不是用户的编辑，被拒收就算了
+	}
+	id, _ := row["id"].(string)
+	var fj string
+	_ = tx.QueryRow("SELECT fields FROM sync_dirty WHERE id = ?", table+":"+id).Scan(&fj)
+	var fields []string
+	_ = json.Unmarshal([]byte(fj), &fields)
+	if len(fields) > 0 && onlyBookkeeping(table, fields) {
+		return nil // 只动了修改时间、版本号这类记账字段
 	}
 	ch := lnsync.ChangeFromRow(table, row, 0)
 	if c, ok := row["crdt"].(string); ok {
@@ -201,6 +209,18 @@ func (s *Syncer) saveIssue(tx *store.Tx, row store.Row, table, code, msg string)
 	}
 	return tx.Put("sync_issues", store.Row{"id": ids.New(), "t": table, "row_id": ch.ID, "page_id": nilIfEmpty(page), "code": code,
 		"message": msg, "change": string(b), "created_at": model.Now()})
+}
+
+// onlyBookkeeping 判断本地改动是不是只涉及记账字段（编辑块时页面的 content_rev、修改时间等）。
+func onlyBookkeeping(table string, fields []string) bool {
+	for _, f := range fields {
+		switch f {
+		case "updated_at", "updated_by", "content_rev", "version":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func nilIfEmpty(s string) any {
