@@ -16,18 +16,20 @@ import (
 
 func TestUpdatePackageName(t *testing.T) {
 	cases := []struct{ kind, arch, want string }{
-		{installAppBundle, "arm64", "LemonNote-0.3.0-macos-universal.dmg"},
-		{installAppBundle, "amd64", "LemonNote-0.3.0-macos-universal.dmg"},
-		{installInstaller, "amd64", "LemonNote-0.3.0-windows-amd64-setup.exe"},
-		{installInstaller, "arm64", "LemonNote-0.3.0-windows-arm64-setup.exe"},
-		{installPortable, "amd64", "LemonNote-0.3.0-windows-amd64.zip"},
-		{installPortable, "arm64", "LemonNote-0.3.0-windows-arm64.zip"},
-		{installDeb, "amd64", "lemon-note_0.3.0_amd64.deb"},
-		{installDeb, "arm64", "lemon-note_0.3.0_arm64.deb"},
-		{installAppImage, "amd64", "LemonNote-0.3.0-linux-amd64.AppImage"},
-		{installAppImage, "arm64", "LemonNote-0.3.0-linux-arm64.AppImage"},
-		{installRPM, "amd64", ""},     // 不发布
-		{installTarball, "amd64", ""}, // 不发布
+		{installAppBundle, "arm64", "LemonNote-Desktop-0.3.0-macos-universal.dmg"},
+		{installAppBundle, "amd64", "LemonNote-Desktop-0.3.0-macos-universal.dmg"},
+		{installInstaller, "amd64", "LemonNote-Desktop-0.3.0-windows-x64-setup.exe"},
+		{installInstaller, "arm64", "LemonNote-Desktop-0.3.0-windows-arm64-setup.exe"},
+		{installPortable, "amd64", "LemonNote-Desktop-0.3.0-windows-x64-portable.zip"},
+		{installPortable, "arm64", "LemonNote-Desktop-0.3.0-windows-arm64-portable.zip"},
+		{installDeb, "amd64", "LemonNote-Desktop-0.3.0-linux-x86_64.deb"},
+		{installDeb, "arm64", "LemonNote-Desktop-0.3.0-linux-aarch64.deb"},
+		{installRPM, "amd64", "LemonNote-Desktop-0.3.0-linux-x86_64.rpm"},
+		{installRPM, "arm64", "LemonNote-Desktop-0.3.0-linux-aarch64.rpm"},
+		{installTarball, "amd64", "LemonNote-Desktop-0.3.0-linux-x86_64.tar.gz"},
+		{installTarball, "arm64", "LemonNote-Desktop-0.3.0-linux-aarch64.tar.gz"},
+		{installAppImage, "amd64", "LemonNote-Desktop-0.3.0-linux-x86_64.AppImage"},
+		{installAppImage, "arm64", "LemonNote-Desktop-0.3.0-linux-aarch64.AppImage"},
 		{installAppImage, "riscv64", ""},
 		{"unknown", "amd64", ""},
 	}
@@ -40,7 +42,7 @@ func TestUpdatePackageName(t *testing.T) {
 		t.Error("没有版本号时不应有包名")
 	}
 	// CI 的构建号版本原样进文件名（scripts/version.sh）
-	if got := updatePackageName(installDeb, "0.1.0.42", "amd64"); got != "lemon-note_0.1.0.42_amd64.deb" {
+	if got := updatePackageName(installDeb, "0.1.0.42", "amd64"); got != "LemonNote-Desktop-0.1.0.42-linux-x86_64.deb" {
 		t.Errorf("构建号版本：%q", got)
 	}
 	// 同一个 Release 里客户端安装包不能与命令行版的包只差大小写（不区分大小写的文件系统上会互相覆盖）
@@ -75,9 +77,9 @@ func TestInstallerArgs(t *testing.T) {
 
 func TestHelperArgs(t *testing.T) {
 	sum := strings.Repeat("ab", 32)
-	p := helperParams{data: "/d", kind: installAppImage, pkg: "/d/update/LemonNote-0.3.0-linux-amd64.AppImage", sum: sum, ver: "0.3.0",
+	p := helperParams{data: "/d", kind: installAppImage, pkg: "/d/update/LemonNote-Desktop-0.3.0-linux-x86_64.AppImage", sum: sum, ver: "0.3.0",
 		target: "/opt/LemonNote.AppImage", relaunch: "/opt/LemonNote.AppImage", core: "usr/bin/lemon-note-core", pids: []int{100, 200}}
-	want := []string{"desktop-update", "--data", "/d", "--kind", "appimage", "--package", "/d/update/LemonNote-0.3.0-linux-amd64.AppImage",
+	want := []string{"desktop-update", "--data", "/d", "--kind", "appimage", "--package", "/d/update/LemonNote-Desktop-0.3.0-linux-x86_64.AppImage",
 		"--sha256", sum, "--version", "0.3.0", "--target", "/opt/LemonNote.AppImage", "--core", "usr/bin/lemon-note-core",
 		"--wait-pid", "100", "--wait-pid", "200", "--relaunch", "/opt/LemonNote.AppImage"}
 	args := helperArgs(p)
@@ -127,9 +129,9 @@ func TestParseDesignatedRequirement(t *testing.T) {
 }
 
 func TestManualInstallCommand(t *testing.T) {
-	p := "/home/a/.local/share/lemon-note-desktop/update/it's lemon-note_0.3.0_amd64.deb"
+	p := "/home/a/.local/share/lemon-note-desktop/update/it's LemonNote-Desktop-0.3.0-linux-x86_64.deb"
 	q := shellQuote(p)
-	if q != `'/home/a/.local/share/lemon-note-desktop/update/it'\''s lemon-note_0.3.0_amd64.deb'` {
+	if q != `'/home/a/.local/share/lemon-note-desktop/update/it'\''s LemonNote-Desktop-0.3.0-linux-x86_64.deb'` {
 		t.Fatalf("引号：%s", q)
 	}
 	for _, kind := range []string{installDeb, installRPM} {
@@ -162,7 +164,7 @@ func TestExtractZip(t *testing.T) {
 	_ = os.WriteFile(good, zipBytes(t, map[string]string{`LemonNote-0.3.0-windows-amd64\LemonNote.exe`: "ui",
 		`LemonNote-0.3.0-windows-amd64\lemon-note-core.exe`: "core", `LemonNote-0.3.0-windows-amd64\Resources\strings\a.json`: "{}"}), 0o644)
 	out := filepath.Join(dir, "out")
-	if err := extractZip(good, out); err != nil {
+	if err := extractArchive(good, true, out); err != nil {
 		t.Fatal(err)
 	}
 	root := singleRoot(out)
@@ -179,7 +181,7 @@ func TestExtractZip(t *testing.T) {
 	for i, name := range []string{`..\evil.exe`, `C:\evil.exe`, "/evil.exe", "a/../../evil.exe"} {
 		p := filepath.Join(dir, "bad.zip")
 		_ = os.WriteFile(p, zipBytes(t, map[string]string{name: "x"}), 0o644)
-		if err := extractZip(p, filepath.Join(dir, "badzip", strings.Repeat("z", i+1))); err == nil {
+		if err := extractArchive(p, true, filepath.Join(dir, "badzip", strings.Repeat("z", i+1))); err == nil {
 			t.Errorf("zip 应拒绝 %s", name)
 		}
 	}
@@ -193,7 +195,7 @@ func TestExtractZip(t *testing.T) {
 	_ = zw.Close()
 	p := filepath.Join(dir, "link.zip")
 	_ = os.WriteFile(p, buf.Bytes(), 0o644)
-	if err := extractZip(p, filepath.Join(dir, "linkout")); err == nil {
+	if err := extractArchive(p, true, filepath.Join(dir, "linkout")); err == nil {
 		t.Error("zip 应拒绝链接")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "evil.exe")); err == nil {
@@ -238,7 +240,7 @@ func TestHelperRefuses(t *testing.T) {
 		t.Skip("用的是 Unix 路径")
 	}
 	data := t.TempDir()
-	pkg := filepath.Join(data, "update", "LemonNote-9.9.9-windows-amd64.zip")
+	pkg := filepath.Join(data, "update", "LemonNote-Desktop-9.9.9-windows-x64-portable.zip")
 	_ = os.MkdirAll(filepath.Dir(pkg), 0o700)
 	_ = os.WriteFile(pkg, []byte("pkg"), 0o600)
 	sum, _, _ := sha256File(pkg)

@@ -861,7 +861,7 @@ Selection（偏移一律 UTF-16）：
 - 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
   - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
   - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
-  - 代码着色 `syntax.keyword|string|number|comment|function|type|operator|punct`（§12.6），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
+  - 代码着色 `syntax.keyword|string|number|comment|function|type|variable|operator|punct`（§12.6，颜色与网页版 editor.css 的 hljs 配色逐项一致：type 同 `.hljs-type` 用关键字色，variable 同 `.hljs-built_in` / `.hljs-variable`，operator / punct 网页版不着色取正文色 `text`；`render/syntax_css_test.go` 核对），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
 
 ### 12.3 方法清单
 
@@ -919,7 +919,7 @@ Selection（偏移一律 UTF-16）：
 
 ### 12.6 代码着色
 
-- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
+- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 9 类：`keyword`、`string`、`number`、`comment`、`function`（含类名）、`type`（类型关键字）、`variable`（内置名、变量，原来归在 type 里，第三轮拆出）、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
 - 归类以网页版 hljs 配色为准：hljs 的 keyword / literal / type 同色 → `keyword`；title / function / section / 标签名 → `function`；built_in / variable 与类名、类型关键字 → `type`；string、属性名、JSON / YAML 的键、diff 新增行 → `string`；number 与预处理（hljs meta）→ `number`；comment → `comment`。
 - 语言名：先按网页版 lowlight common 集合（37 种）的名字与别名表认（例如 `js` `ts` `golang` `c#` `yml` `toml` `html` `svg`），认出来的就是网页版会着色的语言；网页版不认识的名字再交给 chroma 自己的表（原生端多着色一些语言，例如 dockerfile，网页版显示为纯文本）；`text` / `plaintext` 与不认识的不着色。超过 512 KB 的代码不着色。
 
@@ -1240,24 +1240,26 @@ lemon-note/
 ```
 
 - 产物：macOS 通用 DMG（arm64 + x86_64）；Windows x64 / ARM64 安装包与免安装 zip；Linux x86_64 / aarch64 的 deb、rpm、tar.gz（AppImage 可选）。核心按平台编译后放进各自安装包。
-- 发布：随服务端同一个 Release（每次推送 main 全部通过即发布，同 spec §15），客户端资产名 `LemonNote-<版本>-<平台>-<架构>.<扩展名>`。
+- 发布：随服务端同一个 Release（每次推送 main 全部通过即发布，同 spec §15）。原生客户端资产一律 `LemonNote-Desktop-<版本>-<平台>-<架构>.<扩展名>`：`macos-universal.dmg`、`windows-<x64|arm64>-setup.exe`、`windows-<x64|arm64>-portable.zip`、`linux-<x86_64|aarch64>.<deb|rpm|tar.gz|AppImage>`；安卓 `LemonNote-Android-<版本>.apk`；Wails 托盘版服务端的 `LemonNote-<版本>-…` 不变（两者靠 `-Desktop-` 区分，在线升级只认前者）。
+- CI（`.github/workflows/build.yml`，模块 C 接线，脚本归各端模块）：`desktop-macos`（macos 运行器，`lemon-note-desktop/scripts/build-macos.sh` 出 DMG，核心自测）、`desktop-windows`（windows 运行器，`build-windows.sh --arch all --installer --test`：核心按架构交叉编译、net48 界面、Inno Setup，x64 / ARM64）、`desktop-linux`（ubuntu x86_64 与 ubuntu-arm aarch64，跑 `lemon-note-desktop/scripts/build-linux.sh`，要求出 deb / rpm / tar.gz；脚本进 main 之前这个任务只提示跳过）、`android`（`build-android.sh release`）、`ios`（`build-ios.sh Release` 未签名构建检查，不出资产）。全部通过才发布；版本号带 `-`（如 `0.2.0-beta.1`）时发成 GitHub 预发布。配置了 `RELEASE_SIGNING_KEY` 时公钥编进各端核心（`ln_ldflags`），`SHA256SUMS` 覆盖全部资产并签出 `SHA256SUMS.sig`。macOS 客户端的公证步骤目前允许失败（打包脚本用 `--timestamp=none` 签名，公证要求安全时间戳）。
 - 在线升级：照 Lemi §11.4（Ed25519 签名清单、后台下载、替换重启），签名私钥放仓库 Secrets，没配置时关闭在线升级。
 - 签名：macOS 有证书就签名公证，没有就临时签名；Windows 有证书就签。
 
 - 在线升级实现说明（模块 C，`internal/selfupdate` + `internal/desktop/update*.go`；协议、字段、联网规则、错误码与界面流程照 Lemi §11.4，下面只写不同之处）：
   - 签名与公钥：Release 附带 `SHA256SUMS` 与 `SHA256SUMS.sig`（Ed25519 签 `SHA256SUMS` 原始字节，内容是签名的标准 base64）。公钥构建时经 `-ldflags "-X github.com/LemonITCN/lemon-note/lemon-note-service/internal/selfupdate.releasePublicKey=<base64>"` 写入，`scripts/lib.sh` 的 `ln_ldflags` 在设置了 `LEMON_NOTE_RELEASE_PUBKEY` 时自动加上。CI：仓库 Secret `RELEASE_SIGNING_KEY`（32 字节种子的 base64，`go run ./internal/selfupdate/releasesign keygen <目录>` 生成）存在时，`cli`、`macos` 任务用 `releasesign pubkey` 算出公钥编进核心，`release` 任务用 `releasesign sign` 签出 `SHA256SUMS.sig` 一起上传；没配置时跳过。私钥用于正式发布后不要更换（换了以后旧客户端验不过新签名，只能手动下载）。
   - 没有公钥的构建（本机开发版、没配 Secret 的 CI）：`update.check` / `update.download` / `update.apply` 一律回 `update_unavailable`（`extra.reason = "unsigned_build"`），不联网；`core.hello` 的 `update_enabled: false`（有公钥且不是移动模式时为 `true`）。移动模式下 `update.*` 回 `unsupported`。
-  - 版本：GitHub `LemonITCN/lemon-note` 版本列表里 `v*` 标签中版本号最大的正式版（草稿、预发布不算；CI 构建号版本 `0.1.0.42` 按数字段比较）。不接受降级与同版本。设置 `update_channel` 目前不起作用，自动检查只看 `check_update`。
-  - 安装包与安装方式（`install_kind` 新增 `appimage`；文件名与 `build.yml` 发布的一致，`<架构>` 为 `amd64` / `arm64`）：
+  - 版本：GitHub `LemonITCN/lemon-note` 版本列表里 `v*` 标签中版本号最大的正式版（草稿、预发布不算；CI 构建号版本 `0.1.0.42` 按数字段比较）。不接受降级与同版本。客户端设置 `update_channel`：`stable`（默认）只看正式版，版本号带预发布标记的也跳过；`beta` 连 GitHub 预发布一起比，取版本号最大的；`off` 不自动检查（用户点「检查更新」仍按正式版查）。换了通道后上次的查询结果作废、下次立即重新查询。自动检查还受 `check_update` 控制。
+  - 安装包与安装方式（`install_kind` 共七种：`app_bundle`、`installer`、`portable`、`deb`、`rpm`、`tarball`、`appimage`——Linux 界面按自己的安装方式在 `core.hello` 里报告，从 AppImage 运行时报 `appimage`；文件名与各端打包脚本逐字一致，Go 的 `amd64` / `arm64` 在 Windows 写成 `x64` / `arm64`、Linux 写成 `x86_64` / `aarch64`）：
 
 | install_kind | 安装包 | 安装办法 |
 |---|---|---|
-| `app_bundle` | `LemonNote-<版本>-macos-universal.dmg` | 挂载 DMG，拷出 `LemonNote.app`，代码签名须与当前 .app 同一签名身份，新核心 `Contents/Helpers/lemon-note-core version` 对得上，原子交换后 `open` 重新打开 |
-| `installer` | `LemonNote-<版本>-windows-<架构>-setup.exe` | 静默运行（Inno Setup 参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /LOG=…`），再打开 `LemonNote.exe` |
-| `portable` | `LemonNote-<版本>-windows-<架构>.zip` | 解压到程序目录旁的临时目录，须有 `LemonNote.exe` 与 `lemon-note-core.exe` 且新核心版本对，整目录交换后打开 |
-| `appimage` | `LemonNote-<版本>-linux-<架构>.AppImage` | 位置取 AppImage 运行时设的 `APPIMAGE`（核心在 `APPDIR` 下的相对路径经 `--core` 传给替换程序）；新文件拷到原文件旁，`--appimage-extract <核心路径>` 解出核心检查版本，再改名替换原 `.AppImage`，打开新的 |
-| `deb` | `lemon-note_<版本>_<架构>.deb` | 下载校验后给出 `sudo apt install '<路径>'`（没有 apt 时 `sudo dpkg -i`），`action: manual` |
-| `rpm` / `tarball` | 不发布 | `can_install: false`，`reason` 提示到官网下载 |
+| `app_bundle` | `LemonNote-Desktop-<版本>-macos-universal.dmg` | 挂载 DMG，拷出 `LemonNote.app`，代码签名须与当前 .app 同一签名身份，新核心 `Contents/Helpers/lemon-note-core version` 对得上，原子交换后 `open` 重新打开 |
+| `installer` | `LemonNote-Desktop-<版本>-windows-<x64\|arm64>-setup.exe` | 静默运行（Inno Setup 参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /LOG=…`），再打开 `LemonNote.exe` |
+| `portable` | `LemonNote-Desktop-<版本>-windows-<x64\|arm64>-portable.zip` | 解压到程序目录旁的临时目录，须有 `LemonNote.exe` 与 `lemon-note-core.exe` 且新核心版本对，整目录交换后打开 |
+| `tarball` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.tar.gz` | 解压到程序目录旁的临时目录，须有界面程序 `LemonNote` 与 `lemon-note-core` 且新核心版本对，整目录交换后打开（Linux 客户端的目录布局以它的打包脚本为准，进 main 后核对） |
+| `appimage` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.AppImage` | 位置取 AppImage 运行时设的 `APPIMAGE`（核心在 `APPDIR` 下的相对路径经 `--core` 传给替换程序）；新文件拷到原文件旁，`--appimage-extract <核心路径>` 解出核心检查版本，再改名替换原 `.AppImage`，打开新的 |
+| `deb` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.deb` | 下载校验后给出 `sudo apt install '<路径>'`（没有 apt 时 `sudo dpkg -i`），`action: manual` |
+| `rpm` | `LemonNote-Desktop-<版本>-linux-<x86_64\|aarch64>.rpm` | 下载校验后给出 `sudo dnf install '<路径>'`（或 zypper / `rpm -U`），`action: manual` |
 
   - 替换程序：`lemon-note-core desktop-update --data … --kind … --package … --sha256 … --version … --target … [--core …] --wait-pid <界面> --wait-pid <核心> [--relaunch …]`，由 `update.apply` 把核心拷到 `<数据目录>/update/helper-*/` 后独立启动（Unix 新会话、Windows 脱离控制台与作业对象）；同一时间只运行一个（`update/helper.lock`）。流程：等界面与核心退出（最多 10 分钟）→ 再核对 SHA-256、拒绝降级 → 按上表安装（检查都在临时目录里做，失败保留原程序）→ 写 `update/last.json`（`{ok, from, to, message, at}`，`message` 只有中文）→ 重新打开 → 删掉自己。日志 `<数据目录>/logs/update.log`。核心下次启动时读走 `last.json`，`core.hello` 带 `updated: {from, to, at}` 或 `update_error: {version, message, at}`，并清理用过的替换程序、半截文件与不比当前新的安装包。
   - 下载进度：`update.download {op}` 发 `file.progress {op, done, total, finished?}`（最多每 100 毫秒一次）。
