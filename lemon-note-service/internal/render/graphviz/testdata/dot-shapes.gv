@@ -1,0 +1,10 @@
+digraph shapes {
+  rankdir=LR
+  node [fontsize=12]
+  subgraph s1 { rank=same; box [shape=box]; ellipse [shape=ellipse]; circle [shape=circle]; doublecircle [shape=doublecircle]; point [shape=point]; plaintext [shape=plaintext] }
+  subgraph s2 { rank=same; diamond [shape=diamond]; triangle [shape=triangle]; invtriangle [shape=invtriangle]; hexagon [shape=hexagon]; octagon [shape=octagon]; pentagon [shape=pentagon] }
+  subgraph s3 { rank=same; parallelogram [shape=parallelogram]; trapezium [shape=trapezium]; invtrapezium [shape=invtrapezium]; house [shape=house]; invhouse [shape=invhouse]; star [shape=star] }
+  subgraph s4 { rank=same; cylinder [shape=cylinder]; note [shape=note]; tab [shape=tab]; folder [shape=folder]; box3d [shape=box3d]; component [shape=component] }
+  subgraph s5 { rank=same; underline [shape=underline]; Msquare [shape=Msquare]; Mdiamond [shape=Mdiamond]; Mcircle [shape=Mcircle]; square [shape=square]; rounded [shape=box, style=rounded] }
+  box -> diamond -> parallelogram -> cylinder -> underline
+}

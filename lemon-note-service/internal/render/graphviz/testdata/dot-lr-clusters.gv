@@ -1,0 +1,12 @@
+digraph pipeline {
+  rankdir=LR
+  compound=true
+  node [shape=box, fontname="Courier"]
+  subgraph cluster_src { label="源码"; style="rounded,dashed"; color=gray40; main_go; util_go }
+  subgraph cluster_build { label="构建"; style=filled; fillcolor="#eef6ff"; compile; link
+    subgraph cluster_test { label="测试"; bgcolor="#f6ffed"; unit; e2e }
+  }
+  deploy [shape=cylinder, label="部署\n(生产)"]
+  main_go -> compile; util_go -> compile; compile -> link -> unit -> e2e -> deploy
+  compile -> deploy [label="跳过测试", style=dotted]
+}

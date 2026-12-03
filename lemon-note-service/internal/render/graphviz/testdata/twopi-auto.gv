@@ -1,0 +1,8 @@
+graph {
+  ranksep=0.8
+  hub [shape=doublecircle]
+  hub -- {n1 n2 n3 n4 n5 n6}
+  n1 -- {m1 m2}
+  n3 -- {m3 m4 m5}
+  n6 -- m6 -- m7
+}
