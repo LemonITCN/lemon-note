@@ -36,6 +36,8 @@ type Conn struct {
 	subs   map[string]bool // page:<id>
 	// OnMessage 处理客户端发来的其他消息（例如智能体浏览器工具的回执）
 	closed chan struct{}
+	// local 不为空表示进程内连接（桌面核心，见 AddLocal）：消息交给它，不经 WebSocket，并且不看页面订阅
+	local *localQueue
 }
 
 func New(cat *catalog.Catalog, st *store.Store, log *slog.Logger) *Hub {
@@ -205,12 +207,19 @@ func (h *Hub) Count() int {
 }
 
 func (c *Conn) subscribed(ch string) bool {
+	if c.local != nil {
+		return true
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.subs[ch]
 }
 
 func (c *Conn) enqueue(b []byte) {
+	if c.local != nil {
+		c.local.push(b)
+		return
+	}
 	select {
 	case c.send <- b:
 	default:
@@ -301,5 +310,68 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, userID string, onCli
 				onClientMessage(c, m.Type, m.Data)
 			}
 		}
+	}
+}
+
+// localQueue 是进程内连接的无界队列：提交回调里只入队，由单独的协程按顺序交给接收函数，
+// 不阻塞写事务，也不丢消息（桌面界面要据此刷新，丢了就会显示旧内容）。
+type localQueue struct {
+	mu     sync.Mutex
+	items  [][]byte
+	signal chan struct{}
+	done   chan struct{}
+}
+
+func (q *localQueue) push(b []byte) {
+	q.mu.Lock()
+	q.items = append(q.items, b)
+	q.mu.Unlock()
+	select {
+	case q.signal <- struct{}{}:
+	default:
+	}
+}
+
+func (q *localQueue) run(fn func([]byte)) {
+	for {
+		select {
+		case <-q.done:
+			return
+		case <-q.signal:
+		}
+		for {
+			q.mu.Lock()
+			items := q.items
+			q.items = nil
+			q.mu.Unlock()
+			if len(items) == 0 {
+				break
+			}
+			for _, b := range items {
+				fn(b)
+			}
+		}
+	}
+}
+
+// AddLocal 注册一个进程内连接（桌面核心用，docs/desktop.md §4.2 ws.event）：本该推给该用户的消息都交给 fn
+// （不需要订阅页面，权限过滤照常），fn 在单独的协程里按顺序调用。返回连接 id（填进请求头 X-Lemon-Conn
+// 可去回声、可让智能体的界面工具找到它）与注销函数。
+func (h *Hub) AddLocal(userID string, fn func(msg []byte)) (string, func()) {
+	q := &localQueue{signal: make(chan struct{}, 1), done: make(chan struct{})}
+	c := &Conn{ID: ids.New(), UserID: userID, hub: h, subs: map[string]bool{}, closed: make(chan struct{}), local: q}
+	h.mu.Lock()
+	h.conns[c.ID] = c
+	h.mu.Unlock()
+	go q.run(fn)
+	var once sync.Once
+	return c.ID, func() {
+		once.Do(func() {
+			h.mu.Lock()
+			delete(h.conns, c.ID)
+			h.mu.Unlock()
+			close(q.done)
+			close(c.closed)
+		})
 	}
 }
