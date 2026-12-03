@@ -2,6 +2,7 @@ package cn.lemonit.note
 
 import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -48,6 +49,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** 系统切换深浅色（configChanges 含 uiMode）：通知核心，之后的调色板与绘制指令按新主题出。 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        LemonCore.setTheme(AppState.effectiveTheme(), AppState.appearance.accent)
     }
 
     override fun onStop() {
