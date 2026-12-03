@@ -47,13 +47,13 @@ func (r *renderer) col(c string) string {
 
 // darkFilter 是 CSS 滤镜 invert(93%) hue-rotate(180deg)（sRGB 空间，与浏览器对 canvas 元素的处理一致）。
 func darkFilter(c scene.RGBA) scene.RGBA {
-	inv := func(v uint8) float64 { return 0.93 - 0.86*float64(v)/255 }
+	inv := func(v uint8) float64 { return 0.93 - float64(0.86*float64(v))/255 }
 	r, g, b := inv(c.R), inv(c.G), inv(c.B)
 	// hue-rotate(180deg) 矩阵：cos = -1，sin = 0
-	nr := -0.574*r + 1.43*g + 0.144*b
-	ng := 0.426*r + 0.43*g + 0.144*b
-	nb := 0.426*r + 1.43*g - 0.856*b
-	cl := func(v float64) uint8 { return uint8(math.Round(math.Max(0, math.Min(1, v)) * 255)) }
+	nr := float64(-0.574*r) + float64(1.43*g) + float64(0.144*b)
+	ng := float64(0.426*r) + float64(0.43*g) + float64(0.144*b)
+	nb := float64(0.426*r) + float64(1.43*g) - float64(0.856*b)
+	cl := func(v float64) uint8 { return uint8(math.Round(float64(math.Max(0, math.Min(1, v)) * 255))) }
 	return scene.RGBA{R: cl(nr), G: cl(ng), B: cl(nb), A: c.A}
 }
 
@@ -90,7 +90,7 @@ func Render(req RenderRequest, th *theme.Theme) (*scene.Scene, error) {
 			vy = 0
 		}
 		r.zoom = z
-		r.view = rough.Matrix{z, 0, 0, z, -vx * z, -vy * z}
+		r.view = rough.Matrix{z, 0, 0, z, float64(-vx * z), float64(-vy * z)}
 		r.vx0, r.vy0, r.vx1, r.vy1 = vx, vy, vx+w/z, vy+h/z
 		r.clip = true
 		sc = scene.New(w, h, r.col(bg))
@@ -138,8 +138,8 @@ func Render(req RenderRequest, th *theme.Theme) (*scene.Scene, error) {
 			}
 			if f := r.frameOf(e); f != nil {
 				x0, y0 := r.view.Apply(f.X, f.Y)
-				fr := math.Min(8, math.Min(math.Abs(f.W*r.zoom), math.Abs(f.H*r.zoom))/2)
-				items = []scene.Item{&scene.Group{Items: items, Clip: &[4]float64{x0, y0, f.W * r.zoom, f.H * r.zoom}, ClipR: fr}}
+				fr := math.Min(8, math.Min(math.Abs(float64(f.W*r.zoom)), math.Abs(float64(f.H*r.zoom)))/2)
+				items = []scene.Item{&scene.Group{Items: items, Clip: &[4]float64{x0, y0, float64(f.W * r.zoom), float64(f.H * r.zoom)}, ClipR: fr}}
 			}
 			r.items = append(r.items, items...)
 		}
@@ -288,8 +288,8 @@ func verticalOffset(family int, size, lineH float64) float64 {
 		upm, asc, desc = 2048, 1854, -434
 	}
 	em := size / upm
-	gap := (lineH - em*asc + em*desc) / 2
-	return em*asc + gap
+	gap := (lineH - float64(em*asc) + float64(em*desc)) / 2
+	return float64(em*asc) + gap
 }
 
 func normText(s string) string {
@@ -302,7 +302,7 @@ func (r *renderer) text(e *Elem, m rough.Matrix) scene.Item {
 	if c == "" || e.Text == "" {
 		return nil
 	}
-	lh := e.LineHeight * e.FontSize
+	lh := float64(e.LineHeight * e.FontSize)
 	hx, anchor := 0.0, ""
 	switch e.TextAlign {
 	case "center":
@@ -311,8 +311,8 @@ func (r *renderer) text(e *Elem, m rough.Matrix) scene.Item {
 		hx, anchor = e.W, "end"
 	}
 	x, y := m.Apply(hx, verticalOffset(e.FontFamily, e.FontSize, lh))
-	return &scene.Text{X: x, Y: y, S: normText(e.Text), Size: e.FontSize * r.zoom, Color: c, Font: fontKind(e.FontFamily),
-		Anchor: anchor, LH: lh * r.zoom, Rot: e.Angle * 180 / math.Pi}
+	return &scene.Text{X: x, Y: y, S: normText(e.Text), Size: float64(e.FontSize * r.zoom), Color: c, Font: fontKind(e.FontFamily),
+		Anchor: anchor, LH: float64(lh * r.zoom), Rot: float64(e.Angle*180) / math.Pi}
 }
 
 // boundText 画容器里的文字；连线标签下面先用画布背景色垫一块（Excalidraw 用遮罩把标签下的线挖掉）。
@@ -361,11 +361,11 @@ func (r *renderer) embedLabel(e *Elem, m rough.Matrix) []scene.Item {
 		return nil
 	}
 	lines := r.th.M.Wrap(text, scene.Font{Size: size}, math.Max(1, e.W-20))
-	lh := size * 1.15
-	h := lh * float64(len(lines))
+	lh := float64(size * 1.15)
+	h := float64(lh * float64(len(lines)))
 	x, y := m.Apply(e.W/2, e.H/2-h/2+verticalOffset(2, size, lh))
-	return []scene.Item{&scene.Text{X: x, Y: y, S: strings.Join(lines, "\n"), Size: size * r.zoom, Color: c, Anchor: "middle",
-		LH: lh * r.zoom, Rot: e.Angle * 180 / math.Pi}}
+	return []scene.Item{&scene.Text{X: x, Y: y, S: strings.Join(lines, "\n"), Size: float64(size * r.zoom), Color: c, Anchor: "middle",
+		LH: float64(lh * r.zoom), Rot: float64(e.Angle*180) / math.Pi}}
 }
 
 // imageSrc 取图片地址：files[fileId].dataURL；lemon://file/<id> 换成 file:<id>。
@@ -390,20 +390,20 @@ func (r *renderer) imageSrc(e *Elem) string {
 // image 画图片：旋转（元素 angle）与翻转（scale 为负）交给图片元素的 rot、flip_x、flip_y（绕中心）。
 func (r *renderer) image(e *Elem, m rough.Matrix) []scene.Item {
 	cx, cy := m.Apply(e.W/2, e.H/2)
-	w, h := math.Abs(e.W)*r.zoom, math.Abs(e.H)*r.zoom
+	w, h := float64(math.Abs(e.W)*r.zoom), float64(math.Abs(e.H)*r.zoom)
 	x, y := cx-w/2, cy-h/2
 	src := r.imageSrc(e)
 	if src == "" || e.Status == "error" {
 		items := []scene.Item{&scene.Rect{X: x, Y: y, W: w, H: h, Fill: r.col("#e7e7e7")}}
 		// 占位图标（与 Excalidraw 的灰色图片图标同位置、同大小）
-		s := math.Min(math.Min(w, h), math.Min(math.Min(w, h)*0.4, 100*r.zoom))
+		s := math.Min(math.Min(w, h), math.Min(float64(math.Min(w, h)*0.4), float64(100*r.zoom)))
 		if s > 4 {
 			ix, iy := cx-s/2, cy-s/2
 			g := r.col("#888888")
 			items = append(items,
-				&scene.Rect{X: ix, Y: iy + s*0.125, W: s, H: s * 0.75, R: s * 0.09, Stroke: g, SW: math.Max(1, s*0.06)},
-				&scene.Circle{CX: ix + s*0.3, CY: iy + s*0.37, R: s * 0.09, Fill: g},
-				&scene.Path{D: scene.P().M(ix+s*0.12, iy+s*0.75).L(ix+s*0.4, iy+s*0.5).L(ix+s*0.55, iy+s*0.62).L(ix+s*0.72, iy+s*0.42).L(ix+s*0.88, iy+s*0.6).L(ix+s*0.88, iy+s*0.75).Z().D, Fill: g})
+				&scene.Rect{X: ix, Y: iy + float64(s*0.125), W: s, H: float64(s * 0.75), R: float64(s * 0.09), Stroke: g, SW: math.Max(1, float64(s*0.06))},
+				&scene.Circle{CX: ix + float64(s*0.3), CY: iy + float64(s*0.37), R: float64(s * 0.09), Fill: g},
+				&scene.Path{D: scene.P().M(ix+float64(s*0.12), iy+float64(s*0.75)).L(ix+float64(s*0.4), iy+float64(s*0.5)).L(ix+float64(s*0.55), iy+float64(s*0.62)).L(ix+float64(s*0.72), iy+float64(s*0.42)).L(ix+float64(s*0.88), iy+float64(s*0.6)).L(ix+float64(s*0.88), iy+float64(s*0.75)).Z().D, Fill: g})
 		}
 		return items
 	}
@@ -412,9 +412,9 @@ func (r *renderer) image(e *Elem, m rough.Matrix) []scene.Item {
 		im.Crop = &[4]float64{e.Crop.X, e.Crop.Y, e.Crop.W, e.Crop.H}
 	}
 	if e.Roundness != nil {
-		im.R = cornerRadius(math.Min(math.Abs(e.W), math.Abs(e.H)), e) * r.zoom
+		im.R = float64(cornerRadius(math.Min(math.Abs(e.W), math.Abs(e.H)), e) * r.zoom)
 	}
-	im.Rot = e.Angle * 180 / math.Pi
+	im.Rot = float64(e.Angle*180) / math.Pi
 	im.FlipX, im.FlipY = e.Scale[0] < 0, e.Scale[1] < 0
 	return []scene.Item{im}
 }
@@ -422,7 +422,7 @@ func (r *renderer) image(e *Elem, m rough.Matrix) []scene.Item {
 // frame 画框架边框：屏幕上 2 像素宽、8 像素圆角（不随缩放变）。
 func (r *renderer) frame(e *Elem) []scene.Item {
 	x, y := r.view.Apply(e.X, e.Y)
-	w, h := e.W*r.zoom, e.H*r.zoom
+	w, h := float64(e.W*r.zoom), float64(e.H*r.zoom)
 	stroke := "#bbbbbb"
 	if e.Type == "magicframe" {
 		stroke = "#7affd7"
@@ -463,20 +463,20 @@ func (r *renderer) frameNames() {
 			c = "#7a7a7a"
 		}
 		r.items = append(r.items, &scene.Text{X: x, Y: y - 3, S: strings.ReplaceAll(name, "\n", " "), Size: 14, Color: c,
-			Baseline: "bottom", LH: 14 * 1.25, MaxW: math.Max(1, e.W*r.zoom)})
+			Baseline: "bottom", LH: 14 * 1.25, MaxW: math.Max(1, float64(e.W*r.zoom))})
 	}
 }
 
 // grid 画网格（appState.gridModeEnabled 时；与 Excalidraw 的 strokeGrid 相同：每 gridStep 格一条粗线）。
 func (r *renderer) grid(size, step, w, h float64) {
-	if !(size > 0) || size*r.zoom < 2 {
+	if !(size > 0) || float64(size*r.zoom) < 2 {
 		return
 	}
 	reg, bold := r.col("#e5e5e5"), r.col("#dddddd")
-	gs := size * r.zoom
-	start := func(v0 float64) float64 { return math.Floor(v0/size) * size }
+	gs := float64(size * r.zoom)
+	start := func(v0 float64) float64 { return float64(math.Floor(v0/size) * size) }
 	for x := start(r.vx0); x <= r.vx1; x += size {
-		isBold := step > 1 && math.Mod(math.Round(x), step*size) == 0
+		isBold := step > 1 && math.Mod(math.Round(x), float64(step*size)) == 0
 		if !isBold && gs < 10 {
 			continue
 		}
@@ -488,7 +488,7 @@ func (r *renderer) grid(size, step, w, h float64) {
 		r.items = append(r.items, ln)
 	}
 	for y := start(r.vy0); y <= r.vy1; y += size {
-		isBold := step > 1 && math.Mod(math.Round(y), step*size) == 0
+		isBold := step > 1 && math.Mod(math.Round(y), float64(step*size)) == 0
 		if !isBold && gs < 10 {
 			continue
 		}

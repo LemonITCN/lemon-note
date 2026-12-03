@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 
@@ -55,16 +56,16 @@ func (r *renderer) drawPie(s *series) {
 	cx := length(asArrAt(s.opt["center"], 0), W, W/2)
 	cy := length(asArrAt(s.opt["center"], 1), H, H/2)
 	size := math.Min(W, H) / 2
-	r0, r1 := 0.0, size*0.75
+	r0, r1 := 0.0, float64(size*0.75)
 	if rv, ok := s.opt["radius"]; ok && rv != nil {
 		if arr := asArr(rv); arr != nil {
 			if len(arr) >= 2 {
-				r0, r1 = length(arr[0], size, 0), length(arr[1], size, size*0.75)
+				r0, r1 = length(arr[0], size, 0), length(arr[1], size, float64(size*0.75))
 			} else if len(arr) == 1 {
-				r1 = length(arr[0], size, size*0.75)
+				r1 = length(arr[0], size, float64(size*0.75))
 			}
 		} else {
-			r1 = length(rv, size, size*0.75)
+			r1 = length(rv, size, float64(size*0.75))
 		}
 	}
 	if r0 > r1 {
@@ -78,14 +79,14 @@ func (r *renderer) drawPie(s *series) {
 	}
 	var k float64
 	cx, cy, k = r.fitRound(cx, cy, r1, has(s.opt, "center"), extra)
-	r0, r1 = r0*k, r1*k
+	r0, r1 = float64(r0*k), float64(r1*k)
 	rose := getStr(s.opt, "", "roseType")
 	if b, ok := s.opt["roseType"].(bool); ok && b {
 		rose = "radius"
 	}
 	startDeg := getNum(s.opt, 90, "startAngle")
 	clockwise := getBool(s.opt, true, "clockwise")
-	minAngle := getNum(s.opt, 0, "minAngle") * math.Pi / 180
+	minAngle := float64(getNum(s.opt, 0, "minAngle")*math.Pi) / 180
 	type slot struct {
 		it  *item
 		i   int
@@ -128,7 +129,7 @@ func (r *renderer) drawPie(s *series) {
 	if !clockwise {
 		dir = -1
 	}
-	a := -startDeg * math.Pi / 180
+	a := float64(-startDeg*math.Pi) / 180
 	// 每项的角度（含 minAngle 补偿）
 	angles := make([]float64, len(vis))
 	total := 2 * math.Pi
@@ -139,7 +140,7 @@ func (r *renderer) drawPie(s *series) {
 	} else {
 		small, rest := 0.0, 0.0
 		for i, sl := range vis {
-			angles[i] = sl.v / sum * total
+			angles[i] = float64(sl.v / sum * total)
 			if angles[i] < minAngle {
 				small += minAngle
 			} else {
@@ -151,7 +152,7 @@ func (r *renderer) drawPie(s *series) {
 				if angles[i] < minAngle {
 					angles[i] = minAngle
 				} else {
-					angles[i] = sl.v / rest * (total - small)
+					angles[i] = float64(sl.v / rest * (total - small))
 				}
 			}
 		}
@@ -160,7 +161,7 @@ func (r *renderer) drawPie(s *series) {
 	lineBase := getObj(s.opt, "labelLine")
 	var labels []*pieLabel
 	for k, sl := range vis {
-		span := angles[k] * dir
+		span := float64(angles[k] * dir)
 		a0, a1 := a, a+span
 		a = a1
 		if a1 < a0 {
@@ -169,7 +170,7 @@ func (r *renderer) drawPie(s *series) {
 		rr := r1
 		if rose != "" && maxV > 0 {
 			// 与 ECharts 一致：半径按 [0, 最大值] 线性映射到 [内半径, 外半径]
-			rr = r0 + (r1-r0)*sl.v/maxV
+			rr = r0 + float64((r1-r0)*sl.v)/maxV
 		}
 		fill := sl.col
 		op := opacityOf(s, sl.it, 1)
@@ -186,7 +187,7 @@ func (r *renderer) drawPie(s *series) {
 		el := &scene.Path{D: sectorPath(cx, cy, r0, rr, a0, a1).D, Fill: fill, Stroke: sb, SW: sw, Join: "round"}
 		pct := 0.0
 		if sum > 0 {
-			pct = sl.v / sum * 100
+			pct = float64(sl.v / sum * 100)
 		}
 		el.Tip = r.sc.AddTip(scene.Tip{Title: s.name, Rows: []scene.TipRow{{Color: sl.col, Label: sl.it.name, Value: r.tipVal(s, nil, sl.v) + " (" + fmtFixed(pct, 2) + "%)"}}})
 		r.mid = append(r.mid, el)
@@ -210,14 +211,14 @@ func (r *renderer) drawPie(s *series) {
 		case "inside", "inner":
 			lr := (r0 + rr) / 2
 			if r0 == 0 {
-				lr = rr * 0.6
+				lr = float64(rr * 0.6)
 			}
 			if tcol == "" {
 				tcol = scene.Contrast(sl.col, "#333333", "#ffffff")
 			}
-			tx, ty := cx+lr*math.Cos(mid), cy+lr*math.Sin(mid)
+			tx, ty := cx+float64(lr*fmath.Cos(mid)), cy+float64(lr*fmath.Sin(mid))
 			// 扇形太窄放不下就不画
-			if (a1-a0)*lr < r.lineH(size)*0.8 {
+			if float64((a1-a0)*lr) < float64(r.lineH(size)*0.8) {
 				continue
 			}
 			r.labels = append(r.labels, &scene.Text{X: tx, Y: ty, S: text, Size: size, Color: tcol, Weight: weight, Anchor: "middle", Baseline: "middle", MaxW: math.Max(rr-r0, 40)})
@@ -232,8 +233,8 @@ func (r *renderer) drawPie(s *series) {
 			if lcol == "" {
 				lcol = sl.col
 			}
-			labels = append(labels, &pieLabel{text: text, ax: cx + rr*math.Cos(mid), ay: cy + rr*math.Sin(mid), mid: mid, r: rr,
-				right: math.Cos(mid) >= 0, color: sl.col, size: size, tcol: tcol, weight: weight,
+			labels = append(labels, &pieLabel{text: text, ax: cx + float64(rr*fmath.Cos(mid)), ay: cy + float64(rr*fmath.Sin(mid)), mid: mid, r: rr,
+				right: fmath.Cos(mid) >= 0, color: sl.col, size: size, tcol: tcol, weight: weight,
 				lineShow: getBool(ll, true, "show"), len1: getNum(ll, 15, "length"), len2: getNum(ll, 15, "length2"), lineColor: lcol})
 		}
 	}
@@ -275,7 +276,7 @@ func (r *renderer) layoutPieLabels(cx, cy float64, labels []*pieLabel) {
 		var list []*pieLabel
 		for _, l := range labels {
 			if l.right == side {
-				l.y = l.ay + (l.len1)*math.Sin(l.mid)
+				l.y = l.ay + float64((l.len1)*fmath.Sin(l.mid))
 				list = append(list, l)
 			}
 		}
@@ -313,7 +314,7 @@ func (r *renderer) layoutPieLabels(cx, cy float64, labels []*pieLabel) {
 			dy := l.y - cy
 			var ex float64
 			if math.Abs(dy) < rr {
-				ex = math.Sqrt(rr*rr - dy*dy)
+				ex = math.Sqrt(float64(rr*rr) - float64(dy*dy))
 			} else {
 				ex = 0
 			}
@@ -321,17 +322,17 @@ func (r *renderer) layoutPieLabels(cx, cy float64, labels []*pieLabel) {
 			if !l.right {
 				sign = -1
 			}
-			elbowX := cx + sign*ex
+			elbowX := cx + float64(sign*ex)
 			// 引导线的拐点不能比扇形外沿更靠里
 			if (l.right && elbowX < l.ax) || (!l.right && elbowX > l.ax) {
 				elbowX = l.ax
 			}
-			endX := elbowX + sign*l.len2
+			endX := elbowX + float64(sign*l.len2)
 			if l.lineShow {
 				p := scene.P().M(l.ax, l.ay).L(elbowX, l.y).L(endX, l.y)
 				r.labels = append(r.labels, &scene.Path{D: p.D, Stroke: l.lineColor, SW: 1})
 			}
-			tx := endX + sign*4
+			tx := endX + float64(sign*4)
 			anchor := "start"
 			maxW := r.w - tx - 4
 			if !l.right {
@@ -400,10 +401,10 @@ func (r *renderer) drawFunnel(s *series) {
 			return maxS
 		}
 		t := clamp((v-minV)/(maxV-minV), 0, 1)
-		return minS + (maxS-minS)*t
+		return minS + float64((maxS-minS)*t)
 	}
 	n := len(vis)
-	ih := (h - gap*float64(n-1)) / float64(n)
+	ih := (h - float64(gap*float64(n-1))) / float64(n)
 	lb := getObj(s.opt, "label")
 	pos := getStr(lb, "outside", "position")
 	sum := 0.0
@@ -411,7 +412,7 @@ func (r *renderer) drawFunnel(s *series) {
 		sum += sl.v
 	}
 	for k, sl := range vis {
-		y := y0 + float64(k)*(ih+gap)
+		y := y0 + float64(float64(k)*(ih+gap))
 		wt := sizeOf(sl.v)
 		var wb float64
 		if k+1 < n {
@@ -452,7 +453,7 @@ func (r *renderer) drawFunnel(s *series) {
 		el := &scene.Path{D: p.D, Fill: fill, Stroke: bc, SW: bw, Join: "round"}
 		pct := 0.0
 		if sum > 0 {
-			pct = sl.v / sum * 100
+			pct = float64(sl.v / sum * 100)
 		}
 		el.Tip = r.sc.AddTip(scene.Tip{Title: s.name, Rows: []scene.TipRow{{Color: sl.col, Label: sl.it.name, Value: r.tipVal(s, nil, sl.v)}}})
 		r.mid = append(r.mid, el)

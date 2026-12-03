@@ -32,7 +32,7 @@ func transformHandles(x1, y1, x2, y2, cx, cy, angle, zoom, margin, spacing float
 	mx, my := size/zoom, size/zoom
 	w, h := x2-x1, y2-y1
 	dm := margin / zoom
-	co := (size - spacing*2) / (2 * zoom)
+	co := (size - float64(spacing*2)) / (float64(2 * zoom))
 	gen := func(name string, x, y float64) handle {
 		p := rotPt([2]float64{x + hw/2, y + hh/2}, [2]float64{cx, cy}, angle)
 		return handle{Name: name, X: p[0] - hw/2, Y: p[1] - hh/2, W: hw, H: hh}
@@ -163,7 +163,7 @@ func (r *renderer) selection(ids []string) {
 	drawHandles := func(hs []handle) {
 		for _, h := range hs {
 			x, y := r.view.Apply(h.X, h.Y)
-			w, hh := h.W*z, h.H*z
+			w, hh := float64(h.W*z), float64(h.H*z)
 			if h.Name == "rotation" {
 				r.items = append(r.items, &scene.Circle{Base: scene.Base{ID: "handle:" + h.Name}, CX: x + w/2, CY: y + hh/2, R: w / 2, Fill: white, Stroke: sel, SW: 1})
 				continue

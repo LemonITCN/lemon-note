@@ -2,6 +2,7 @@ package graphviz
 
 import (
 	"container/heap"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 )
 
@@ -12,7 +13,7 @@ import (
 // edgeLen 是 neato / fdp 里一条连线的理想长度：len 属性（缺省 1 英寸）与两端节点半径之和取大，
 // 保证相邻节点不至于叠在一起。
 func (r *renderer) edgeLen(ge *gedge) float64 {
-	l := math.Max(ge.length, (ge.t.radius()+ge.h.radius())*0.9+18)
+	l := math.Max(ge.length, float64((ge.t.radius()+ge.h.radius())*0.9)+18)
 	// 有文字的连线再加上文字的尺寸，文字放得下
 	if ge.label != nil {
 		l += math.Max(ge.label.w, ge.label.h)
@@ -195,10 +196,10 @@ func pivotMDS(D [][]float64) ([]float64, []float64) {
 			if math.IsInf(d, 0) {
 				d = 0
 			}
-			C[i][j] = d * d
-			rowMean[i] += d * d
-			colMean[j] += d * d
-			total += d * d
+			C[i][j] = float64(d * d)
+			rowMean[i] += float64(d * d)
+			colMean[j] += float64(d * d)
+			total += float64(d * d)
 		}
 	}
 	for i := range rowMean {
@@ -210,7 +211,7 @@ func pivotMDS(D [][]float64) ([]float64, []float64) {
 	total /= float64(n * k)
 	for i := 0; i < n; i++ {
 		for j := 0; j < k; j++ {
-			C[i][j] = -0.5 * (C[i][j] - rowMean[i] - colMean[j] + total)
+			C[i][j] = float64(-0.5 * (C[i][j] - rowMean[i] - colMean[j] + total))
 		}
 	}
 	// M = Cᵀ C（k × k），幂迭代求前两个特征向量
@@ -220,7 +221,7 @@ func pivotMDS(D [][]float64) ([]float64, []float64) {
 		for b := 0; b < k; b++ {
 			s := 0.0
 			for i := 0; i < n; i++ {
-				s += C[i][a] * C[i][b]
+				s += float64(C[i][a] * C[i][b])
 			}
 			M[a][b] = s
 		}
@@ -230,14 +231,14 @@ func pivotMDS(D [][]float64) ([]float64, []float64) {
 		v := make([]float64, k)
 		for i := range v {
 			// 确定的初值：两个特征向量用不同的初值
-			v[i] = 1 + float64((i*(e+3))%7)*0.1
+			v[i] = 1 + float64(float64((i*(e+3))%7)*0.1)
 		}
 		for it := 0; it < 200; it++ {
 			w := make([]float64, k)
 			for a := 0; a < k; a++ {
 				s := 0.0
 				for b := 0; b < k; b++ {
-					s += M[a][b] * v[b]
+					s += float64(M[a][b] * v[b])
 				}
 				w[a] = s
 			}
@@ -245,15 +246,15 @@ func pivotMDS(D [][]float64) ([]float64, []float64) {
 			for _, u := range vecs {
 				dot := 0.0
 				for i := range w {
-					dot += w[i] * u[i]
+					dot += float64(w[i] * u[i])
 				}
 				for i := range w {
-					w[i] -= dot * u[i]
+					w[i] -= float64(dot * u[i])
 				}
 			}
 			norm := 0.0
 			for _, x := range w {
-				norm += x * x
+				norm += float64(x * x)
 			}
 			norm = math.Sqrt(norm)
 			if norm < 1e-12 {
@@ -275,8 +276,8 @@ func pivotMDS(D [][]float64) ([]float64, []float64) {
 	ys := make([]float64, n)
 	for i := 0; i < n; i++ {
 		for j := 0; j < k; j++ {
-			xs[i] += C[i][j] * vecs[0][j]
-			ys[i] += C[i][j] * vecs[1][j]
+			xs[i] += float64(C[i][j] * vecs[0][j])
+			ys[i] += float64(C[i][j] * vecs[1][j])
 		}
 	}
 	// 退化（例如两个点、共线）时给一点确定的扰动
@@ -286,7 +287,7 @@ func pivotMDS(D [][]float64) ([]float64, []float64) {
 	}
 	if spread < 1e-6 {
 		for i := range ys {
-			ys[i] = float64(i%3-1) * 1e-3 * (1 + float64(i))
+			ys[i] = float64(float64(float64(i%3-1)*1e-3) * (1 + float64(i)))
 		}
 	}
 	return xs, ys
@@ -318,16 +319,16 @@ func smacof(D [][]float64, xs, ys []float64, pinned []bool) {
 				if math.IsInf(d, 0) || d <= 0 {
 					continue
 				}
-				w := 1 / (d * d)
+				w := 1 / (float64(d * d))
 				dx, dy := xs[i]-xs[j], ys[i]-ys[j]
-				e := math.Hypot(dx, dy)
+				e := fmath.Hypot(dx, dy)
 				if e < 1e-9 {
 					// 重合：沿确定方向错开
-					a := float64(i*7+j*3) * 0.618
-					dx, dy, e = math.Cos(a), math.Sin(a), 1
+					a := float64(float64(i*7+j*3) * 0.618)
+					dx, dy, e = fmath.Cos(a), fmath.Sin(a), 1
 				}
-				sx += w * (xs[j] + d*dx/e)
-				sy += w * (ys[j] + d*dy/e)
+				sx += float64(w * (xs[j] + float64(d*dx)/e))
+				sy += float64(w * (ys[j] + float64(d*dy)/e))
 				sw += w
 			}
 			if sw > 0 {
@@ -336,7 +337,7 @@ func smacof(D [][]float64, xs, ys []float64, pinned []bool) {
 		}
 		if it%5 == 4 || it == maxIter-1 {
 			s := stress(D, xs, ys)
-			if prev-s < 1e-5*prev {
+			if prev-s < float64(1e-5*prev) {
 				break
 			}
 			prev = s
@@ -354,10 +355,10 @@ func fitScale(D [][]float64, xs, ys []float64) {
 			if math.IsInf(d, 0) || d <= 0 {
 				continue
 			}
-			e := math.Hypot(xs[i]-xs[j], ys[i]-ys[j])
-			w := 1 / (d * d)
-			num += w * d * e
-			den += w * e * e
+			e := fmath.Hypot(xs[i]-xs[j], ys[i]-ys[j])
+			w := 1 / (float64(d * d))
+			num += float64(float64(w*d) * e)
+			den += float64(float64(w*e) * e)
 		}
 	}
 	if den > 0 {
@@ -378,8 +379,8 @@ func stress(D [][]float64, xs, ys []float64) float64 {
 			if math.IsInf(d, 0) || d <= 0 {
 				continue
 			}
-			e := math.Hypot(xs[i]-xs[j], ys[i]-ys[j]) - d
-			s += e * e / (d * d)
+			e := fmath.Hypot(xs[i]-xs[j], ys[i]-ys[j]) - d
+			s += float64(e*e) / (float64(d * d))
 		}
 	}
 	return s

@@ -59,8 +59,8 @@ func hsl(h, s, l float64) string {
 	if h < 0 {
 		h += 360
 	}
-	c := (1 - math.Abs(2*l-1)) * s
-	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
+	c := float64((1 - math.Abs(float64(2*l)-1)) * s)
+	x := float64(c * (1 - math.Abs(math.Mod(h/60, 2)-1)))
 	m := l - c/2
 	var r, g, b float64
 	switch {
@@ -77,7 +77,7 @@ func hsl(h, s, l float64) string {
 	default:
 		r, g, b = c, 0, x
 	}
-	to := func(v float64) int { return int(math.Round((v + m) * 255)) }
+	to := func(v float64) int { return int(math.Round(float64((v + m) * 255))) }
 	return fmt.Sprintf("#%02x%02x%02x", to(r), to(g), to(b))
 }
 

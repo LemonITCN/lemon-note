@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 	"time"
@@ -557,9 +558,9 @@ func boundTextMaxWidth(c, t *Elem) float64 {
 		if t != nil {
 			fs = t.FontSize
 		}
-		return math.Max(0.7*c.W, fs*11)
+		return math.Max(float64(0.7*c.W), float64(fs*11))
 	case "ellipse":
-		return math.Round((c.W/2)*math.Sqrt2) - boundTextPadding*2
+		return math.Round(float64((c.W/2)*math.Sqrt2)) - boundTextPadding*2
 	case "diamond":
 		return math.Round(c.W/2) - boundTextPadding*2
 	}
@@ -574,7 +575,7 @@ func boundTextMaxHeight(c, t *Elem) float64 {
 		}
 		return c.H
 	case "ellipse":
-		return math.Round((c.H/2)*math.Sqrt2) - boundTextPadding*2
+		return math.Round(float64((c.H/2)*math.Sqrt2)) - boundTextPadding*2
 	case "diamond":
 		return math.Round(c.H/2) - boundTextPadding*2
 	}
@@ -586,11 +587,11 @@ func containerDim(d float64, typ string) float64 {
 	pad := boundTextPadding * 2
 	switch typ {
 	case "ellipse":
-		return math.Round(((d + pad) / math.Sqrt2) * 2)
+		return math.Round(float64(((d + pad) / math.Sqrt2) * 2))
 	case "arrow":
-		return d + pad*8
+		return d + float64(pad*8)
 	case "diamond":
-		return 2 * (d + pad)
+		return float64(2 * (d + pad))
 	}
 	return d + pad
 }
@@ -602,8 +603,8 @@ func (ed *editor) boundTextPos(c, t *Elem) (float64, float64) {
 	}
 	ox, oy := boundTextPadding, boundTextPadding
 	if c.Type == "ellipse" {
-		ox += (c.W / 2) * (1 - math.Sqrt2/2)
-		oy += (c.H / 2) * (1 - math.Sqrt2/2)
+		ox += float64((c.W / 2) * (1 - math.Sqrt2/2))
+		oy += float64((c.H / 2) * (1 - math.Sqrt2/2))
 	}
 	if c.Type == "diamond" {
 		ox += c.W / 4
@@ -708,7 +709,7 @@ func (b frameBox) toUnit(p [2]float64) [2]float64 {
 }
 
 func (b frameBox) fromUnit(uv [2]float64) [2]float64 {
-	return rotPt([2]float64{b.ox + uv[0]*b.w, b.oy + uv[1]*b.h}, b.center(), b.angle)
+	return rotPt([2]float64{b.ox + float64(uv[0]*b.w), b.oy + float64(uv[1]*b.h)}, b.center(), b.angle)
 }
 
 // worldPoints 是连线 / 自由绘制各点的画布坐标（按点外框的中心旋转）。
@@ -857,7 +858,7 @@ func newLocalBox(w, h float64, dir [2]int, p [2]float64, keep bool) [4]float64 {
 		default:
 			s = sy
 		}
-		nw, nh := w*s, h*s
+		nw, nh := float64(w*s), float64(h*s)
 		switch dir[0] {
 		case 1:
 			x1 = x0 + nw
@@ -894,7 +895,7 @@ func (ed *editor) placeBox(e *Elem, old frameBox, wc [2]float64, nw, nh float64,
 		var pts []any
 		var first [2]float64
 		for i, p := range e.Points {
-			q := [2]float64{(p[0] - x0) * sx, (p[1] - y0) * sy}
+			q := [2]float64{float64((p[0] - x0) * sx), float64((p[1] - y0) * sy)}
 			if i == 0 {
 				first = q
 			}
@@ -905,10 +906,10 @@ func (ed *editor) placeBox(e *Elem, old frameBox, wc [2]float64, nw, nh float64,
 			"x", wc[0]-(bx0+bx1)/2, "y", wc[1]-(by0+by1)/2)
 	case e.Type == "text" && scaleFont && old.w > 0:
 		s := nw / old.w
-		ed.set(e, "fontSize", math.Max(1, e.FontSize*s))
+		ed.set(e, "fontSize", math.Max(1, float64(e.FontSize*s)))
 		w, h := measureText(e.Text, e.FontSize, e.FontFamily, e.LineHeight)
 		if !e.AutoResize {
-			w = e.W * s
+			w = float64(e.W * s)
 		}
 		ed.set(e, "width", w, "height", h, "x", wc[0]-w/2, "y", wc[1]-h/2)
 	default:
@@ -1014,8 +1015,8 @@ func (ed *editor) resizeMany(els []*Elem, handle string, px, py float64) error {
 		set[e.ID] = true
 		old := before[e]
 		c := old.center()
-		nc := [2]float64{nx0 + (c[0]-x0)*s, ny0 + (c[1]-y0)*s}
-		ed.placeBox(e, old, nc, old.w*s, old.h*s, true)
+		nc := [2]float64{nx0 + float64((c[0]-x0)*s), ny0 + float64((c[1]-y0)*s)}
+		ed.placeBox(e, old, nc, float64(old.w*s), float64(old.h*s), true)
 		ed.touch(e)
 		ed.refitBound(e)
 	}
@@ -1200,16 +1201,16 @@ func (ed *editor) snapToOutline(t *Elem, from [2]float64, gap float64) ([2]float
 		a, b := world[i], world[(i+1)%len(world)]
 		if tt, ok := segIntersect(from, c, a, b); ok && tt < bestT {
 			bestT = tt
-			best = [2]float64{from[0] + (c[0]-from[0])*tt, from[1] + (c[1]-from[1])*tt}
+			best = [2]float64{from[0] + float64((c[0]-from[0])*tt), from[1] + float64((c[1]-from[1])*tt)}
 		}
 	}
 	if math.IsInf(bestT, 1) {
 		return [2]float64{}, false
 	}
-	d := math.Hypot(c[0]-from[0], c[1]-from[1])
+	d := fmath.Hypot(c[0]-from[0], c[1]-from[1])
 	if d > 0 {
-		best[0] -= (c[0] - from[0]) / d * gap
-		best[1] -= (c[1] - from[1]) / d * gap
+		best[0] -= float64((c[0] - from[0]) / d * gap)
+		best[1] -= float64((c[1] - from[1]) / d * gap)
 	}
 	return best, true
 }
@@ -1218,12 +1219,12 @@ func (ed *editor) snapToOutline(t *Elem, from [2]float64, gap float64) ([2]float
 func segIntersect(p, q, a, b [2]float64) (float64, bool) {
 	r := [2]float64{q[0] - p[0], q[1] - p[1]}
 	s := [2]float64{b[0] - a[0], b[1] - a[1]}
-	den := r[0]*s[1] - r[1]*s[0]
+	den := float64(r[0]*s[1]) - float64(r[1]*s[0])
 	if den == 0 {
 		return 0, false
 	}
-	t := ((a[0]-p[0])*s[1] - (a[1]-p[1])*s[0]) / den
-	u := ((a[0]-p[0])*r[1] - (a[1]-p[1])*r[0]) / den
+	t := (float64((a[0]-p[0])*s[1]) - float64((a[1]-p[1])*s[0])) / den
+	u := (float64((a[0]-p[0])*r[1]) - float64((a[1]-p[1])*r[0])) / den
 	if t < 0 || t > 1 || u < 0 || u > 1 {
 		return 0, false
 	}

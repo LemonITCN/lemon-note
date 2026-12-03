@@ -36,7 +36,7 @@ func fill(tpl string, kv ...any) string {
 }
 
 func sqrtPathString(size string, extraVinculum, viewBoxHeight float64) string {
-	ev := 1000 * extraVinculum
+	ev := float64(1000 * extraVinculum)
 	switch size {
 	case "sqrtMain":
 		return fill(`M95,{a}

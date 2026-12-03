@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 
@@ -98,10 +99,10 @@ func (r *renderer) spanText(s span, x, base float64, anchor, color string) *scen
 func ellipsePath(cx, cy, rx, ry float64) []scene.Seg {
 	k := 0.5522847498
 	return scene.P().M(cx+rx, cy).
-		C(cx+rx, cy+ry*k, cx+rx*k, cy+ry, cx, cy+ry).
-		C(cx-rx*k, cy+ry, cx-rx, cy+ry*k, cx-rx, cy).
-		C(cx-rx, cy-ry*k, cx-rx*k, cy-ry, cx, cy-ry).
-		C(cx+rx*k, cy-ry, cx+rx, cy-ry*k, cx+rx, cy).Z().D
+		C(cx+rx, cy+float64(ry*k), cx+float64(rx*k), cy+ry, cx, cy+ry).
+		C(cx-float64(rx*k), cy+ry, cx-rx, cy+float64(ry*k), cx-rx, cy).
+		C(cx-rx, cy-float64(ry*k), cx-float64(rx*k), cy-ry, cx, cy-ry).
+		C(cx+float64(rx*k), cy-ry, cx+rx, cy-float64(ry*k), cx+rx, cy).Z().D
 }
 
 func shift(ps []pt, x, y float64) []pt {
@@ -118,11 +119,11 @@ func roundedPoly(ps []pt, rad float64) []scene.Seg {
 	b := scene.P()
 	for i := 0; i < n; i++ {
 		prev, cur, next := ps[(i+n-1)%n], ps[i], ps[(i+1)%n]
-		l1 := math.Hypot(cur[0]-prev[0], cur[1]-prev[1])
-		l2 := math.Hypot(next[0]-cur[0], next[1]-cur[1])
+		l1 := fmath.Hypot(cur[0]-prev[0], cur[1]-prev[1])
+		l2 := fmath.Hypot(next[0]-cur[0], next[1]-cur[1])
 		rr := math.Min(rad, math.Min(l1, l2)/2)
-		a := pt{cur[0] + (prev[0]-cur[0])/l1*rr, cur[1] + (prev[1]-cur[1])/l1*rr}
-		c := pt{cur[0] + (next[0]-cur[0])/l2*rr, cur[1] + (next[1]-cur[1])/l2*rr}
+		a := pt{cur[0] + float64((prev[0]-cur[0])/l1*rr), cur[1] + float64((prev[1]-cur[1])/l1*rr)}
+		c := pt{cur[0] + float64((next[0]-cur[0])/l2*rr), cur[1] + float64((next[1]-cur[1])/l2*rr)}
 		if i == 0 {
 			b.M(a[0], a[1])
 		} else {
@@ -203,8 +204,8 @@ func (r *renderer) drawNode(out *[]scene.Item, gn *gnode) {
 			// Mcircle：上下各一条弦
 			rr := g.radii[0]
 			for _, s := range []float64{-1, 1} {
-				yy := cy + s*rr[1]*0.75
-				dx := rr[0] * math.Sqrt(1-0.75*0.75)
+				yy := cy + float64(float64(s*rr[1])*0.75)
+				dx := float64(rr[0] * math.Sqrt(1-0.75*0.75))
 				*out = append(*out, &scene.Line{X1: cx - dx, Y1: yy, X2: cx + dx, Y2: yy, Stroke: pen, SW: sw})
 			}
 		}
@@ -216,15 +217,15 @@ func (r *renderer) drawNode(out *[]scene.Item, gn *gnode) {
 		rx := w / 2
 		top, bot := y0+ry, y0+h-ry
 		body := scene.P().M(x0, top).
-			C(x0, top-ry*k, cx-rx*k, top-ry, cx, top-ry).
-			C(cx+rx*k, top-ry, x0+w, top-ry*k, x0+w, top).
+			C(x0, top-float64(ry*k), cx-float64(rx*k), top-ry, cx, top-ry).
+			C(cx+float64(rx*k), top-ry, x0+w, top-float64(ry*k), x0+w, top).
 			L(x0+w, bot).
-			C(x0+w, bot+ry*k, cx+rx*k, bot+ry, cx, bot+ry).
-			C(cx-rx*k, bot+ry, x0, bot+ry*k, x0, bot).Z()
+			C(x0+w, bot+float64(ry*k), cx+float64(rx*k), bot+ry, cx, bot+ry).
+			C(cx-float64(rx*k), bot+ry, x0, bot+float64(ry*k), x0, bot).Z()
 		*out = append(*out, &scene.Path{D: body.D, Fill: fill, Stroke: strokeOf(0), SW: sw, Dash: dash})
 		front := scene.P().M(x0, top).
-			C(x0, top+ry*k, cx-rx*k, top+ry, cx, top+ry).
-			C(cx+rx*k, top+ry, x0+w, top+ry*k, x0+w, top)
+			C(x0, top+float64(ry*k), cx-float64(rx*k), top+ry, cx, top+ry).
+			C(cx+float64(rx*k), top+ry, x0+w, top+float64(ry*k), x0+w, top)
 		*out = append(*out, &scene.Path{D: front.D, Stroke: strokeOf(0), SW: sw, Dash: dash})
 	default:
 		if len(g.rings) == 0 {
@@ -299,13 +300,13 @@ func (r *renderer) decorate(out *[]scene.Item, gn *gnode, ps []pt, pen string, s
 		poly([]pt{{x0, y0}, {x0, y0 - 4}, {x0 + 12, y0 - 4}, {x0 + 12, y0}}, "")
 	case "folder":
 		w := x1 - x0
-		poly([]pt{{x1 - w*0.45, y0}, {x1 - w*0.4, y0 - 4}, {x1 - 6, y0 - 4}, {x1, y0}}, "")
+		poly([]pt{{x1 - float64(w*0.45), y0}, {x1 - float64(w*0.4), y0 - 4}, {x1 - 6, y0 - 4}, {x1, y0}}, "")
 	case "box3d":
 		k := 4.0
 		poly([]pt{{x0, y0}, {x0 + k, y0 - k}, {x1 + k, y0 - k}, {x1 + k, y1 - k}, {x1, y1}}, "")
 		line(pt{x1, y0}, pt{x1 + k, y0 - k})
 	case "component":
-		for _, yy := range []float64{y0 + (y1-y0)*0.25, y0 + (y1-y0)*0.6} {
+		for _, yy := range []float64{y0 + float64((y1-y0)*0.25), y0 + float64((y1-y0)*0.6)} {
 			*out = append(*out, &scene.Rect{X: x0 - 4, Y: yy, W: 8, H: 6, Fill: gn.fill, Stroke: pen, SW: sw})
 		}
 	case "diagonals":
@@ -314,13 +315,13 @@ func (r *renderer) decorate(out *[]scene.Item, gn *gnode, ps []pt, pen string, s
 			// 四个角各一条短线
 			for i := range ps {
 				a, b, c := ps[(i+len(ps)-1)%len(ps)], ps[i], ps[(i+1)%len(ps)]
-				p1 := pt{b[0] + (a[0]-b[0])*k, b[1] + (a[1]-b[1])*k}
-				p2 := pt{b[0] + (c[0]-b[0])*k, b[1] + (c[1]-b[1])*k}
+				p1 := pt{b[0] + float64((a[0]-b[0])*k), b[1] + float64((a[1]-b[1])*k)}
+				p2 := pt{b[0] + float64((c[0]-b[0])*k), b[1] + float64((c[1]-b[1])*k)}
 				line(p1, p2)
 			}
 			return
 		}
-		d := math.Min(x1-x0, y1-y0) * 0.25
+		d := float64(math.Min(x1-x0, y1-y0) * 0.25)
 		line(pt{x0, y0 + d}, pt{x0 + d, y0})
 		line(pt{x1 - d, y0}, pt{x1, y0 + d})
 		line(pt{x1, y1 - d}, pt{x1 - d, y1})
@@ -518,10 +519,10 @@ func (r *renderer) portAnchor(gn *gnode, port string) anchor {
 	if d, ok := compass[cp]; ok {
 		if a.hasBox {
 			b := a.box
-			a.at = pt{b[0] + b[2]/2 + d[0]*b[2]/2, b[1] + b[3]/2 + d[1]*b[3]/2}
+			a.at = pt{b[0] + b[2]/2 + float64(d[0]*b[2])/2, b[1] + b[3]/2 + float64(d[1]*b[3])/2}
 			// 字段在节点内部时，把落点推到节点外框上
 			if !onRectEdge(a.at, gn) {
-				a.at = rectBoundary(gn.x, gn.y, gn.w, gn.h, a.at[0]-gn.x+d[0]*1e-3, a.at[1]-gn.y+d[1]*1e-3)
+				a.at = rectBoundary(gn.x, gn.y, gn.w, gn.h, a.at[0]-gn.x+float64(d[0]*1e-3), a.at[1]-gn.y+float64(d[1]*1e-3))
 				if d[0] == 0 {
 					a.at[0] = b[0] + b[2]/2
 				}
@@ -530,7 +531,7 @@ func (r *renderer) portAnchor(gn *gnode, port string) anchor {
 				}
 			}
 		} else {
-			a.at = gn.g.boundaryPoint(gn.x, gn.y, d[0]*gn.w/2, d[1]*gn.h/2)
+			a.at = gn.g.boundaryPoint(gn.x, gn.y, float64(d[0]*gn.w)/2, float64(d[1]*gn.h)/2)
 		}
 		a.fixed = true
 	}
@@ -570,14 +571,14 @@ func (r *renderer) clipStart(pts []pt, gn *gnode, an anchor) []pt {
 		if r.engine == "dot" && !r.fastMode {
 			// 分层图里连线沿层间方向离开端口：上下（左右）边上、端口的横（纵）坐标处
 			vert := r.rankdir == "TB" || r.rankdir == "BT"
-			if vert && math.Abs(dy) > math.Abs(dx)*0.2 {
+			if vert && math.Abs(dy) > float64(math.Abs(dx)*0.2) {
 				y := fy
 				if dy > 0 {
 					y = fy + fh
 				}
 				return append([]pt{{an.center[0], y}}, out[i:]...)
 			}
-			if !vert && math.Abs(dx) > math.Abs(dy)*0.2 {
+			if !vert && math.Abs(dx) > float64(math.Abs(dy)*0.2) {
 				x := fx
 				if dx > 0 {
 					x = fx + fw
@@ -614,7 +615,7 @@ func shiftInterior(p []pt, a, b pt, layered, horiz bool) []pt {
 	out := append([]pt(nil), p...)
 	for k := 1; k < n-1; k++ {
 		t := float64(k) / float64(n-1)
-		out[k] = pt{p[k][0] + (1-t)*da[0] + t*db[0], p[k][1] + (1-t)*da[1] + t*db[1]}
+		out[k] = pt{p[k][0] + float64((1-t)*da[0]) + float64(t*db[0]), p[k][1] + float64((1-t)*da[1]) + float64(t*db[1])}
 	}
 	return out
 }
@@ -635,7 +636,7 @@ func exitRect(a pt, dx, dy, x, y, w, h float64) pt {
 	if math.IsInf(t, 0) || t < 0 {
 		return a
 	}
-	return pt{a[0] + dx*t, a[1] + dy*t}
+	return pt{a[0] + float64(dx*t), a[1] + float64(dy*t)}
 }
 
 func reversePts(p []pt) []pt {
@@ -648,7 +649,7 @@ func reversePts(p []pt) []pt {
 
 func unit(a, b pt) (float64, float64) {
 	dx, dy := b[0]-a[0], b[1]-a[1]
-	d := math.Hypot(dx, dy)
+	d := fmath.Hypot(dx, dy)
 	if d < 1e-9 {
 		return 0, 1
 	}
@@ -663,9 +664,9 @@ func shortenEnd(p []pt, d float64) []pt {
 	out := append([]pt(nil), p...)
 	n := len(out)
 	ux, uy := unit(out[n-2], out[n-1])
-	l := math.Hypot(out[n-1][0]-out[n-2][0], out[n-1][1]-out[n-2][1])
-	d = math.Min(d, l*0.95)
-	out[n-1] = pt{out[n-1][0] - ux*d, out[n-1][1] - uy*d}
+	l := fmath.Hypot(out[n-1][0]-out[n-2][0], out[n-1][1]-out[n-2][1])
+	d = math.Min(d, float64(l*0.95))
+	out[n-1] = pt{out[n-1][0] - float64(ux*d), out[n-1][1] - float64(uy*d)}
 	return out
 }
 
@@ -683,9 +684,9 @@ func basis(p []pt) []scene.Seg {
 	b.M(p[0][0], p[0][1])
 	x0, y0 := p[0][0], p[0][1]
 	x1, y1 := p[1][0], p[1][1]
-	b.L((5*x0+x1)/6, (5*y0+y1)/6)
+	b.L((float64(5*x0)+x1)/6, (float64(5*y0)+y1)/6)
 	seg := func(x, y float64) {
-		b.C((2*x0+x1)/3, (2*y0+y1)/3, (x0+2*x1)/3, (y0+2*y1)/3, (x0+4*x1+x)/6, (y0+4*y1+y)/6)
+		b.C((float64(2*x0)+x1)/3, (float64(2*y0)+y1)/3, (x0+float64(2*x1))/3, (y0+float64(2*y1))/3, (x0+float64(4*x1)+x)/6, (y0+float64(4*y1)+y)/6)
 		x0, y0, x1, y1 = x1, y1, x, y
 	}
 	for i := 2; i < len(p); i++ {
@@ -721,7 +722,7 @@ func (r *renderer) edgeGeometry(ge *gedge) edgeGeom {
 		return eg
 	}
 	n := len(pts)
-	if math.Hypot(pts[n-1][0]-pts[0][0], pts[n-1][1]-pts[0][1]) < 0.01 && n == 2 {
+	if fmath.Hypot(pts[n-1][0]-pts[0][0], pts[n-1][1]-pts[0][1]) < 0.01 && n == 2 {
 		return eg
 	}
 	eg.line = pts
@@ -768,10 +769,10 @@ func (r *renderer) drawEdge(out *[]scene.Item, ge *gedge, eg edgeGeom) {
 // portLabelPos 求 headlabel / taillabel 的中心：从端点沿连线方向转 labelangle 度、距离 10 × labeldistance，
 // 再往外让出文字半径，不压在线上。
 func portLabelPos(tip pt, away [2]float64, ang, dist float64, tb *textBlock) pt {
-	a := -ang * math.Pi / 180
-	d := 10 * dist
-	along := d * math.Cos(a)
-	side := d * math.Sin(a)
+	a := float64(-ang*math.Pi) / 180
+	d := float64(10 * dist)
+	along := float64(d * fmath.Cos(a))
+	side := float64(d * fmath.Sin(a))
 	// 法向（labelangle 为负时在线的右侧，y 向下的坐标里即逆时针）
 	nx, ny := -away[1], away[0]
 	sgn := 1.0
@@ -779,9 +780,9 @@ func portLabelPos(tip pt, away [2]float64, ang, dist float64, tb *textBlock) pt 
 		sgn = -1
 	}
 	// 侧向再让出文字框在法向上的半宽，沿线方向让出半高，文字不压线、不压节点
-	side += sgn * (math.Abs(nx)*tb.w/2 + math.Abs(ny)*tb.h/2 + 1)
-	along += math.Abs(away[0])*tb.w/2 + math.Abs(away[1])*tb.h/2
-	return pt{tip[0] + away[0]*along + nx*side, tip[1] + away[1]*along + ny*side}
+	side += float64(sgn * (float64(math.Abs(nx)*tb.w)/2 + float64(math.Abs(ny)*tb.h)/2 + 1))
+	along += float64(math.Abs(away[0])*tb.w)/2 + float64(math.Abs(away[1])*tb.h)/2
+	return pt{tip[0] + float64(away[0]*along) + float64(nx*side), tip[1] + float64(away[1]*along) + float64(ny*side)}
 }
 
 func firstNonEmpty(a ...string) string {

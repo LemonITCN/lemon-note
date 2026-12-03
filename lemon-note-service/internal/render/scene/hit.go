@@ -1,6 +1,9 @@
 package scene
 
-import "math"
+import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
+	"math"
+)
 
 // Hit 是命中测试的结果。
 type Hit struct {
@@ -91,7 +94,7 @@ func contains(it Item, x, y float64, m *Metrics) bool {
 		if v.Stroke != "" {
 			r += max(v.SW, 1) / 2
 		}
-		return math.Hypot(x-v.CX, y-v.CY) <= r
+		return fmath.Hypot(x-v.CX, y-v.CY) <= r
 	case *Line:
 		return segDist(x, y, v.X1, v.Y1, v.X2, v.Y2) <= max(max(v.SW, 1)/2, hitSlop)
 	case *Path:
@@ -116,14 +119,14 @@ func contains(it Item, x, y float64, m *Metrics) bool {
 		return x >= v.X && x <= v.X+v.W && y >= v.Y && y <= v.Y+v.H
 	case *Glyph:
 		// 字形按 1 em 见方的框（基线上 0.8 em、下 0.2 em）判断
-		return x >= v.X && x <= v.X+v.Size && y >= v.Y-0.8*v.Size && y <= v.Y+0.2*v.Size
+		return x >= v.X && x <= v.X+v.Size && y >= v.Y-float64(0.8*v.Size) && y <= v.Y+float64(0.2*v.Size)
 	case *Text:
 		px, py := x, y
 		if v.Rot != 0 {
-			a := -v.Rot * math.Pi / 180
+			a := float64(-v.Rot*math.Pi) / 180
 			dx, dy := x-v.X, y-v.Y
-			px = v.X + dx*math.Cos(a) - dy*math.Sin(a)
-			py = v.Y + dx*math.Sin(a) + dy*math.Cos(a)
+			px = v.X + float64(dx*fmath.Cos(a)) - float64(dy*fmath.Sin(a))
+			py = v.Y + float64(dx*fmath.Sin(a)) + float64(dy*fmath.Cos(a))
 		}
 		bx, by, bw, bh := m.TextBox(v)
 		return px >= bx && px <= bx+bw && py >= by && py <= by+bh
@@ -133,13 +136,13 @@ func contains(it Item, x, y float64, m *Metrics) bool {
 
 func segDist(px, py, x1, y1, x2, y2 float64) float64 {
 	dx, dy := x2-x1, y2-y1
-	l2 := dx*dx + dy*dy
+	l2 := float64(dx*dx) + float64(dy*dy)
 	if l2 == 0 {
-		return math.Hypot(px-x1, py-y1)
+		return fmath.Hypot(px-x1, py-y1)
 	}
-	t := ((px-x1)*dx + (py-y1)*dy) / l2
+	t := (float64((px-x1)*dx) + float64((py-y1)*dy)) / l2
 	t = math.Max(0, math.Min(1, t))
-	return math.Hypot(px-(x1+t*dx), py-(y1+t*dy))
+	return fmath.Hypot(px-(x1+float64(t*dx)), py-(y1+float64(t*dy)))
 }
 
 // Flatten 把路径拆成折线（贝塞尔按 12 段逼近），每个 M 开始一条新的子路径。
@@ -173,7 +176,7 @@ func Flatten(d []Seg) [][][2]float64 {
 			for i := 1; i <= 12; i++ {
 				t := float64(i) / 12
 				u := 1 - t
-				cur = append(cur, [2]float64{u*u*cx + 2*u*t*s.V[0] + t*t*s.V[2], u*u*cy + 2*u*t*s.V[1] + t*t*s.V[3]})
+				cur = append(cur, [2]float64{float64(float64(u*u)*cx) + float64(float64(float64(2*u)*t)*s.V[0]) + float64(float64(t*t)*s.V[2]), float64(float64(u*u)*cy) + float64(float64(float64(2*u)*t)*s.V[1]) + float64(float64(t*t)*s.V[3])})
 			}
 			cx, cy = s.V[2], s.V[3]
 		case 'C':
@@ -183,9 +186,7 @@ func Flatten(d []Seg) [][][2]float64 {
 			for i := 1; i <= 12; i++ {
 				t := float64(i) / 12
 				u := 1 - t
-				cur = append(cur, [2]float64{
-					u*u*u*cx + 3*u*u*t*s.V[0] + 3*u*t*t*s.V[2] + t*t*t*s.V[4],
-					u*u*u*cy + 3*u*u*t*s.V[1] + 3*u*t*t*s.V[3] + t*t*t*s.V[5]})
+				cur = append(cur, [2]float64{float64(float64(float64(u*u)*u)*cx) + float64(float64(float64(float64(3*u)*u)*t)*s.V[0]) + float64(float64(float64(float64(3*u)*t)*t)*s.V[2]) + float64(float64(float64(t*t)*t)*s.V[4]), float64(float64(float64(u*u)*u)*cy) + float64(float64(float64(float64(3*u)*u)*t)*s.V[1]) + float64(float64(float64(float64(3*u)*t)*t)*s.V[3]) + float64(float64(float64(t*t)*t)*s.V[5])})
 			}
 			cx, cy = s.V[4], s.V[5]
 		case 'Z':
@@ -220,5 +221,5 @@ func pointInPolys(x, y float64, polys [][][2]float64) bool {
 }
 
 func cross(a, b [2]float64, x, y float64) float64 {
-	return (b[0]-a[0])*(y-a[1]) - (x-a[0])*(b[1]-a[1])
+	return float64((b[0]-a[0])*(y-a[1])) - float64((x-a[0])*(b[1]-a[1]))
 }

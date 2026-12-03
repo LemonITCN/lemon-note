@@ -1,6 +1,7 @@
 package mermaid
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"regexp"
 	"strconv"
@@ -76,9 +77,9 @@ func (c *ctx) textBox(s string, f scene.Font) (float64, float64) {
 // labelWrapW 是节点与连线文字的折行宽度：按界面字体度量，约 20 个汉字宽（size 为文字字号）；
 // 给了 max_width 时不超过它的 45%（至少 80）。
 func (c *ctx) labelWrapW(size float64) float64 {
-	w := 20 * c.th.M.Width("中", scene.Font{Size: size})
+	w := float64(20 * c.th.M.Width("中", scene.Font{Size: size}))
 	if c.maxW > 0 {
-		w = math.Max(80, math.Min(w, c.maxW*0.45))
+		w = math.Max(80, math.Min(w, float64(c.maxW*0.45)))
 	}
 	return w
 }
@@ -98,7 +99,7 @@ func compactSpacing(g *layout.Graph, res *layout.Result) bool {
 			*sep = def
 		}
 		k := math.Max(0.45, math.Sqrt(2.5/r))
-		nv := math.Max(16, math.Round(*sep*k))
+		nv := math.Max(16, math.Round(float64(*sep*k)))
 		if nv < *sep {
 			*sep = nv
 			changed = true
@@ -176,7 +177,7 @@ func (s shape) polygon() []pt {
 func (s shape) contains(p pt) bool {
 	switch s.kind {
 	case "circle", "dcircle", "point", "end", "start", "stop":
-		return math.Hypot(p[0]-s.cx, p[1]-s.cy) <= s.w/2+0.01
+		return fmath.Hypot(p[0]-s.cx, p[1]-s.cy) <= s.w/2+0.01
 	}
 	return math.Abs(p[0]-s.cx) <= s.w/2+0.01 && math.Abs(p[1]-s.cy) <= s.h/2+0.01
 }
@@ -190,8 +191,8 @@ func (s shape) boundary(p pt) pt {
 	switch s.kind {
 	case "circle", "dcircle", "point", "end", "start", "stop":
 		r := s.w / 2
-		d := math.Hypot(dx, dy)
-		return pt{s.cx + dx/d*r, s.cy + dy/d*r}
+		d := fmath.Hypot(dx, dy)
+		return pt{s.cx + float64(dx/d*r), s.cy + float64(dy/d*r)}
 	}
 	if poly := s.polygon(); poly != nil {
 		best := math.Inf(1)
@@ -202,7 +203,7 @@ func (s shape) boundary(p pt) pt {
 			}
 		}
 		if !math.IsInf(best, 0) {
-			return pt{s.cx + dx*best, s.cy + dy*best}
+			return pt{s.cx + float64(dx*best), s.cy + float64(dy*best)}
 		}
 	}
 	// 矩形类
@@ -213,18 +214,18 @@ func (s shape) boundary(p pt) pt {
 	if dy != 0 {
 		t = math.Min(t, (s.h/2)/math.Abs(dy))
 	}
-	return pt{s.cx + dx*t, s.cy + dy*t}
+	return pt{s.cx + float64(dx*t), s.cy + float64(dy*t)}
 }
 
 // raySeg 求射线 (ox,oy)+t·(dx,dy) 与线段 ab 的交点参数 t（t > 0）。
 func raySeg(ox, oy, dx, dy float64, a, b pt) (float64, bool) {
 	ex, ey := b[0]-a[0], b[1]-a[1]
-	den := dx*ey - dy*ex
+	den := float64(dx*ey) - float64(dy*ex)
 	if math.Abs(den) < 1e-12 {
 		return 0, false
 	}
-	t := ((a[0]-ox)*ey - (a[1]-oy)*ex) / den
-	u := ((a[0]-ox)*dy - (a[1]-oy)*dx) / den
+	t := (float64((a[0]-ox)*ey) - float64((a[1]-oy)*ex)) / den
+	u := (float64((a[0]-ox)*dy) - float64((a[1]-oy)*dx)) / den
 	if t <= 1e-9 || u < -1e-9 || u > 1+1e-9 {
 		return 0, false
 	}
@@ -272,9 +273,9 @@ func basis(p []pt) []scene.Seg {
 	b.M(p[0][0], p[0][1])
 	x0, y0 := p[0][0], p[0][1]
 	x1, y1 := p[1][0], p[1][1]
-	b.L((5*x0+x1)/6, (5*y0+y1)/6)
+	b.L((float64(5*x0)+x1)/6, (float64(5*y0)+y1)/6)
 	seg := func(x, y float64) {
-		b.C((2*x0+x1)/3, (2*y0+y1)/3, (x0+2*x1)/3, (y0+2*y1)/3, (x0+4*x1+x)/6, (y0+4*y1+y)/6)
+		b.C((float64(2*x0)+x1)/3, (float64(2*y0)+y1)/3, (x0+float64(2*x1))/3, (y0+float64(2*y1))/3, (x0+float64(4*x1)+x)/6, (y0+float64(4*y1)+y)/6)
 		x0, y0, x1, y1 = x1, y1, x, y
 	}
 	for i := 2; i < len(p); i++ {
@@ -300,7 +301,7 @@ func polyline(p []pt) []scene.Seg {
 
 func unit(a, b pt) (float64, float64) {
 	dx, dy := b[0]-a[0], b[1]-a[1]
-	d := math.Hypot(dx, dy)
+	d := fmath.Hypot(dx, dy)
 	if d < 1e-9 {
 		return 0, 1
 	}
@@ -315,9 +316,9 @@ func shortenEnd(p []pt, d float64) []pt {
 	out := append([]pt(nil), p...)
 	n := len(out)
 	ux, uy := unit(out[n-2], out[n-1])
-	l := math.Hypot(out[n-1][0]-out[n-2][0], out[n-1][1]-out[n-2][1])
-	d = math.Min(d, l*0.9)
-	out[n-1] = pt{out[n-1][0] - ux*d, out[n-1][1] - uy*d}
+	l := fmath.Hypot(out[n-1][0]-out[n-2][0], out[n-1][1]-out[n-2][1])
+	d = math.Min(d, float64(l*0.9))
+	out[n-1] = pt{out[n-1][0] - float64(ux*d), out[n-1][1] - float64(uy*d)}
 	return out
 }
 
@@ -372,25 +373,27 @@ func headInset(kind string, sw float64) float64 {
 func drawHead(sc *scene.Scene, kind string, tip, from pt, color, bg string, sw float64) {
 	ux, uy := unit(from, tip)
 	nx, ny := -uy, ux
-	at := func(back, side float64) pt { return pt{tip[0] - ux*back + nx*side, tip[1] - uy*back + ny*side} }
+	at := func(back, side float64) pt {
+		return pt{tip[0] - float64(ux*back) + float64(nx*side), tip[1] - float64(uy*back) + float64(ny*side)}
+	}
 	switch kind {
 	case headArrow:
-		l := 9 + sw*1.2
-		hw := l * 0.45
+		l := 9 + float64(sw*1.2)
+		hw := float64(l * 0.45)
 		a, b := at(l, hw), at(l, -hw)
 		sc.Add(&scene.Path{D: scene.P().M(tip[0], tip[1]).L(a[0], a[1]).L(b[0], b[1]).Z().D, Fill: color, Stroke: color, SW: 1, Join: "round"})
 	case headOpen:
 		l := 9 + sw
-		a, b := at(l, l*0.5), at(l, -l*0.5)
+		a, b := at(l, float64(l*0.5)), at(l, float64(-l*0.5))
 		sc.Add(&scene.Path{D: scene.P().M(a[0], a[1]).L(tip[0], tip[1]).L(b[0], b[1]).D, Stroke: color, SW: math.Max(sw, 1.3), Cap: "round", Join: "round"})
 	case headCircle:
 		c := at(5, 0)
-		sc.Add(&scene.Circle{CX: c[0], CY: c[1], R: 4, Fill: bg, Stroke: color, SW: math.Max(sw*0.8, 1.2)})
+		sc.Add(&scene.Circle{CX: c[0], CY: c[1], R: 4, Fill: bg, Stroke: color, SW: math.Max(float64(sw*0.8), 1.2)})
 	case headCross:
 		c := at(5, 0)
 		d := 4.0
-		p1, p2 := pt{c[0] + (ux+nx)*d, c[1] + (uy+ny)*d}, pt{c[0] - (ux+nx)*d, c[1] - (uy+ny)*d}
-		p3, p4 := pt{c[0] + (ux-nx)*d, c[1] + (uy-ny)*d}, pt{c[0] - (ux-nx)*d, c[1] - (uy-ny)*d}
+		p1, p2 := pt{c[0] + float64((ux+nx)*d), c[1] + float64((uy+ny)*d)}, pt{c[0] - float64((ux+nx)*d), c[1] - float64((uy+ny)*d)}
+		p3, p4 := pt{c[0] + float64((ux-nx)*d), c[1] + float64((uy-ny)*d)}, pt{c[0] - float64((ux-nx)*d), c[1] - float64((uy-ny)*d)}
 		sc.Add(&scene.Line{X1: p1[0], Y1: p1[1], X2: p2[0], Y2: p2[1], Stroke: color, SW: math.Max(sw, 1.5)})
 		sc.Add(&scene.Line{X1: p3[0], Y1: p3[1], X2: p4[0], Y2: p4[1], Stroke: color, SW: math.Max(sw, 1.5)})
 	case headTri:
@@ -492,13 +495,13 @@ func nearestOnPath(d []scene.Seg, p pt) pt {
 		for i := 1; i < len(poly); i++ {
 			a, b := poly[i-1], poly[i]
 			dx, dy := b[0]-a[0], b[1]-a[1]
-			l2 := dx*dx + dy*dy
+			l2 := float64(dx*dx) + float64(dy*dy)
 			t := 0.0
 			if l2 > 0 {
-				t = clampF(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2, 0, 1)
+				t = clampF((float64((p[0]-a[0])*dx)+float64((p[1]-a[1])*dy))/l2, 0, 1)
 			}
-			q := pt{a[0] + t*dx, a[1] + t*dy}
-			if dd := math.Hypot(q[0]-p[0], q[1]-p[1]); dd < bestD {
+			q := pt{a[0] + float64(t*dx), a[1] + float64(t*dy)}
+			if dd := fmath.Hypot(q[0]-p[0], q[1]-p[1]); dd < bestD {
 				best, bestD = q, dd
 			}
 		}
@@ -524,7 +527,7 @@ func titleSpot(rc layout.Rect, band, tw float64, paths [][]scene.Seg) (float64, 
 				if a[1] != b[1] {
 					ta := clampF((y0-a[1])/(b[1]-a[1]), 0, 1)
 					tb := clampF((y1-a[1])/(b[1]-a[1]), 0, 1)
-					xa, xb = a[0]+(b[0]-a[0])*ta, a[0]+(b[0]-a[0])*tb
+					xa, xb = a[0]+float64((b[0]-a[0])*ta), a[0]+float64((b[0]-a[0])*tb)
 				}
 				if xa > xb {
 					xa, xb = xb, xa

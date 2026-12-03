@@ -57,7 +57,7 @@ func renderLines(lines []hLine, o *Options) []Op {
 func zigzagFill(polygons [][]Point, o *Options) OpSet {
 	gap := o.HachureGap
 	if gap < 0 {
-		gap = o.StrokeWidth * 4
+		gap = float64(o.StrokeWidth * 4)
 	}
 	gap = math.Max(gap, 0.1)
 	o2 := *o
@@ -67,9 +67,9 @@ func zigzagFill(polygons [][]Point, o *Options) OpSet {
 	if o.rnd == nil {
 		o.rnd = o2.rnd
 	}
-	zz := (math.Pi / 180) * o.HachureAngle
-	dgx := gap * 0.5 * Cos(zz)
-	dgy := gap * 0.5 * Sin(zz)
+	zz := float64((math.Pi / 180) * o.HachureAngle)
+	dgx := float64(float64(gap*0.5) * Cos(zz))
+	dgy := float64(float64(gap*0.5) * Sin(zz))
 	var zl []hLine
 	for _, l := range lines {
 		p1, p2 := l[0], l[1]
@@ -89,7 +89,7 @@ func dotFill(polygons [][]Point, oIn *Options) OpSet {
 	}
 	gap := o.HachureGap
 	if gap < 0 {
-		gap = o.StrokeWidth * 4
+		gap = float64(o.StrokeWidth * 4)
 	}
 	gap = math.Max(gap, 0.1)
 	fw := o.FillWeight
@@ -102,14 +102,14 @@ func dotFill(polygons [][]Point, oIn *Options) OpSet {
 		length := lineLength(l)
 		dl := length / gap
 		count := int(math.Ceil(dl)) - 1
-		off := length - (float64(count) * gap)
+		off := length - (float64(float64(count) * gap))
 		x := ((l[0][0] + l[1][0]) / 2) - (gap / 4)
 		minY := math.Min(l[0][1], l[1][1])
 		for i := 0; i < count && len(ops) <= maxFillOps; i++ {
-			y := minY + off + (float64(i) * gap)
+			y := minY + off + (float64(float64(i) * gap))
 			// 原版这里用 Math.random，为了三端一致改用同一个种子的随机数
-			cx := (x - ro) + random(&o)*2*ro
-			cy := (y - ro) + random(&o)*2*ro
+			cx := (x - ro) + float64(float64(random(&o)*2)*ro)
+			cy := (y - ro) + float64(float64(random(&o)*2)*ro)
 			el := ellipseSet(cx, cy, fw, fw, &o)
 			ops = append(ops, el.Ops...)
 		}
@@ -119,7 +119,7 @@ func dotFill(polygons [][]Point, oIn *Options) OpSet {
 
 func dashedFill(polygons [][]Point, o *Options) OpSet {
 	lines := polygonHachureLines(polygons, o)
-	def := o.StrokeWidth * 4
+	def := float64(o.StrokeWidth * 4)
 	if o.HachureGap >= 0 {
 		def = o.HachureGap
 	}
@@ -135,19 +135,19 @@ func dashedFill(polygons [][]Point, o *Options) OpSet {
 	for _, l := range lines {
 		length := lineLength(l)
 		count := int(math.Floor(length / (off + gap)))
-		startOffset := (length + gap - (float64(count) * (off + gap))) / 2
+		startOffset := (length + gap - (float64(float64(count) * (off + gap)))) / 2
 		p1, p2 := l[0], l[1]
 		if p1[0] > p2[0] {
 			p1, p2 = l[1], l[0]
 		}
 		alpha := Atan((p2[1] - p1[1]) / (p2[0] - p1[0]))
 		for i := 0; i < count && len(ops) <= maxFillOps; i++ {
-			lstart := float64(i) * (off + gap)
+			lstart := float64(float64(i) * (off + gap))
 			lend := lstart + off
-			sx := p1[0] + (lstart * Cos(alpha)) + (startOffset * Cos(alpha))
-			sy := p1[1] + lstart*Sin(alpha) + (startOffset * Sin(alpha))
-			ex := p1[0] + (lend * Cos(alpha)) + (startOffset * Cos(alpha))
-			ey := p1[1] + (lend * Sin(alpha)) + (startOffset * Sin(alpha))
+			sx := p1[0] + (float64(lstart * Cos(alpha))) + (float64(startOffset * Cos(alpha)))
+			sy := p1[1] + float64(lstart*Sin(alpha)) + (float64(startOffset * Sin(alpha)))
+			ex := p1[0] + (float64(lend * Cos(alpha))) + (float64(startOffset * Cos(alpha)))
+			ey := p1[1] + (float64(lend * Sin(alpha))) + (float64(startOffset * Sin(alpha)))
 			ops = append(ops, doubleLine(sx, sy, ex, ey, o, true)...)
 		}
 	}
@@ -157,7 +157,7 @@ func dashedFill(polygons [][]Point, o *Options) OpSet {
 func zigzagLineFill(polygons [][]Point, oIn *Options) OpSet {
 	gap := oIn.HachureGap
 	if gap < 0 {
-		gap = oIn.StrokeWidth * 4
+		gap = float64(oIn.StrokeWidth * 4)
 	}
 	zo := oIn.ZigzagOffset
 	if zo < 0 {
@@ -172,19 +172,19 @@ func zigzagLineFill(polygons [][]Point, oIn *Options) OpSet {
 	var ops []Op
 	for _, l := range lines {
 		length := lineLength(l)
-		count := int(jsRound(length / (2 * zo)))
+		count := int(jsRound(length / (float64(2 * zo))))
 		p1, p2 := l[0], l[1]
 		if p1[0] > p2[0] {
 			p1, p2 = l[1], l[0]
 		}
 		alpha := Atan((p2[1] - p1[1]) / (p2[0] - p1[0]))
 		for i := 0; i < count && len(ops) <= maxFillOps; i++ {
-			lstart := float64(i) * 2 * zo
-			lend := float64(i+1) * 2 * zo
-			dz := math.Sqrt(2 * sq(zo))
-			sx, sy := p1[0]+(lstart*Cos(alpha)), p1[1]+lstart*Sin(alpha)
-			ex, ey := p1[0]+(lend*Cos(alpha)), p1[1]+(lend*Sin(alpha))
-			mx, my := sx+dz*Cos(alpha+math.Pi/4), sy+dz*Sin(alpha+math.Pi/4)
+			lstart := float64(float64(float64(i)*2) * zo)
+			lend := float64(float64(float64(i+1)*2) * zo)
+			dz := math.Sqrt(float64(2 * sq(zo)))
+			sx, sy := p1[0]+(float64(lstart*Cos(alpha))), p1[1]+float64(lstart*Sin(alpha))
+			ex, ey := p1[0]+(float64(lend*Cos(alpha))), p1[1]+(float64(lend*Sin(alpha)))
+			mx, my := sx+float64(dz*Cos(alpha+math.Pi/4)), sy+float64(dz*Sin(alpha+math.Pi/4))
 			ops = append(ops, doubleLine(sx, sy, mx, my, &o, true)...)
 			ops = append(ops, doubleLine(mx, my, ex, ey, &o, true)...)
 		}
@@ -197,7 +197,7 @@ func polygonHachureLines(polygons [][]Point, o *Options) []hLine {
 	angle := o.HachureAngle + 90
 	gap := o.HachureGap
 	if gap < 0 {
-		gap = o.StrokeWidth * 4
+		gap = float64(o.StrokeWidth * 4)
 	}
 	gap = jsRound(math.Max(gap, 0.1))
 	skip := 1.0
@@ -213,7 +213,7 @@ func polygonHachureLines(polygons [][]Point, o *Options) []hLine {
 }
 
 func rotatePoints(points []Point, cx, cy, degrees float64) {
-	a := (math.Pi / 180) * degrees
+	a := float64((math.Pi / 180) * degrees)
 	c, s := Cos(a), Sin(a)
 	for i := range points {
 		x, y := points[i][0], points[i][1]

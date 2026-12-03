@@ -72,7 +72,7 @@ func parseColor(v string) (string, bool) {
 			r, g, b := hsvToRGB(f[0], f[1], f[2])
 			s := fmt.Sprintf("#%02x%02x%02x", r, g, b)
 			if f[3] < 1 {
-				s += fmt.Sprintf("%02x", int(math.Round(f[3]*255)))
+				s += fmt.Sprintf("%02x", int(math.Round(float64(f[3]*255))))
 			}
 			return s, true
 		}
@@ -103,15 +103,15 @@ func parseColor(v string) (string, bool) {
 // hsvToRGB 把 0~1 的 HSV 换成 RGB。
 func hsvToRGB(h, s, v float64) (uint8, uint8, uint8) {
 	if s <= 0 {
-		c := uint8(math.Round(v * 255))
+		c := uint8(math.Round(float64(v * 255)))
 		return c, c, c
 	}
-	h = math.Mod(h*6, 6)
+	h = math.Mod(float64(h*6), 6)
 	i := math.Floor(h)
 	f := h - i
-	p := v * (1 - s)
-	q := v * (1 - s*f)
-	t := v * (1 - s*(1-f))
+	p := float64(v * (1 - s))
+	q := float64(v * (1 - float64(s*f)))
+	t := float64(v * (1 - float64(s*(1-f))))
 	var r, g, b float64
 	switch int(i) {
 	case 0:
@@ -127,5 +127,5 @@ func hsvToRGB(h, s, v float64) (uint8, uint8, uint8) {
 	default:
 		r, g, b = v, p, q
 	}
-	return uint8(math.Round(r * 255)), uint8(math.Round(g * 255)), uint8(math.Round(b * 255))
+	return uint8(math.Round(float64(r * 255))), uint8(math.Round(float64(g * 255))), uint8(math.Round(float64(b * 255)))
 }

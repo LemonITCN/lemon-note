@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 )
@@ -53,7 +54,7 @@ func componentsOf(adj [][]int) [][]int {
 }
 
 // radius 是节点的外接半径（按包围盒对角线的一半）。
-func (gn *gnode) radius() float64 { return math.Hypot(gn.w, gn.h) / 2 }
+func (gn *gnode) radius() float64 { return fmath.Hypot(gn.w, gn.h) / 2 }
 
 // packComponents 把已经各自排好的分量按行拼放：大的在前，行宽约为总面积开方的 1.4 倍。
 // pos 是各节点的位置（会被平移），comps 是分量。
@@ -78,7 +79,7 @@ func (r *renderer) packComponents(comps [][]int) {
 			b.y1 = math.Max(b.y1, gn.y+gn.h/2)
 		}
 		boxes[i] = b
-		area += (b.x1 - b.x0 + 18) * (b.y1 - b.y0 + 18)
+		area += float64((b.x1 - b.x0 + 18) * (b.y1 - b.y0 + 18))
 		maxW = math.Max(maxW, b.x1-b.x0)
 	}
 	order := make([]int, len(comps))
@@ -87,9 +88,9 @@ func (r *renderer) packComponents(comps [][]int) {
 	}
 	sort.SliceStable(order, func(a, b int) bool {
 		ba, bb := boxes[order[a]], boxes[order[b]]
-		return (ba.x1-ba.x0)*(ba.y1-ba.y0) > (bb.x1-bb.x0)*(bb.y1-bb.y0)+1e-9
+		return float64((ba.x1-ba.x0)*(ba.y1-ba.y0)) > float64((bb.x1-bb.x0)*(bb.y1-bb.y0))+1e-9
 	})
-	rowW := math.Max(maxW, math.Sqrt(area)*1.4)
+	rowW := math.Max(maxW, float64(math.Sqrt(area)*1.4))
 	const gap = 18.0
 	x, y, rowH := 0.0, 0.0, 0.0
 	for _, i := range order {
@@ -126,10 +127,10 @@ func (r *renderer) straightEdges() {
 		a, b := pt{ge.t.x, ge.t.y}, pt{ge.h.x, ge.h.y}
 		ge.pts = []pt{a, b}
 		if curved {
-			l := math.Hypot(b[0]-a[0], b[1]-a[1])
+			l := fmath.Hypot(b[0]-a[0], b[1]-a[1])
 			if l > 1e-6 {
 				nx, ny := -(b[1]-a[1])/l, (b[0]-a[0])/l
-				m := pt{(a[0]+b[0])/2 + nx*l*0.18, (a[1]+b[1])/2 + ny*l*0.18}
+				m := pt{(a[0]+b[0])/2 + float64(float64(nx*l)*0.18), (a[1]+b[1])/2 + float64(float64(ny*l)*0.18)}
 				ge.pts = []pt{a, m, b}
 				ge.curved = true
 			}
@@ -162,7 +163,7 @@ func (r *renderer) loopRoute(ge *gedge, k int) {
 			if ox == 0 && oy == 0 {
 				continue
 			}
-			a := math.Abs(math.Atan2(d[0]*oy-d[1]*ox, d[0]*ox+d[1]*oy))
+			a := math.Abs(fmath.Atan2(float64(d[0]*oy)-float64(d[1]*ox), float64(d[0]*ox)+float64(d[1]*oy)))
 			score = math.Min(score, a)
 		}
 		if score > bestScore+1e-6 {
@@ -171,19 +172,21 @@ func (r *renderer) loopRoute(ge *gedge, k int) {
 	}
 	u := dirs[best]
 	v := [2]float64{-u[1], u[0]}
-	d := 22 + 14*float64(k)
-	half := math.Abs(u[0])*gn.h/2 + math.Abs(u[1])*gn.w/2 // 垂直于出射方向的半宽
+	d := 22 + float64(14*float64(k))
+	half := float64(math.Abs(u[0])*gn.h)/2 + float64(math.Abs(u[1])*gn.w)/2 // 垂直于出射方向的半宽
 	hh := math.Min(half/2, 12)
 	e := gn.g.boundaryPoint(0, 0, u[0], u[1])
-	ext := math.Hypot(e[0], e[1])
-	at := func(along, side float64) pt { return pt{gn.x + u[0]*along + v[0]*side, gn.y + u[1]*along + v[1]*side} }
-	a := gn.g.boundaryPoint(gn.x, gn.y, u[0]*ext-v[0]*hh, u[1]*ext-v[1]*hh)
-	b := gn.g.boundaryPoint(gn.x, gn.y, u[0]*ext+v[0]*hh, u[1]*ext+v[1]*hh)
+	ext := fmath.Hypot(e[0], e[1])
+	at := func(along, side float64) pt {
+		return pt{gn.x + float64(u[0]*along) + float64(v[0]*side), gn.y + float64(u[1]*along) + float64(v[1]*side)}
+	}
+	a := gn.g.boundaryPoint(gn.x, gn.y, float64(u[0]*ext)-float64(v[0]*hh), float64(u[1]*ext)-float64(v[1]*hh))
+	b := gn.g.boundaryPoint(gn.x, gn.y, float64(u[0]*ext)+float64(v[0]*hh), float64(u[1]*ext)+float64(v[1]*hh))
 	ge.pts = []pt{a, at(ext+d, -hh-6), at(ext+d, hh+6), b}
 	ge.loop = true
 	ge.curved = true
 	if ge.label != nil {
-		lh := math.Abs(u[0])*ge.label.w/2 + math.Abs(u[1])*ge.label.h/2
+		lh := float64(math.Abs(u[0])*ge.label.w)/2 + float64(math.Abs(u[1])*ge.label.h)/2
 		ge.labelPos = at(ext+d+4+lh, 0)
 		ge.hasLabelPos = true
 	}
@@ -219,16 +222,16 @@ func (r *renderer) spreadMulti() {
 			if ge.t.idx > ge.h.idx {
 				na, nb = b, a
 			}
-			l := math.Hypot(nb[0]-na[0], nb[1]-na[1])
+			l := fmath.Hypot(nb[0]-na[0], nb[1]-na[1])
 			if l < 1e-6 {
 				continue
 			}
 			nx, ny := -(nb[1]-na[1])/l, (nb[0]-na[0])/l
-			off := (float64(i) - float64(len(es)-1)/2) * 24
+			off := float64((float64(i) - float64(len(es)-1)/2) * 24)
 			if r.splines == "curved" {
-				off += l * 0.18
+				off += float64(l * 0.18)
 			}
-			m := pt{(a[0]+b[0])/2 + nx*off, (a[1]+b[1])/2 + ny*off}
+			m := pt{(a[0]+b[0])/2 + float64(nx*off), (a[1]+b[1])/2 + float64(ny*off)}
 			ge.pts = []pt{a, m, b}
 			ge.curved = off != 0
 		}
@@ -286,15 +289,15 @@ func removeOverlaps(xs, ys, ws, hs []float64, fixed []bool, gap float64, maxIter
 					if xs[j] < xs[i] || (xs[j] == xs[i] && j < i) {
 						s = -1
 					}
-					xs[i] -= s * ox * fi
-					xs[j] += s * ox * fj
+					xs[i] -= float64(float64(s*ox) * fi)
+					xs[j] += float64(float64(s*ox) * fj)
 				} else {
 					s := 1.0
 					if ys[j] < ys[i] || (ys[j] == ys[i] && j < i) {
 						s = -1
 					}
-					ys[i] -= s * oy * fi
-					ys[j] += s * oy * fj
+					ys[i] -= float64(float64(s*oy) * fi)
+					ys[j] += float64(float64(s*oy) * fj)
 				}
 			}
 		}
@@ -318,8 +321,8 @@ func (r *renderer) overlapNodes(ids []int, gap float64) {
 		gn := r.nodes[v]
 		xs[k], ys[k], ws[k], hs[k] = gn.x, gn.y, gn.w, gn.h
 		if gn.xlabel != nil {
-			ws[k] += 2 * gn.xlabel.w
-			hs[k] += 2 * gn.xlabel.h
+			ws[k] += float64(2 * gn.xlabel.w)
+			hs[k] += float64(2 * gn.xlabel.h)
 		}
 		fixed[k] = gn.pinned
 	}
@@ -345,16 +348,16 @@ func principalAxis(xs, ys []float64) {
 	var sxx, syy, sxy float64
 	for i := range xs {
 		dx, dy := xs[i]-mx, ys[i]-my
-		sxx += dx * dx
-		syy += dy * dy
-		sxy += dx * dy
+		sxx += float64(dx * dx)
+		syy += float64(dy * dy)
+		sxy += float64(dx * dy)
 	}
-	ang := 0.5 * math.Atan2(2*sxy, sxx-syy)
-	c, s := math.Cos(-ang), math.Sin(-ang)
+	ang := float64(0.5 * fmath.Atan2(float64(2*sxy), sxx-syy))
+	c, s := fmath.Cos(-ang), fmath.Sin(-ang)
 	for i := range xs {
 		dx, dy := xs[i]-mx, ys[i]-my
-		xs[i] = dx*c - dy*s
-		ys[i] = dx*s + dy*c
+		xs[i] = float64(dx*c) - float64(dy*s)
+		ys[i] = float64(dx*s) + float64(dy*c)
 	}
 	// 统一朝向：第一个点放在左半边
 	if xs[0] > 0 {

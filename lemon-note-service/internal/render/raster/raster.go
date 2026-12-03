@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"image"
 	"image/color"
 	"image/draw"
@@ -43,8 +44,8 @@ func Draw(sc *scene.Scene, o Options) (*image.RGBA, error) {
 	if s <= 0 || math.IsNaN(s) {
 		s = 1
 	}
-	w := int(math.Ceil(sc.W * s))
-	h := int(math.Ceil(sc.H * s))
+	w := int(math.Ceil(float64(sc.W * s)))
+	h := int(math.Ceil(float64(sc.H * s)))
 	if w <= 0 || h <= 0 {
 		w, h = 1, 1
 	}
@@ -89,36 +90,32 @@ type mat [6]float64
 func ident() mat           { return mat{1, 0, 0, 1, 0, 0} }
 func scaleM(s float64) mat { return mat{s, 0, 0, s, 0, 0} }
 func (m mat) apply(x, y float64) (float64, float64) {
-	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
+	return float64(m[0]*x) + float64(m[2]*y) + m[4], float64(m[1]*x) + float64(m[3]*y) + m[5]
 }
 
 // mul 返回 m·n（先做 n 再做 m）。
 func (m mat) mul(n mat) mat {
-	return mat{
-		m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1],
-		m[0]*n[2] + m[2]*n[3], m[1]*n[2] + m[3]*n[3],
-		m[0]*n[4] + m[2]*n[5] + m[4], m[1]*n[4] + m[3]*n[5] + m[5],
-	}
+	return mat{float64(m[0]*n[0]) + float64(m[2]*n[1]), float64(m[1]*n[0]) + float64(m[3]*n[1]), float64(m[0]*n[2]) + float64(m[2]*n[3]), float64(m[1]*n[2]) + float64(m[3]*n[3]), float64(m[0]*n[4]) + float64(m[2]*n[5]) + m[4], float64(m[1]*n[4]) + float64(m[3]*n[5]) + m[5]}
 }
 
 func translate(x, y float64) mat { return mat{1, 0, 0, 1, x, y} }
 
 func rotate(deg float64) mat {
-	a := deg * math.Pi / 180
-	c, s := math.Cos(a), math.Sin(a)
+	a := float64(deg*math.Pi) / 180
+	c, s := fmath.Cos(a), fmath.Sin(a)
 	return mat{c, s, -s, c, 0, 0}
 }
 
 // scaleOf 是变换对长度的平均缩放（线宽用）。
-func (m mat) scaleOf() float64 { return math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2])) }
+func (m mat) scaleOf() float64 { return math.Sqrt(math.Abs(float64(m[0]*m[3]) - float64(m[1]*m[2]))) }
 
 func (m mat) inverse() (mat, bool) {
-	det := m[0]*m[3] - m[1]*m[2]
+	det := float64(m[0]*m[3]) - float64(m[1]*m[2])
 	if det == 0 {
 		return mat{}, false
 	}
 	a, b, c, d := m[3]/det, -m[1]/det, -m[2]/det, m[0]/det
-	return mat{a, b, c, d, -(a*m[4] + c*m[5]), -(b*m[4] + d*m[5])}, true
+	return mat{a, b, c, d, -(float64(a*m[4]) + float64(c*m[5])), -(float64(b*m[4]) + float64(d*m[5]))}, true
 }
 
 // ---------- 颜色 ----------
@@ -226,7 +223,7 @@ func (p *painter) group(dst *image.RGBA, g *scene.Group, t mat) {
 	}
 	if op < 1 {
 		for i := range mask.Pix {
-			mask.Pix[i] = uint8(float64(mask.Pix[i])*op + 0.5)
+			mask.Pix[i] = uint8(float64(float64(mask.Pix[i])*op) + 0.5)
 		}
 	}
 	draw.DrawMask(dst, dst.Bounds(), layer, dst.Bounds().Min, mask, dst.Bounds().Min, draw.Over)
@@ -317,17 +314,17 @@ func (p *painter) stroke(dst *image.RGBA, d []scene.Seg, t mat, col string, w fl
 	}
 	lines := flatten(d, t)
 	k := t.scaleOf()
-	width := w * k
+	width := float64(w * k)
 	if width < 0.35 {
 		// 太细的线按 0.35 像素画、颜色变淡，避免消失
-		c.A = uint8(float64(c.A) * width / 0.35)
+		c.A = uint8(float64(float64(c.A)*width) / 0.35)
 		width = 0.35
 	}
 	if len(dash) > 0 {
 		ds := make([]float64, len(dash))
 		sum := 0.0
 		for i, v := range dash {
-			ds[i] = math.Max(v*k, 0)
+			ds[i] = math.Max(float64(v*k), 0)
 			sum += ds[i]
 		}
 		if sum > 0.5 {
@@ -384,20 +381,20 @@ func flatten(d []scene.Seg, t mat) []polyline {
 			}
 			l := 0.0
 			for j := 1; j < len(cp); j++ {
-				l += math.Hypot(cp[j][0]-cp[j-1][0], cp[j][1]-cp[j-1][1])
+				l += fmath.Hypot(cp[j][0]-cp[j-1][0], cp[j][1]-cp[j-1][1])
 			}
 			n := int(math.Min(200, math.Max(4, l/2)))
 			for i := 1; i <= n; i++ {
 				u := float64(i) / float64(n)
 				var x, y float64
 				if s.Op == 'Q' {
-					a, b, c := (1-u)*(1-u), 2*u*(1-u), u*u
-					x = a*cp[0][0] + b*cp[1][0] + c*cp[2][0]
-					y = a*cp[0][1] + b*cp[1][1] + c*cp[2][1]
+					a, b, c := float64((1-u)*(1-u)), float64(float64(2*u)*(1-u)), float64(u*u)
+					x = float64(a*cp[0][0]) + float64(b*cp[1][0]) + float64(c*cp[2][0])
+					y = float64(a*cp[0][1]) + float64(b*cp[1][1]) + float64(c*cp[2][1])
 				} else {
-					a, b, c, e := (1-u)*(1-u)*(1-u), 3*u*(1-u)*(1-u), 3*u*u*(1-u), u*u*u
-					x = a*cp[0][0] + b*cp[1][0] + c*cp[2][0] + e*cp[3][0]
-					y = a*cp[0][1] + b*cp[1][1] + c*cp[2][1] + e*cp[3][1]
+					a, b, c, e := float64(float64((1-u)*(1-u))*(1-u)), float64(float64(float64(3*u)*(1-u))*(1-u)), float64(float64(float64(3*u)*u)*(1-u)), float64(float64(u*u)*u)
+					x = float64(a*cp[0][0]) + float64(b*cp[1][0]) + float64(c*cp[2][0]) + float64(e*cp[3][0])
+					y = float64(a*cp[0][1]) + float64(b*cp[1][1]) + float64(c*cp[2][1]) + float64(e*cp[3][1])
 				}
 				cur = append(cur, [2]float64{x, y})
 			}
@@ -428,12 +425,12 @@ func applyDash(in []polyline, dash []float64) []polyline {
 		}
 		for i := 1; i < len(pts); i++ {
 			a, b := pts[i-1], pts[i]
-			seg := math.Hypot(b[0]-a[0], b[1]-a[1])
+			seg := fmath.Hypot(b[0]-a[0], b[1]-a[1])
 			pos := 0.0
 			for seg-pos > rem {
 				pos += rem
 				u := pos / seg
-				q := [2]float64{a[0] + (b[0]-a[0])*u, a[1] + (b[1]-a[1])*u}
+				q := [2]float64{a[0] + float64((b[0]-a[0])*u), a[1] + float64((b[1]-a[1])*u)}
 				if on {
 					cur = append(cur, q)
 					out = append(out, polyline{pts: cur})
@@ -465,11 +462,11 @@ func strokePolyline(r sink, pts [][2]float64, closed bool, hw float64, capS, joi
 	// 去掉重复点
 	q := pts[:0:0]
 	for _, p := range pts {
-		if len(q) == 0 || math.Hypot(p[0]-q[len(q)-1][0], p[1]-q[len(q)-1][1]) > 1e-6 {
+		if len(q) == 0 || fmath.Hypot(p[0]-q[len(q)-1][0], p[1]-q[len(q)-1][1]) > 1e-6 {
 			q = append(q, p)
 		}
 	}
-	if closed && len(q) > 1 && math.Hypot(q[0][0]-q[len(q)-1][0], q[0][1]-q[len(q)-1][1]) < 1e-6 {
+	if closed && len(q) > 1 && fmath.Hypot(q[0][0]-q[len(q)-1][0], q[0][1]-q[len(q)-1][1]) < 1e-6 {
 		q = q[:len(q)-1]
 	}
 	if len(q) == 1 {
@@ -486,11 +483,11 @@ func strokePolyline(r sink, pts [][2]float64, closed bool, hw float64, capS, joi
 	for i := 0; i < segs; i++ {
 		a, b := q[i], q[(i+1)%n]
 		dx, dy := b[0]-a[0], b[1]-a[1]
-		l := math.Hypot(dx, dy)
-		nx, ny := -dy/l*hw, dx/l*hw
+		l := fmath.Hypot(dx, dy)
+		nx, ny := float64(-dy/l*hw), float64(dx/l*hw)
 		ex, ey := 0.0, 0.0
 		if !closed && capS == "square" {
-			ux, uy := dx/l*hw, dy/l*hw
+			ux, uy := float64(dx/l*hw), float64(dy/l*hw)
 			if i == 0 {
 				a = [2]float64{a[0] - ux, a[1] - uy}
 			}
@@ -513,28 +510,28 @@ func strokePolyline(r sink, pts [][2]float64, closed bool, hw float64, capS, joi
 			// 斜接（超过斜接限 4 时退为斜切）与斜切：补一个三角形 / 四边形
 			d1x, d1y := cur[0]-prev[0], cur[1]-prev[1]
 			d2x, d2y := next[0]-cur[0], next[1]-cur[1]
-			l1, l2 := math.Hypot(d1x, d1y), math.Hypot(d2x, d2y)
+			l1, l2 := fmath.Hypot(d1x, d1y), fmath.Hypot(d2x, d2y)
 			if l1 == 0 || l2 == 0 {
 				continue
 			}
-			n1 := [2]float64{-d1y / l1 * hw, d1x / l1 * hw}
-			n2 := [2]float64{-d2y / l2 * hw, d2x / l2 * hw}
-			crossZ := d1x*d2y - d1y*d2x
+			n1 := [2]float64{float64(-d1y / l1 * hw), float64(d1x / l1 * hw)}
+			n2 := [2]float64{float64(-d2y / l2 * hw), float64(d2x / l2 * hw)}
+			crossZ := float64(d1x*d2y) - float64(d1y*d2x)
 			s := 1.0
 			if crossZ > 0 {
 				s = -1 // 外侧在法线反方向
 			}
-			p1 := [2]float64{cur[0] + s*n1[0], cur[1] + s*n1[1]}
-			p2 := [2]float64{cur[0] + s*n2[0], cur[1] + s*n2[1]}
+			p1 := [2]float64{cur[0] + float64(s*n1[0]), cur[1] + float64(s*n1[1])}
+			p2 := [2]float64{cur[0] + float64(s*n2[0]), cur[1] + float64(s*n2[1])}
 			if join != "bevel" {
 				// 斜接点
 				bx, by := n1[0]+n2[0], n1[1]+n2[1]
-				bl := math.Hypot(bx, by)
+				bl := fmath.Hypot(bx, by)
 				if bl > 1e-9 {
-					cosHalf := bl / (2 * hw)
+					cosHalf := bl / (float64(2 * hw))
 					if cosHalf > 0.25 { // 斜接限 4
 						ml := hw / cosHalf
-						m := [2]float64{cur[0] + s*bx/bl*ml, cur[1] + s*by/bl*ml}
+						m := [2]float64{cur[0] + float64(float64(s*bx)/bl*ml), cur[1] + float64(float64(s*by)/bl*ml)}
 						poly(r, [][2]float64{cur, p1, m, p2})
 						continue
 					}
@@ -550,11 +547,11 @@ func strokePolyline(r sink, pts [][2]float64, closed bool, hw float64, capS, joi
 }
 
 func circlePts(c [2]float64, r float64) [][2]float64 {
-	n := int(math.Max(8, math.Min(64, r*4)))
+	n := int(math.Max(8, math.Min(64, float64(r*4))))
 	out := make([][2]float64, n)
 	for i := 0; i < n; i++ {
-		a := 2 * math.Pi * float64(i) / float64(n)
-		out[i] = [2]float64{c[0] + r*math.Cos(a), c[1] + r*math.Sin(a)}
+		a := float64(2*math.Pi*float64(i)) / float64(n)
+		out[i] = [2]float64{c[0] + float64(r*fmath.Cos(a)), c[1] + float64(r*fmath.Sin(a))}
 	}
 	return out
 }
@@ -567,7 +564,7 @@ func poly(r sink, pts [][2]float64) {
 	area := 0.0
 	for i := range pts {
 		j := (i + 1) % len(pts)
-		area += pts[i][0]*pts[j][1] - pts[j][0]*pts[i][1]
+		area += float64(pts[i][0]*pts[j][1]) - float64(pts[j][0]*pts[i][1])
 	}
 	if math.Abs(area) < 1e-12 {
 		return
@@ -596,7 +593,7 @@ func newGradient(g *scene.Gradient, t mat) *gradient {
 	x1, y1 := t.apply(g.Lin[0], g.Lin[1])
 	x2, y2 := t.apply(g.Lin[2], g.Lin[3])
 	gr := &gradient{x1: x1, y1: y1, dx: x2 - x1, dy: y2 - y1}
-	gr.l2 = gr.dx*gr.dx + gr.dy*gr.dy
+	gr.l2 = float64(gr.dx*gr.dx) + float64(gr.dy*gr.dy)
 	for _, s := range g.Stops {
 		c, ok := parse(s.Color)
 		if !ok {
@@ -616,7 +613,7 @@ func (g *gradient) At(x, y int) color.Color {
 	}
 	u := 0.0
 	if g.l2 > 0 {
-		u = ((float64(x)+0.5-g.x1)*g.dx + (float64(y)+0.5-g.y1)*g.dy) / g.l2
+		u = (float64((float64(x)+0.5-g.x1)*g.dx) + float64((float64(y)+0.5-g.y1)*g.dy)) / g.l2
 	}
 	if u <= g.stops[0].Off {
 		return g.cols[0]
@@ -629,7 +626,7 @@ func (g *gradient) At(x, y int) color.Color {
 				k = (u - a) / (b - a)
 			}
 			c0, c1 := g.cols[i-1], g.cols[i]
-			mix := func(p, q uint8) uint8 { return uint8(float64(p) + (float64(q)-float64(p))*k + 0.5) }
+			mix := func(p, q uint8) uint8 { return uint8(float64(p) + float64((float64(q)-float64(p))*k) + 0.5) }
 			return color.NRGBA{mix(c0.R, c1.R), mix(c0.G, c1.G), mix(c0.B, c1.B), mix(c0.A, c1.A)}
 		}
 	}
@@ -677,7 +674,7 @@ func (p *painter) image(dst *image.RGBA, im *scene.Image, t mat) {
 	mask := coverage(dst.Bounds(), clip, lt)
 	if op := im.Opacity; op > 0 && op < 1 {
 		for i := range mask.Pix {
-			mask.Pix[i] = uint8(float64(mask.Pix[i])*op + 0.5)
+			mask.Pix[i] = uint8(float64(float64(mask.Pix[i])*op) + 0.5)
 		}
 	}
 	src := decodeDataURL(im.Src)
@@ -715,8 +712,8 @@ func (s *sampler) At(px, py int) color.Color {
 	x, y := s.inv.apply(float64(px)+0.5, float64(py)+0.5)
 	u := (x - s.x) / s.w
 	v := (y - s.y) / s.h
-	ix := int(math.Floor(s.crop[0] + u*s.crop[2]))
-	iy := int(math.Floor(s.crop[1] + v*s.crop[3]))
+	ix := int(math.Floor(s.crop[0] + float64(u*s.crop[2])))
+	iy := int(math.Floor(s.crop[1] + float64(v*s.crop[3])))
 	b := s.src.Bounds()
 	ix = min(max(ix, b.Min.X), b.Max.X-1)
 	iy = min(max(iy, b.Min.Y), b.Max.Y-1)

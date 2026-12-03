@@ -361,11 +361,11 @@ func (m *classModel) render(c *ctx) *scene.Scene {
 		}
 		bx.attrH = classEmptyH
 		if len(cl.attrs) > 0 {
-			bx.attrH = float64(len(cl.attrs))*lh + 2*6
+			bx.attrH = float64(float64(len(cl.attrs))*lh) + 2*6
 		}
 		bx.methH = classEmptyH
 		if len(cl.methods) > 0 {
-			bx.methH = float64(len(cl.methods))*lh + 2*6
+			bx.methH = float64(float64(len(cl.methods))*lh) + 2*6
 		}
 		bx.w = math.Max(w+2*classPad+4, 100)
 		bx.h = bx.headH + bx.attrH + bx.methH
@@ -486,7 +486,7 @@ func (m *classModel) render(c *ctx) *scene.Scene {
 			if !atStart {
 				along = -22
 			}
-			p := pt{tip[0] + dx*along + nx*12, tip[1] + dy*along + ny*12}
+			p := pt{tip[0] + float64(dx*along) + float64(nx*12), tip[1] + float64(dy*along) + float64(ny*12)}
 			b.Add(text(p[0], p[1], s, 12, d.EdgeText, "middle", "middle", false))
 		}
 		ax, ay := unit(tipA, fromA)
@@ -531,12 +531,12 @@ func (m *classModel) render(c *ctx) *scene.Scene {
 		ys := y0 + bx.headH
 		b.Add(&scene.Line{X1: x0, Y1: ys, X2: x0 + bx.w, Y2: ys, Stroke: st.stroke, SW: 1})
 		for k, s := range cl.attrs {
-			b.Add(text(x0+classPad, ys+6+float64(k)*lh, s, classMemFS, st.color, "start", "top", false))
+			b.Add(text(x0+classPad, ys+6+float64(float64(k)*lh), s, classMemFS, st.color, "start", "top", false))
 		}
 		ys += bx.attrH
 		b.Add(&scene.Line{X1: x0, Y1: ys, X2: x0 + bx.w, Y2: ys, Stroke: st.stroke, SW: 1})
 		for k, s := range cl.methods {
-			b.Add(text(x0+classPad, ys+6+float64(k)*lh, s, classMemFS, st.color, "start", "top", false))
+			b.Add(text(x0+classPad, ys+6+float64(float64(k)*lh), s, classMemFS, st.color, "start", "top", false))
 		}
 	}
 	return c.finish(b.Items, res.W, res.H, b.Tips)

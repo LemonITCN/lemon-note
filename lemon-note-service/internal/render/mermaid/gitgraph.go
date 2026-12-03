@@ -2,6 +2,7 @@ package mermaid
 
 import (
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"hash/fnv"
 	"math"
 	"sort"
@@ -300,7 +301,7 @@ func (g *gitGraph) render(c *ctx) *scene.Scene {
 	bs := append([]*gBranch(nil), g.branches...)
 	key := func(b *gBranch) float64 {
 		if math.IsNaN(b.order) {
-			return float64(b.idx) / math.Pow(10, float64(len(strconv.Itoa(b.idx))))
+			return float64(b.idx) / fmath.Pow(10, float64(len(strconv.Itoa(b.idx))))
 		}
 		return b.order
 	}
@@ -320,10 +321,10 @@ func (g *gitGraph) render(c *ctx) *scene.Scene {
 	}
 	// 坐标：a 沿提交方向，c 沿泳道方向
 	for _, cm := range g.commits {
-		cm.a = 10 + float64(cm.seq)*gitStep
-		cm.c = float64(g.byName[cm.branch].lane) * gitLane
+		cm.a = 10 + float64(float64(cm.seq)*gitStep)
+		cm.c = float64(float64(g.byName[cm.branch].lane) * gitLane)
 	}
-	maxA := 10 + float64(len(g.commits)-1)*gitStep + 20
+	maxA := 10 + float64(float64(len(g.commits)-1)*gitStep) + 20
 	// 换到屏幕坐标（再整体平移）
 	xy := func(a, c float64) pt {
 		switch g.dir {
@@ -339,7 +340,7 @@ func (g *gitGraph) render(c *ctx) *scene.Scene {
 	for _, br := range bs {
 		col := pick(pl.Git, br.lane)
 		tc := pick(pl.GitText, br.lane)
-		cc := float64(br.lane) * gitLane
+		cc := float64(float64(br.lane) * gitLane)
 		p0, p1 := xy(-10, cc), xy(maxA, cc)
 		b.Add(&scene.Line{X1: p0[0], Y1: p0[1], X2: p1[0], Y2: p1[1], Stroke: th.Diagram.Line, SW: 1, Dash: []float64{2, 2}})
 		tw := m.Width(br.name, fb)
@@ -489,7 +490,7 @@ func drawGitTag(b *scene.Scene, c *ctx, tag string, p pt, k int, horiz bool, pl 
 	tw := m.Width(tag, scene.Font{Size: 10})
 	h := m.LineH(10)
 	if horiz {
-		cy := p[1] - 22 - float64(k)*20
+		cy := p[1] - 22 - float64(float64(k)*20)
 		x0, x1 := p[0]-tw/2-4, p[0]+tw/2+4
 		poly := []pt{{x0 - 8, cy}, {x0, cy - h/2 - 2}, {x1, cy - h/2 - 2}, {x1, cy + h/2 + 2}, {x0, cy + h/2 + 2}}
 		b.Add(&scene.Path{D: scene.P().Poly(poly, true).D, Fill: pl.TagFill, Stroke: pl.TagStroke, SW: 1, Join: "round"})
@@ -497,7 +498,7 @@ func drawGitTag(b *scene.Scene, c *ctx, tag string, p pt, k int, horiz bool, pl 
 		b.Add(&scene.Text{X: p[0], Y: cy, S: tag, Size: 10, Color: pl.TagTx, Anchor: "middle", Baseline: "middle"})
 		return
 	}
-	cy := p[1] + float64(k)*20
+	cy := p[1] + float64(float64(k)*20)
 	x0 := p[0] + 22
 	poly := []pt{{x0 - 8, cy}, {x0, cy - h/2 - 2}, {x0 + tw + 8, cy - h/2 - 2}, {x0 + tw + 8, cy + h/2 + 2}, {x0, cy + h/2 + 2}}
 	b.Add(&scene.Path{D: scene.P().Poly(poly, true).D, Fill: pl.TagFill, Stroke: pl.TagStroke, SW: 1, Join: "round"})
@@ -510,8 +511,8 @@ func roundedPolyline(p []pt, r float64) []scene.Seg {
 	b := scene.P().M(p[0][0], p[0][1])
 	for i := 1; i < len(p)-1; i++ {
 		a, c, e := p[i-1], p[i], p[i+1]
-		l1 := math.Hypot(c[0]-a[0], c[1]-a[1])
-		l2 := math.Hypot(e[0]-c[0], e[1]-c[1])
+		l1 := fmath.Hypot(c[0]-a[0], c[1]-a[1])
+		l2 := fmath.Hypot(e[0]-c[0], e[1]-c[1])
 		rr := math.Min(r, math.Min(l1, l2)/2)
 		if rr < 0.5 {
 			b.L(c[0], c[1])
@@ -519,10 +520,10 @@ func roundedPolyline(p []pt, r float64) []scene.Seg {
 		}
 		u1x, u1y := (c[0]-a[0])/l1, (c[1]-a[1])/l1
 		u2x, u2y := (e[0]-c[0])/l2, (e[1]-c[1])/l2
-		s := pt{c[0] - u1x*rr, c[1] - u1y*rr}
-		t := pt{c[0] + u2x*rr, c[1] + u2y*rr}
-		k := 0.5523 * rr
-		b.L(s[0], s[1]).C(s[0]+u1x*k, s[1]+u1y*k, t[0]-u2x*k, t[1]-u2y*k, t[0], t[1])
+		s := pt{c[0] - float64(u1x*rr), c[1] - float64(u1y*rr)}
+		t := pt{c[0] + float64(u2x*rr), c[1] + float64(u2y*rr)}
+		k := float64(0.5523 * rr)
+		b.L(s[0], s[1]).C(s[0]+float64(u1x*k), s[1]+float64(u1y*k), t[0]-float64(u2x*k), t[1]-float64(u2y*k), t[0], t[1])
 	}
 	last := p[len(p)-1]
 	b.L(last[0], last[1])
@@ -531,11 +532,11 @@ func roundedPolyline(p []pt, r float64) []scene.Seg {
 
 // rotRect 把矩形 (x, y, w, h) 绕 (cx, cy) 旋转 deg 度（顺时针为正）后的闭合路径。
 func rotRect(x, y, w, h, cx, cy, deg float64) []scene.Seg {
-	a := deg * math.Pi / 180
-	cs, sn := math.Cos(a), math.Sin(a)
+	a := float64(deg*math.Pi) / 180
+	cs, sn := fmath.Cos(a), fmath.Sin(a)
 	rot := func(px, py float64) pt {
 		dx, dy := px-cx, py-cy
-		return pt{cx + dx*cs - dy*sn, cy + dx*sn + dy*cs}
+		return pt{cx + float64(dx*cs) - float64(dy*sn), cy + float64(dx*sn) + float64(dy*cs)}
 	}
 	return scene.P().Poly([]pt{rot(x, y), rot(x+w, y), rot(x+w, y+h), rot(x, y+h)}, true).D
 }
@@ -566,11 +567,11 @@ func bounds(items []scene.Item, m *scene.Metrics) (float64, float64, float64, fl
 		case *scene.Text:
 			tx, ty, tw, tht := m.TextBox(v)
 			if v.Rot != 0 {
-				a := v.Rot * math.Pi / 180
-				cs, sn := math.Cos(a), math.Sin(a)
+				a := float64(v.Rot*math.Pi) / 180
+				cs, sn := fmath.Cos(a), fmath.Sin(a)
 				for _, q := range []pt{{tx, ty}, {tx + tw, ty}, {tx, ty + tht}, {tx + tw, ty + tht}} {
 					dx, dy := q[0]-v.X, q[1]-v.Y
-					px, py := v.X+dx*cs-dy*sn, v.Y+dx*sn+dy*cs
+					px, py := v.X+float64(dx*cs)-float64(dy*sn), v.Y+float64(dx*sn)+float64(dy*cs)
 					add(px, py, px, py)
 				}
 			} else {

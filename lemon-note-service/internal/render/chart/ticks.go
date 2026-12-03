@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"time"
 )
@@ -10,8 +11,8 @@ func niceNum(v float64, round bool) float64 {
 	if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 1
 	}
-	exp := math.Floor(math.Log10(v))
-	exp10 := math.Pow(10, exp)
+	exp := math.Floor(fmath.Log10(v))
+	exp10 := fmath.Pow(10, exp)
 	f := v / exp10
 	var nf float64
 	if round {
@@ -41,10 +42,10 @@ func niceNum(v float64, round bool) float64 {
 			nf = 10
 		}
 	}
-	out := nf * exp10
+	out := float64(nf * exp10)
 	if exp < 0 {
-		p := math.Pow(10, -exp)
-		out = math.Round(out*p) / p
+		p := fmath.Pow(10, -exp)
+		out = math.Round(float64(out*p)) / p
 	}
 	return out
 }
@@ -54,7 +55,7 @@ func intervalPrecision(iv float64) int {
 	if iv <= 0 {
 		return 0
 	}
-	p := -int(math.Floor(math.Log10(iv))) + 1
+	p := -int(math.Floor(fmath.Log10(iv))) + 1
 	// 间隔本身的小数位（例如 2.5）
 	p = max(p, precisionOf(roundTo(iv, 12)))
 	if p < 0 {
@@ -67,8 +68,8 @@ func roundTo(v float64, prec int) float64 {
 	if prec < 0 {
 		prec = 0
 	}
-	p := math.Pow(10, float64(prec))
-	return math.Round(v*p) / p
+	p := fmath.Pow(10, float64(prec))
+	return math.Round(float64(v*p)) / p
 }
 
 // tickSet 是一根数值轴的刻度：范围、间隔、刻度值与小数位。
@@ -120,20 +121,20 @@ func valueTicks(dmin, dmax float64, split int, fixMin, fixMax bool, minInterval,
 	}
 	prec := intervalPrecision(iv)
 	if !fixMin {
-		dmin = roundTo(math.Floor(dmin/iv)*iv, prec)
+		dmin = roundTo(float64(math.Floor(dmin/iv)*iv), prec)
 	}
 	if !fixMax {
-		dmax = roundTo(math.Ceil(dmax/iv)*iv, prec)
+		dmax = roundTo(float64(math.Ceil(dmax/iv)*iv), prec)
 	}
 	ts := tickSet{min: dmin, max: dmax, interval: iv, prec: prec}
-	start := roundTo(math.Ceil(dmin/iv)*iv, prec)
-	if start-dmin > 1e-9*math.Max(1, math.Abs(dmin)) {
+	start := roundTo(float64(math.Ceil(dmin/iv)*iv), prec)
+	if start-dmin > float64(1e-9*math.Max(1, math.Abs(dmin))) {
 		ts.vals = append(ts.vals, dmin)
 	}
-	for v, n := start, 0; v <= dmax+iv*1e-9 && n < 1000; v, n = roundTo(v+iv, prec), n+1 {
+	for v, n := start, 0; v <= dmax+float64(iv*1e-9) && n < 1000; v, n = roundTo(v+iv, prec), n+1 {
 		ts.vals = append(ts.vals, v)
 	}
-	if last := ts.vals[len(ts.vals)-1]; dmax-last > iv*1e-9 {
+	if last := ts.vals[len(ts.vals)-1]; dmax-last > float64(iv*1e-9) {
 		ts.vals = append(ts.vals, dmax)
 	}
 	return ts
@@ -148,10 +149,10 @@ func logTicks(dmin, dmax, base float64, split int) tickSet {
 		dmin = 1
 	}
 	if dmax <= 0 || dmax < dmin {
-		dmax = dmin * base
+		dmax = float64(dmin * base)
 	}
-	lmin := math.Floor(math.Log(dmin)/math.Log(base) + 1e-9)
-	lmax := math.Ceil(math.Log(dmax)/math.Log(base) - 1e-9)
+	lmin := math.Floor(fmath.Log(dmin)/fmath.Log(base) + 1e-9)
+	lmax := math.Ceil(fmath.Log(dmax)/fmath.Log(base) - 1e-9)
 	if lmax <= lmin {
 		lmax = lmin + 1
 	}
@@ -159,12 +160,12 @@ func logTicks(dmin, dmax, base float64, split int) tickSet {
 	if split <= 0 {
 		split = 5
 	}
-	if n := lmax - lmin; n > float64(split)*1.5 {
+	if n := lmax - lmin; n > float64(float64(split)*1.5) {
 		step = math.Ceil(n / float64(split))
 	}
-	ts := tickSet{min: math.Pow(base, lmin), max: math.Pow(base, lmax), interval: step}
+	ts := tickSet{min: fmath.Pow(base, lmin), max: fmath.Pow(base, lmax), interval: step}
 	for e := lmin; e <= lmax+1e-9; e += step {
-		ts.vals = append(ts.vals, math.Pow(base, e))
+		ts.vals = append(ts.vals, fmath.Pow(base, e))
 	}
 	return ts
 }
@@ -230,7 +231,7 @@ func timeTicks(dmin, dmax float64, target int) ([]timeTick, int) {
 			years = 1
 		}
 		t0 := msTime(dmin)
-		y := int(math.Ceil(float64(t0.Year())/years) * years)
+		y := int(float64(math.Ceil(float64(t0.Year())/years) * years))
 		if float64(time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()) < dmin {
 			y += int(years)
 		}
@@ -268,7 +269,7 @@ func timeTicks(dmin, dmax float64, target int) ([]timeTick, int) {
 		s := t0.Second() / st.count * st.count
 		cur = time.Date(t0.Year(), t0.Month(), t0.Day(), t0.Hour(), t0.Minute(), s, 0, time.UTC)
 	default:
-		cur = time.UnixMilli(int64(math.Floor(dmin/float64(st.count)) * float64(st.count))).UTC()
+		cur = time.UnixMilli(int64(float64(math.Floor(dmin/float64(st.count)) * float64(st.count)))).UTC()
 	}
 	prev := time.Time{}
 	for n := 0; n < 2000; n++ {

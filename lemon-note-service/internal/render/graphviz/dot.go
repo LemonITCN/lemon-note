@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strconv"
 	"strings"
@@ -25,9 +26,9 @@ func (r *renderer) layoutDot() {
 		clID[c] = "c" + strconv.Itoa(i)
 	}
 	g := &layout.Graph{Dir: r.rankdir, EdgeSep: 10, ClusterPad: 8}
-	g.NodeSep = math.Max(0.02, num(r.root["nodesep"], 0.25)) * inch
+	g.NodeSep = float64(math.Max(0.02, num(r.root["nodesep"], 0.25)) * inch)
 	rs := strings.TrimSpace(strings.Replace(plainValue(r.root["ranksep"]), "equally", "", 1))
-	g.RankSep = math.Max(0.02, num(rs, 0.5)) * inch
+	g.RankSep = float64(math.Max(0.02, num(rs, 0.5)) * inch)
 	horiz := r.rankdir == "LR" || r.rankdir == "RL"
 	for _, c := range r.clusters {
 		// layout 包把子图标题放在框的上边：labelloc=b 也画在上边
@@ -48,8 +49,8 @@ func (r *renderer) layoutDot() {
 		}
 		// xlabel 放在左上角外侧：给节点留出位置
 		if gn.xlabel != nil {
-			ln.W += 2 * gn.xlabel.w
-			ln.H += 2 * gn.xlabel.h
+			ln.W += float64(2 * gn.xlabel.w)
+			ln.H += float64(2 * gn.xlabel.h)
 		}
 		g.Nodes = append(g.Nodes, ln)
 	}
@@ -62,9 +63,9 @@ func (r *renderer) layoutDot() {
 		if ge.label != nil {
 			// 文字放在连线一侧：层内方向留两倍宽
 			if horiz {
-				le.LabelW, le.LabelH = ge.label.w+4, 2*ge.label.h+8
+				le.LabelW, le.LabelH = ge.label.w+4, float64(2*ge.label.h)+8
 			} else {
-				le.LabelW, le.LabelH = 2*ge.label.w+8, ge.label.h+4
+				le.LabelW, le.LabelH = float64(2*ge.label.w)+8, ge.label.h+4
 			}
 		}
 		rc.Free[i] = !ge.constraint
@@ -187,7 +188,7 @@ func (r *renderer) bendFlat() {
 			if off == 0 && !blocked {
 				continue
 			}
-			l := math.Hypot(b[0]-a[0], b[1]-a[1])
+			l := fmath.Hypot(b[0]-a[0], b[1]-a[1])
 			if l < 1e-6 {
 				continue
 			}
@@ -197,20 +198,20 @@ func (r *renderer) bendFlat() {
 				na, nb = b, a
 			}
 			nx, ny := -(nb[1]-na[1])/l, (nb[0]-na[0])/l
-			amt := off * 30
+			amt := float64(off * 30)
 			if blocked {
 				// 绕开中间的节点：往上（或往左）弯，距离按挡路节点的尺寸
 				h := r.blockDepth(a, b, ge.t, ge.h)
 				if ny > 0 || (ny == 0 && nx > 0) {
 					nx, ny = -nx, -ny
 				}
-				amt = h + 18 + math.Abs(off)*30
+				amt = h + 18 + float64(math.Abs(off)*30)
 			}
-			m := pt{(a[0]+b[0])/2 + nx*amt, (a[1]+b[1])/2 + ny*amt}
+			m := pt{(a[0]+b[0])/2 + float64(nx*amt), (a[1]+b[1])/2 + float64(ny*amt)}
 			ge.pts = []pt{a, m, b}
 			ge.curved = true
 			if ge.hasLabelPos {
-				ge.labelPos = pt{(a[0]+b[0])/2 + nx*amt*0.75, (a[1]+b[1])/2 + ny*amt*0.75}
+				ge.labelPos = pt{(a[0]+b[0])/2 + float64(float64(nx*amt)*0.75), (a[1]+b[1])/2 + float64(float64(ny*amt)*0.75)}
 			}
 		}
 	}
@@ -353,8 +354,8 @@ func loopLabelPos(ge *gedge) pt {
 	ux, uy := unit(pt{gn.x, gn.y}, pt{mx, my})
 	far := 0.0
 	for _, p := range ge.pts {
-		far = math.Max(far, (p[0]-gn.x)*ux+(p[1]-gn.y)*uy)
+		far = math.Max(far, float64((p[0]-gn.x)*ux)+float64((p[1]-gn.y)*uy))
 	}
-	ext := math.Abs(ux)*ge.label.w/2 + math.Abs(uy)*ge.label.h/2
-	return pt{gn.x + ux*(far+4+ext), gn.y + uy*(far+4+ext)}
+	ext := float64(math.Abs(ux)*ge.label.w)/2 + float64(math.Abs(uy)*ge.label.h)/2
+	return pt{gn.x + float64(ux*(far+4+ext)), gn.y + float64(uy*(far+4+ext))}
 }

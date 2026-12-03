@@ -12,9 +12,9 @@ import (
 func (r *renderer) fastLayered() {
 	n := len(r.nodes)
 	horiz := r.rankdir == "LR" || r.rankdir == "RL"
-	nodesep := math.Max(0.02, num(r.root["nodesep"], 0.25)) * inch
+	nodesep := float64(math.Max(0.02, num(r.root["nodesep"], 0.25)) * inch)
 	rs := strings.TrimSpace(strings.Replace(plainValue(r.root["ranksep"]), "equally", "", 1))
-	ranksep := math.Max(0.02, num(rs, 0.5)) * inch
+	ranksep := float64(math.Max(0.02, num(rs, 0.5)) * inch)
 	// 内部方向的宽（层内）与高（层间）
 	iw := make([]float64, n)
 	ih := make([]float64, n)

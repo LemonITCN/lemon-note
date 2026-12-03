@@ -349,7 +349,7 @@ func (p *PathBuilder) Z() *PathBuilder {
 // Arc 以 (cx, cy) 为圆心、半径 r，从角度 a0 画到 a1（弧度，0 指向 x 正方向，y 向下为正，即顺时针），
 // 用三次贝塞尔逼近（每段不超过 90°）。first 为真时先 M 到起点，否则 L 到起点。
 func (p *PathBuilder) Arc(cx, cy, r, a0, a1 float64, first bool) *PathBuilder {
-	x0, y0 := cx+r*cos(a0), cy+r*sin(a0)
+	x0, y0 := cx+float64(r*cos(a0)), cy+float64(r*sin(a0))
 	if first {
 		p.M(x0, y0)
 	} else {
@@ -360,13 +360,13 @@ func (p *PathBuilder) Arc(cx, cy, r, a0, a1 float64, first bool) *PathBuilder {
 	}
 	n := int(abs(a1-a0)/(pi/2)) + 1
 	step := (a1 - a0) / float64(n)
-	k := 4.0 / 3.0 * tan(step/4)
+	k := float64(4.0 / 3.0 * tan(step/4))
 	for i := 0; i < n; i++ {
-		s := a0 + step*float64(i)
+		s := a0 + float64(step*float64(i))
 		e := s + step
-		sx, sy := cx+r*cos(s), cy+r*sin(s)
-		ex, ey := cx+r*cos(e), cy+r*sin(e)
-		p.C(sx-k*r*sin(s), sy+k*r*cos(s), ex+k*r*sin(e), ey-k*r*cos(e), ex, ey)
+		sx, sy := cx+float64(r*cos(s)), cy+float64(r*sin(s))
+		ex, ey := cx+float64(r*cos(e)), cy+float64(r*sin(e))
+		p.C(sx-float64(float64(k*r)*sin(s)), sy+float64(float64(k*r)*cos(s)), ex+float64(float64(k*r)*sin(e)), ey-float64(float64(k*r)*cos(e)), ex, ey)
 	}
 	return p
 }

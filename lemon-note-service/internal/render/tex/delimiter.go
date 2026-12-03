@@ -31,7 +31,7 @@ func styleWrap(delim *dnode, to *mathStyle, o *options, classes []string) *dnode
 
 func centerSpan(span *dnode, o *options, s *mathStyle) {
 	n := o.havingBaseStyle(s)
-	shift := (1 - o.sizeMultiplier/n.sizeMultiplier) * o.fontMetrics().axisHeight
+	shift := float64((1 - o.sizeMultiplier/n.sizeMultiplier) * o.fontMetrics().axisHeight)
 	span.classes = append(span.classes, "delimcenter")
 	span.st.top = makeEm(shift)
 	span.height -= shift
@@ -73,8 +73,8 @@ func makeInner(ch string, height float64, o *options) vlistChild {
 	} else {
 		width = fd().metrics["Size1-Regular"][c].width
 	}
-	h := math.Round(1000 * height)
-	svg := &svgData{paths: [][]scene.Seg{innerPathSegs(ch, h)}, vb: [4]float64{0, 0, 1000 * width, h}, par: "xMinYMin", widthEm: unset}
+	h := math.Round(float64(1000 * height))
+	svg := &svgData{paths: [][]scene.Seg{innerPathSegs(ch, h)}, vb: [4]float64{0, 0, float64(1000 * width), h}, par: "xMinYMin", widthEm: unset}
 	span := makeSvgSpan(nil, svg, o)
 	span.height = height
 	span.st.height = makeEm(height)
@@ -150,11 +150,11 @@ func makeStackedDelim(delim string, heightTotal float64, center bool, o *options
 		factor = 2
 	}
 	minHeight := topH + botH + midH
-	repeatCount := math.Max(0, math.Ceil((heightTotal-minHeight)/(factor*repH)))
+	repeatCount := math.Max(0, math.Ceil((heightTotal-minHeight)/(float64(factor*repH))))
 	if repeatCount > 2000 {
 		repeatCount = 2000
 	}
-	realH := minHeight + repeatCount*factor*repH
+	realH := minHeight + float64(float64(repeatCount*factor)*repH)
 	axis := o.fontMetrics().axisHeight
 	if center {
 		axis *= o.sizeMultiplier
@@ -163,8 +163,8 @@ func makeStackedDelim(delim string, heightTotal float64, center bool, o *options
 	var stack []vlistChild
 	if svgLabel != "" {
 		mid := realH - topH - botH
-		vbH := math.Round(realH * 1000)
-		svg := &svgData{paths: [][]scene.Seg{tallDelimSegs(svgLabel, math.Round(mid*1000))}, vb: [4]float64{0, 0, viewBoxWidth, vbH},
+		vbH := math.Round(float64(realH * 1000))
+		svg := &svgData{paths: [][]scene.Seg{tallDelimSegs(svgLabel, math.Round(float64(mid*1000)))}, vb: [4]float64{0, 0, viewBoxWidth, vbH},
 			par: "xMidYMid", widthEm: unset}
 		w := makeSvgSpan(nil, svg, o)
 		w.height = vbH / 1000
@@ -203,14 +203,14 @@ var sizeToMaxHeight = [5]float64{0, 1.2, 1.8, 2.4, 3.0}
 // makeSqrtImage 返回根号图形、横线粗细与左侧占的宽度。
 func makeSqrtImage(height float64, o *options) (*dnode, float64, float64) {
 	n := o.havingBaseSizing()
-	dt := traverseSequence("\\surd", height*n.sizeMultiplier, stackLargeDelimiterSequence, n)
+	dt := traverseSequence("\\surd", float64(height*n.sizeMultiplier), stackLargeDelimiterSequence, n)
 	sizeMultiplier := n.sizeMultiplier
 	extra := math.Max(0, o.minRuleThick-o.fontMetrics().sqrtRuleThickness)
 	var span *dnode
 	var spanHeight, texHeight, vbH, advance float64
 	switch dt.typ {
 	case "small":
-		vbH = 1000 + 1000*extra + vbPad
+		vbH = 1000 + float64(1000*extra) + vbPad
 		if height < 1.0 {
 			sizeMultiplier = 1.0
 		} else if height < 1.4 {
@@ -222,7 +222,7 @@ func makeSqrtImage(height float64, o *options) (*dnode, float64, float64) {
 		span.st.minWidth = 0.853
 		advance = 0.833 / sizeMultiplier
 	case "large":
-		vbH = (1000 + vbPad) * sizeToMaxHeight[dt.size]
+		vbH = float64((1000 + vbPad) * sizeToMaxHeight[dt.size])
 		texHeight = (sizeToMaxHeight[dt.size] + extra) / sizeMultiplier
 		spanHeight = (sizeToMaxHeight[dt.size] + extra + emPad) / sizeMultiplier
 		span = sqrtSvg("sqrtSize"+itoa(dt.size), spanHeight, vbH, extra, o)
@@ -231,7 +231,7 @@ func makeSqrtImage(height float64, o *options) (*dnode, float64, float64) {
 	default:
 		spanHeight = height + extra + emPad
 		texHeight = height + extra
-		vbH = math.Floor(1000*height+extra) + vbPad
+		vbH = math.Floor(float64(1000*height)+extra) + vbPad
 		span = sqrtSvg("sqrtTall", spanHeight, vbH, extra, o)
 		span.st.minWidth = 0.742
 		advance = 1.056
@@ -338,10 +338,10 @@ func makeCustomSizedDelim(delim string, height float64, center bool, o *options,
 }
 
 func makeLeftRightDelim(delim string, height, depth float64, o *options, mode int, classes []string) *dnode {
-	axis := o.fontMetrics().axisHeight * o.sizeMultiplier
+	axis := float64(o.fontMetrics().axisHeight * o.sizeMultiplier)
 	const delimiterFactor = 901
 	extend := 5.0 / o.fontMetrics().ptPerEm
 	maxDist := math.Max(height-axis, depth+axis)
-	total := math.Max(maxDist/500*delimiterFactor, 2*maxDist-extend)
+	total := math.Max(float64(maxDist/500*delimiterFactor), float64(2*maxDist)-extend)
 	return makeCustomSizedDelim(delim, total, true, o, mode, classes)
 }

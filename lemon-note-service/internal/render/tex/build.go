@@ -358,19 +358,19 @@ func (b *builder) build(g *pnode, o *options) *dnode {
 	case "vcenter":
 		body := b.buildGroup(g.base, o, nil)
 		axis := o.fontMetrics().axisHeight
-		dy := 0.5 * ((body.height - axis) - (body.depth + axis))
+		dy := float64(0.5 * ((body.height - axis) - (body.depth + axis)))
 		return makeVList(posShift, dy, []vlistChild{vElem(body)}, o)
 	case "overline":
 		inner := b.buildGroup(g.base, o.havingCrampedStyle(), nil)
 		line := makeLineSpan("overline-line", o, 0)
 		t := o.fontMetrics().defaultRuleThickness
-		vl := makeVList(posFirstBaseline, 0, []vlistChild{vElem(inner), vKern(3 * t), vElem(line), vKern(t)}, o)
+		vl := makeVList(posFirstBaseline, 0, []vlistChild{vElem(inner), vKern(float64(3 * t)), vElem(line), vKern(t)}, o)
 		return makeSpan([]string{"mord", "overline"}, []*dnode{vl}, o)
 	case "underline":
 		inner := b.buildGroup(g.base, o, nil)
 		line := makeLineSpan("underline-line", o, 0)
 		t := o.fontMetrics().defaultRuleThickness
-		vl := makeVList(posTop, inner.height, []vlistChild{vKern(t), vElem(line), vKern(3 * t), vElem(inner)}, o)
+		vl := makeVList(posTop, inner.height, []vlistChild{vKern(t), vElem(line), vKern(float64(3 * t)), vElem(inner)}, o)
 		return makeSpan([]string{"mord", "underline"}, []*dnode{vl}, o)
 	case "rule":
 		r := makeSpan([]string{"mord", "rule"}, nil, o)
@@ -386,7 +386,7 @@ func (b *builder) build(g *pnode, o *options) *dnode {
 		r.width = w
 		r.height = h + shift
 		r.depth = -shift
-		r.maxFontSize = h * 1.125 * o.sizeMultiplier
+		r.maxFontSize = float64(float64(h*1.125) * o.sizeMultiplier)
 		return r
 	case "kern":
 		return makeGlue(g.dim, o)
@@ -527,14 +527,14 @@ func (b *builder) buildSupSub(g *pnode, o *options) *dnode {
 		n := o.havingStyle(o.style.sup())
 		supm = b.buildGroup(g.sup, n, o)
 		if !isCharBox {
-			supShift = bm.height - n.fontMetrics().supDrop*n.sizeMultiplier/o.sizeMultiplier
+			supShift = bm.height - float64(n.fontMetrics().supDrop*n.sizeMultiplier)/o.sizeMultiplier
 		}
 	}
 	if g.sub != nil {
 		n := o.havingStyle(o.style.sub())
 		subm = b.buildGroup(g.sub, n, o)
 		if !isCharBox {
-			subShift = bm.depth + n.fontMetrics().subDrop*n.sizeMultiplier/o.sizeMultiplier
+			subShift = bm.depth + float64(n.fontMetrics().subDrop*n.sizeMultiplier)/o.sizeMultiplier
 		}
 	}
 	var minSupShift float64
@@ -557,13 +557,13 @@ func (b *builder) buildSupSub(g *pnode, o *options) *dnode {
 	var supsub *dnode
 	switch {
 	case supm != nil && subm != nil:
-		supShift = math.Max(math.Max(supShift, minSupShift), supm.depth+0.25*m.xHeight)
+		supShift = math.Max(math.Max(supShift, minSupShift), supm.depth+float64(0.25*m.xHeight))
 		subShift = math.Max(subShift, m.sub2)
 		rule := m.defaultRuleThickness
-		maxWidth := 4 * rule
+		maxWidth := float64(4 * rule)
 		if (supShift-supm.depth)-(subm.height-subShift) < maxWidth {
 			subShift = maxWidth - (supShift - supm.depth) + subm.height
-			psi := 0.8*m.xHeight - (supShift - supm.depth)
+			psi := float64(0.8*m.xHeight) - (supShift - supm.depth)
 			if psi > 0 {
 				supShift += psi
 				subShift -= psi
@@ -573,10 +573,10 @@ func (b *builder) buildSupSub(g *pnode, o *options) *dnode {
 			{elem: subm, shift: subShift, marginRight: marginRight, marginLeft: marginLeft},
 			{elem: supm, shift: -supShift, marginRight: marginRight, marginLeft: unset}}, o)
 	case subm != nil:
-		subShift = math.Max(math.Max(subShift, m.sub1), subm.height-0.8*m.xHeight)
+		subShift = math.Max(math.Max(subShift, m.sub1), subm.height-float64(0.8*m.xHeight))
 		supsub = makeVList(posShift, subShift, []vlistChild{{elem: subm, marginLeft: marginLeft, marginRight: marginRight}}, o)
 	case supm != nil:
-		supShift = math.Max(math.Max(supShift, minSupShift), supm.depth+0.25*m.xHeight)
+		supShift = math.Max(math.Max(supShift, minSupShift), supm.depth+float64(0.25*m.xHeight))
 		supsub = makeVList(posShift, -supShift, []vlistChild{{elem: supm, marginRight: marginRight, marginLeft: unset}}, o)
 	default:
 		return bm
@@ -618,9 +618,9 @@ func (b *builder) buildGenfrac(g *pnode, o *options) *dnode {
 	if style.size == styleDisplay.size {
 		numShift = m.num1
 		if ruleWidth > 0 {
-			clearance = 3 * ruleSpacing
+			clearance = float64(3 * ruleSpacing)
 		} else {
-			clearance = 7 * ruleSpacing
+			clearance = float64(7 * ruleSpacing)
 		}
 		denomShift = m.denom1
 	} else {
@@ -629,7 +629,7 @@ func (b *builder) buildGenfrac(g *pnode, o *options) *dnode {
 			clearance = ruleSpacing
 		} else {
 			numShift = m.num3
-			clearance = 3 * ruleSpacing
+			clearance = float64(3 * ruleSpacing)
 		}
 		denomShift = m.denom2
 	}
@@ -637,19 +637,19 @@ func (b *builder) buildGenfrac(g *pnode, o *options) *dnode {
 	if rule == nil {
 		cand := (numShift - numerm.depth) - (denomm.height - denomShift)
 		if cand < clearance {
-			numShift += 0.5 * (clearance - cand)
-			denomShift += 0.5 * (clearance - cand)
+			numShift += float64(0.5 * (clearance - cand))
+			denomShift += float64(0.5 * (clearance - cand))
 		}
 		frac = makeVList(posIndividual, 0, []vlistChild{vShift(denomm, denomShift), vShift(numerm, -numShift)}, o)
 	} else {
 		axis := m.axisHeight
-		if (numShift-numerm.depth)-(axis+0.5*ruleWidth) < clearance {
-			numShift += clearance - ((numShift - numerm.depth) - (axis + 0.5*ruleWidth))
+		if (numShift-numerm.depth)-(axis+float64(0.5*ruleWidth)) < clearance {
+			numShift += clearance - ((numShift - numerm.depth) - (axis + float64(0.5*ruleWidth)))
 		}
-		if (axis-0.5*ruleWidth)-(denomm.height-denomShift) < clearance {
-			denomShift += clearance - ((axis - 0.5*ruleWidth) - (denomm.height - denomShift))
+		if (axis-float64(0.5*ruleWidth))-(denomm.height-denomShift) < clearance {
+			denomShift += clearance - ((axis - float64(0.5*ruleWidth)) - (denomm.height - denomShift))
 		}
-		mid := -(axis - 0.5*ruleWidth)
+		mid := -(axis - float64(0.5*ruleWidth))
 		frac = makeVList(posIndividual, 0, []vlistChild{vShift(denomm, denomShift), vShift(rule, mid), vShift(numerm, -numShift)}, o)
 	}
 	n = o.havingStyle(style)
@@ -709,7 +709,7 @@ func (b *builder) buildSqrt(g *pnode, o *options) *dnode {
 	}
 	n := o.havingStyle(styleScriptScript)
 	rootm := b.buildGroup(g.index, n, o)
-	toShift := 0.6 * (body.height - body.depth)
+	toShift := float64(0.6 * (body.height - body.depth))
 	rv := makeVList(posShift, -toShift, []vlistChild{vElem(rootm)}, o)
 	wrap := makeSpan([]string{"root"}, []*dnode{rv}, nil)
 	return makeSpan([]string{"mord", "sqrt"}, []*dnode{wrap, body}, o)
@@ -940,8 +940,8 @@ func (b *builder) buildAccent(grp *pnode, o *options) *dnode {
 		c := vlistChild{elem: ab, wrapClasses: []string{"svg-align"}, marginLeft: unset, marginRight: unset}
 		if skew > 0 {
 			st := newStyle()
-			st.widthMinus = makeEm(2 * skew)
-			st.marginLeft = makeEm(2 * skew)
+			st.widthMinus = makeEm(float64(2 * skew))
+			st.marginLeft = makeEm(float64(2 * skew))
 			c.wrapStyle = &st
 		}
 		accentBody = makeVList(posFirstBaseline, 0, []vlistChild{vElem(body), c}, o)
@@ -1007,15 +1007,15 @@ func (b *builder) buildXArrow(g *pnode, o *options) *dnode {
 	}
 	arrow := stretchySvg(g.label, nil, o)
 	axis := o.fontMetrics().axisHeight
-	arrowShift := -axis + 0.5*arrow.height
-	upperShift := -axis - 0.5*arrow.height - 0.111
+	arrowShift := -axis + float64(0.5*arrow.height)
+	upperShift := -axis - float64(0.5*arrow.height) - 0.111
 	if upper.depth > 0.25 || g.label == "\\xleftequilibrium" {
 		upperShift -= upper.depth
 	}
 	arrowC := vlistChild{elem: arrow, shift: arrowShift, wrapClasses: []string{"svg-align"}, marginLeft: unset, marginRight: unset}
 	var vl *dnode
 	if lower != nil {
-		lowerShift := -axis + lower.height + 0.5*arrow.height + 0.111
+		lowerShift := -axis + lower.height + float64(0.5*arrow.height) + 0.111
 		vl = makeVList(posIndividual, 0, []vlistChild{vShift(upper, upperShift), arrowC, vShift(lower, lowerShift)}, o)
 	} else {
 		vl = makeVList(posIndividual, 0, []vlistChild{vShift(upper, upperShift), arrowC}, o)
@@ -1077,7 +1077,7 @@ func (b *builder) buildEnclose(g *pnode, o *options) *dnode {
 	case "sout":
 		img = makeSpan([]string{"stretchy", "sout"}, nil, nil)
 		img.height = o.fontMetrics().defaultRuleThickness / scale
-		imgShift = -0.5 * o.fontMetrics().xHeight
+		imgShift = float64(-0.5 * o.fontMetrics().xHeight)
 	case "phase":
 		lineWeight := calculateSize(measurement{0.6, "pt"}, o)
 		clr := calculateSize(measurement{0.35, "ex"}, o)
@@ -1085,7 +1085,7 @@ func (b *builder) buildEnclose(g *pnode, o *options) *dnode {
 		scale = scale / n.sizeMultiplier
 		angleH := inner.height + inner.depth + lineWeight + clr
 		inner.st.paddingLeft = makeEm(angleH/2 + lineWeight)
-		vbH := math.Floor(1000 * angleH * scale)
+		vbH := math.Floor(float64(float64(1000*angleH) * scale))
 		svg := &svgData{paths: [][]scene.Seg{phasePathSegs(vbH)}, vb: [4]float64{0, 0, 400000, vbH}, par: "xMinYMin", slice: true, widthEm: unset}
 		img = makeSvgSpan([]string{"hide-tail"}, svg, o)
 		img.st.height = makeEm(angleH)
@@ -1111,7 +1111,7 @@ func (b *builder) buildEnclose(g *pnode, o *options) *dnode {
 			bottomPad = topPad
 		case label == "angl":
 			ruleThickness = math.Max(o.fontMetrics().defaultRuleThickness, o.minRuleThick)
-			topPad = 4 * ruleThickness
+			topPad = float64(4 * ruleThickness)
 			bottomPad = math.Max(0, 0.25-inner.depth)
 		default:
 			if single {
@@ -1224,16 +1224,16 @@ func (b *builder) buildArray(g *pnode, o *options) *dnode {
 	m := o.fontMetrics()
 	ruleThickness := math.Max(m.arrayRuleWidth, o.minRuleThick)
 	pt := 1 / m.ptPerEm
-	arraycolsep := 5 * pt
+	arraycolsep := float64(5 * pt)
 	if a.colSepType == "small" {
 		local := o.havingStyle(styleScript).sizeMultiplier
-		arraycolsep = 0.2778 * (local / o.sizeMultiplier)
+		arraycolsep = float64(0.2778 * (local / o.sizeMultiplier))
 	}
-	baselineskip := 12 * pt
-	jot := 3 * pt
-	arrayskip := a.arraystretch * baselineskip
-	arstrutH := 0.7 * arrayskip
-	arstrutD := 0.3 * arrayskip
+	baselineskip := float64(12 * pt)
+	jot := float64(3 * pt)
+	arrayskip := float64(a.arraystretch * baselineskip)
+	arstrutH := float64(0.7 * arrayskip)
+	arstrutD := float64(0.3 * arrayskip)
 	totalHeight := 0.0
 	type hline struct {
 		pos    float64

@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 )
@@ -123,24 +124,24 @@ func polyGeom(d shapeDesc, sides int, label [2]float64, minW, minH float64, fixe
 	case d.special == "cylinder":
 		bby *= 1.375
 	case d.special == "star":
-		rx := bbx / (2 * math.Cos(starA))
-		ry := bby / (math.Sin(starA) + math.Sin(starA3))
+		rx := bbx / (float64(2 * fmath.Cos(starA)))
+		ry := bby / (fmath.Sin(starA) + fmath.Sin(starA3))
 		r0 := math.Max(rx, ry)
-		r := r0 * math.Sin(starA4) * math.Cos(starA2) / (math.Cos(starA) * math.Cos(starA4))
-		bbx = 2 * r * math.Cos(starA)
-		bby = r * (1 + math.Sin(starA3))
+		r := float64(float64(r0*fmath.Sin(starA4))*fmath.Cos(starA2)) / (float64(fmath.Cos(starA) * fmath.Cos(starA4)))
+		bbx = float64(float64(2*r) * fmath.Cos(starA))
+		bby = float64(r * (1 + fmath.Sin(starA3)))
 	case isBox:
 	default:
-		temp := bby * sqrt2
+		temp := float64(bby * sqrt2)
 		if minH > temp && bby < minH {
 			// 高度有富余：只按比例放宽 x
-			bbx *= math.Sqrt(1 / (1 - (bby/minH)*(bby/minH)))
+			bbx *= math.Sqrt(1 / (1 - float64((bby/minH)*(bby/minH))))
 		} else {
 			bbx *= sqrt2
 			bby = temp
 		}
 		if sides > 2 {
-			t := math.Cos(math.Pi / float64(sides))
+			t := fmath.Cos(math.Pi / float64(sides))
 			bbx /= t
 			bby /= t
 		}
@@ -171,7 +172,7 @@ func polyGeom(d shapeDesc, sides int, label [2]float64, minW, minH float64, fixe
 			ry += gvGap
 			g.radii = append(g.radii, [2]float64{rx, ry})
 		}
-		g.w, g.h = 2*rx, 2*ry
+		g.w, g.h = float64(2*rx), float64(2*ry)
 		return g
 	}
 	var verts []pt
@@ -191,8 +192,8 @@ func polyGeom(d shapeDesc, sides int, label [2]float64, minW, minH float64, fixe
 	}
 	var w, h float64
 	for _, p := range g.rings[len(g.rings)-1] {
-		w = math.Max(w, 2*math.Abs(p[0]))
-		h = math.Max(h, 2*math.Abs(p[1]))
+		w = math.Max(w, float64(2*math.Abs(p[0])))
+		h = math.Max(h, float64(2*math.Abs(p[1])))
 	}
 	g.w, g.h = w, h
 	return g
@@ -205,24 +206,24 @@ func genericVertices(sides int, orient, distortion, skew, bbx, bby float64, isBo
 		return []pt{{-bbx / 2, -bby / 2}, {bbx / 2, -bby / 2}, {bbx / 2, bby / 2}, {-bbx / 2, bby / 2}}
 	}
 	sector := 2 * math.Pi / float64(sides)
-	sidelen := math.Sin(sector / 2)
-	skewdist := math.Hypot(math.Abs(distortion)+math.Abs(skew), 1)
-	gdist := distortion * sqrt2 / math.Cos(sector/2)
+	sidelen := fmath.Sin(sector / 2)
+	skewdist := fmath.Hypot(math.Abs(distortion)+math.Abs(skew), 1)
+	gdist := float64(distortion*sqrt2) / fmath.Cos(sector/2)
 	gskew := skew / 2
 	angle := (sector - math.Pi) / 2
-	rx, ry := 0.5*math.Cos(angle), 0.5*math.Sin(angle)
+	rx, ry := float64(0.5*fmath.Cos(angle)), float64(0.5*fmath.Sin(angle))
 	angle += (math.Pi - sector) / 2
 	verts := make([]pt, sides)
 	var xmax, ymax float64
 	for i := 0; i < sides; i++ {
 		angle += sector
-		rx += sidelen * math.Cos(angle)
-		ry += sidelen * math.Sin(angle)
-		px := rx*(skewdist+ry*gdist) + ry*gskew
+		rx += float64(sidelen * fmath.Cos(angle))
+		ry += float64(sidelen * fmath.Sin(angle))
+		px := float64(rx*(skewdist+float64(ry*gdist))) + float64(ry*gskew)
 		py := ry
-		alpha := orient*math.Pi/180 + math.Atan2(py, px)
-		r := math.Hypot(px, py)
-		px, py = r*math.Cos(alpha)*bbx, r*math.Sin(alpha)*bby
+		alpha := float64(orient*math.Pi)/180 + fmath.Atan2(py, px)
+		r := fmath.Hypot(px, py)
+		px, py = float64(float64(r*fmath.Cos(alpha))*bbx), float64(float64(r*fmath.Sin(alpha))*bby)
 		xmax = math.Max(xmax, math.Abs(px))
 		ymax = math.Max(ymax, math.Abs(py))
 		verts[i] = pt{px, py}
@@ -232,28 +233,28 @@ func genericVertices(sides int, orient, distortion, skew, bbx, bby float64, isBo
 	sx, sy := bbx/xmax, bby/ymax
 	for i := range verts {
 		// Graphviz 的 y 向上，这里翻成 y 向下
-		verts[i] = pt{verts[i][0] * sx, -verts[i][1] * sy}
+		verts[i] = pt{float64(verts[i][0] * sx), float64(-verts[i][1] * sy)}
 	}
 	return verts
 }
 
 func starVertices(bbx, bby *float64) []pt {
 	sx, sy := *bbx, *bby
-	aspect := (1 + math.Sin(starA3)) / (2 * math.Cos(starA))
+	aspect := (1 + fmath.Sin(starA3)) / (float64(2 * fmath.Cos(starA)))
 	if a := sy / sx; a > aspect {
 		sx = sy / aspect
 	} else if a < aspect {
-		sy = sx * aspect
+		sy = float64(sx * aspect)
 	}
-	r := sx / (2 * math.Cos(starA))
-	r0 := r * math.Cos(starA) * math.Cos(starA4) / (math.Sin(starA4) * math.Cos(starA2))
-	off := r * (1 - math.Sin(starA3)) / 2
+	r := sx / (float64(2 * fmath.Cos(starA)))
+	r0 := float64(float64(r*fmath.Cos(starA))*fmath.Cos(starA4)) / (float64(fmath.Sin(starA4) * fmath.Cos(starA2)))
+	off := float64(r*(1-fmath.Sin(starA3))) / 2
 	theta := starA
 	var out []pt
 	for i := 0; i < 10; i += 2 {
-		out = append(out, pt{r * math.Cos(theta), -(r*math.Sin(theta) - off)})
+		out = append(out, pt{float64(r * fmath.Cos(theta)), -(float64(r*fmath.Sin(theta)) - off)})
 		theta += starA2
-		out = append(out, pt{r0 * math.Cos(theta), -(r0*math.Sin(theta) - off)})
+		out = append(out, pt{float64(r0 * fmath.Cos(theta)), -(float64(r0*fmath.Sin(theta)) - off)})
 		theta += starA2
 	}
 	*bbx, *bby = sx, sy
@@ -270,7 +271,7 @@ func offsetPolygon(p []pt, d float64) []pt {
 	area := 0.0
 	for i := range p {
 		a, b := p[i], p[(i+1)%n]
-		area += a[0]*b[1] - b[0]*a[1]
+		area += float64(a[0]*b[1]) - float64(b[0]*a[1])
 	}
 	sign := 1.0
 	if area < 0 {
@@ -284,25 +285,25 @@ func offsetPolygon(p []pt, d float64) []pt {
 		// 两条平移后的边的交点
 		bx := n1[0] + n2[0]
 		by := n1[1] + n2[1]
-		dot := 1 + n1[0]*n2[0] + n1[1]*n2[1]
+		dot := 1 + float64(n1[0]*n2[0]) + float64(n1[1]*n2[1])
 		if dot < 1e-6 {
-			out[i] = pt{b[0] + n1[0]*d, b[1] + n1[1]*d}
+			out[i] = pt{b[0] + float64(n1[0]*d), b[1] + float64(n1[1]*d)}
 			continue
 		}
 		k := d / dot
-		out[i] = pt{b[0] + bx*k, b[1] + by*k}
+		out[i] = pt{b[0] + float64(bx*k), b[1] + float64(by*k)}
 	}
 	return out
 }
 
 func outNormal(a, b pt, sign float64) pt {
 	dx, dy := b[0]-a[0], b[1]-a[1]
-	l := math.Hypot(dx, dy)
+	l := fmath.Hypot(dx, dy)
 	if l < 1e-12 {
 		return pt{0, 0}
 	}
 	// y 向下、顺时针时外法线为 (dy, -dx)
-	return pt{sign * dy / l, -sign * dx / l}
+	return pt{float64(sign*dy) / l, float64(-sign*dx) / l}
 }
 
 // ---------- 连线落点 ----------
@@ -314,8 +315,8 @@ func (g *geom) boundaryPoint(cx, cy, dx, dy float64) pt {
 	}
 	if g.ellipse {
 		r := g.radii[len(g.radii)-1]
-		t := 1 / math.Sqrt((dx/r[0])*(dx/r[0])+(dy/r[1])*(dy/r[1]))
-		return pt{cx + dx*t, cy + dy*t}
+		t := 1 / math.Sqrt(float64((dx/r[0])*(dx/r[0]))+float64((dy/r[1])*(dy/r[1])))
+		return pt{cx + float64(dx*t), cy + float64(dy*t)}
 	}
 	if len(g.rings) > 0 {
 		poly := g.rings[len(g.rings)-1]
@@ -327,7 +328,7 @@ func (g *geom) boundaryPoint(cx, cy, dx, dy float64) pt {
 			}
 		}
 		if !math.IsInf(best, 0) {
-			return pt{cx + dx*best, cy + dy*best}
+			return pt{cx + float64(dx*best), cy + float64(dy*best)}
 		}
 	}
 	return rectBoundary(cx, cy, g.w, g.h, dx, dy)
@@ -337,7 +338,7 @@ func (g *geom) boundaryPoint(cx, cy, dx, dy float64) pt {
 func (g *geom) contains(x, y float64) bool {
 	if g.ellipse {
 		r := g.radii[len(g.radii)-1]
-		return (x/r[0])*(x/r[0])+(y/r[1])*(y/r[1]) <= 1.0001
+		return float64((x/r[0])*(x/r[0]))+float64((y/r[1])*(y/r[1])) <= 1.0001
 	}
 	if len(g.rings) > 0 {
 		return pointInPoly(x, y, g.rings[len(g.rings)-1])
@@ -353,18 +354,18 @@ func rectBoundary(cx, cy, w, h, dx, dy float64) pt {
 	if dy != 0 {
 		t = math.Min(t, (h/2)/math.Abs(dy))
 	}
-	return pt{cx + dx*t, cy + dy*t}
+	return pt{cx + float64(dx*t), cy + float64(dy*t)}
 }
 
 // raySeg 求射线 (ox,oy)+t·(dx,dy) 与线段 ab 的交点参数 t（t > 0）。
 func raySeg(ox, oy, dx, dy float64, a, b pt) (float64, bool) {
 	ex, ey := b[0]-a[0], b[1]-a[1]
-	den := dx*ey - dy*ex
+	den := float64(dx*ey) - float64(dy*ex)
 	if math.Abs(den) < 1e-12 {
 		return 0, false
 	}
-	t := ((a[0]-ox)*ey - (a[1]-oy)*ex) / den
-	u := ((a[0]-ox)*dy - (a[1]-oy)*dx) / den
+	t := (float64((a[0]-ox)*ey) - float64((a[1]-oy)*ex)) / den
+	u := (float64((a[0]-ox)*dy) - float64((a[1]-oy)*dx)) / den
 	if t <= 1e-9 || u < -1e-9 || u > 1+1e-9 {
 		return 0, false
 	}
@@ -376,7 +377,7 @@ func pointInPoly(x, y float64, poly []pt) bool {
 	n := len(poly)
 	for i, j := 0, n-1; i < n; j, i = i, i+1 {
 		a, b := poly[i], poly[j]
-		if (a[1] > y) != (b[1] > y) && x < (b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0] {
+		if (a[1] > y) != (b[1] > y) && x < float64((b[0]-a[0])*(y-a[1]))/(b[1]-a[1])+a[0] {
 			in = !in
 		}
 	}

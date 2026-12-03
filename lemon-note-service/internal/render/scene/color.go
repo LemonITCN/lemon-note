@@ -2,6 +2,7 @@ package scene
 
 import (
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func ParseColor(s string) (RGBA, bool) {
 			return 0, false
 		}
 		if pct {
-			return f / 100 * scale, true
+			return float64(f / 100 * scale), true
 		}
 		return f, true
 	}
@@ -86,7 +87,7 @@ func ParseColor(s string) (RGBA, bool) {
 		if a > 1 && !strings.HasSuffix(parts[3], "%") {
 			a = 1
 		}
-		alpha = clamp(a, 0, 1) * 255
+		alpha = float64(clamp(a, 0, 1) * 255)
 	} else if len(parts) != 3 {
 		return RGBA{}, false
 	}
@@ -124,16 +125,16 @@ func clamp(v, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, v)) }
 
 func hslToRGB(h, s, l float64) (uint8, uint8, uint8) {
 	if s == 0 {
-		v := uint8(math.Round(l * 255))
+		v := uint8(math.Round(float64(l * 255)))
 		return v, v, v
 	}
 	var q float64
 	if l < 0.5 {
-		q = l * (1 + s)
+		q = float64(l * (1 + s))
 	} else {
-		q = l + s - l*s
+		q = l + s - float64(l*s)
 	}
-	p := 2*l - q
+	p := float64(2*l) - q
 	hue := func(t float64) float64 {
 		if t < 0 {
 			t++
@@ -143,15 +144,15 @@ func hslToRGB(h, s, l float64) (uint8, uint8, uint8) {
 		}
 		switch {
 		case t < 1.0/6:
-			return p + (q-p)*6*t
+			return p + float64(float64((q-p)*6)*t)
 		case t < 0.5:
 			return q
 		case t < 2.0/3:
-			return p + (q-p)*(2.0/3-t)*6
+			return p + float64(float64((q-p)*(2.0/3-t))*6)
 		}
 		return p
 	}
-	return uint8(math.Round(hue(h+1.0/3) * 255)), uint8(math.Round(hue(h) * 255)), uint8(math.Round(hue(h-1.0/3) * 255))
+	return uint8(math.Round(float64(hue(h+1.0/3) * 255))), uint8(math.Round(float64(hue(h) * 255))), uint8(math.Round(float64(hue(h-1.0/3) * 255)))
 }
 
 // Hex 输出 #rrggbb（不透明）或 #rrggbbaa。
@@ -181,7 +182,7 @@ func Alpha(s string, a float64) string {
 	if !ok {
 		return s
 	}
-	c.A = uint8(math.Round(float64(c.A) * clamp(a, 0, 1)))
+	c.A = uint8(math.Round(float64(float64(c.A) * clamp(a, 0, 1))))
 	return c.Hex()
 }
 
@@ -193,7 +194,7 @@ func Mix(a, b string, t float64) string {
 		return a
 	}
 	t = clamp(t, 0, 1)
-	m := func(x, y uint8) uint8 { return uint8(math.Round(float64(x)*(1-t) + float64(y)*t)) }
+	m := func(x, y uint8) uint8 { return uint8(math.Round(float64(float64(x)*(1-t)) + float64(float64(y)*t))) }
 	return RGBA{m(ca.R, cb.R), m(ca.G, cb.G), m(ca.B, cb.B), m(ca.A, cb.A)}.Hex()
 }
 
@@ -235,9 +236,9 @@ func Luminance(s string) float64 {
 		if x <= 0.03928 {
 			return x / 12.92
 		}
-		return math.Pow((x+0.055)/1.055, 2.4)
+		return fmath.Pow((x+0.055)/1.055, 2.4)
 	}
-	return 0.2126*f(c.R) + 0.7152*f(c.G) + 0.0722*f(c.B)
+	return float64(0.2126*f(c.R)) + float64(0.7152*f(c.G)) + float64(0.0722*f(c.B))
 }
 
 // Contrast 在给定底色上选可读的文字色（深色或浅色）。

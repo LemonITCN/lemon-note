@@ -1,6 +1,9 @@
 package rough
 
-import "math"
+import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
+	"math"
+)
 
 // 本文件是 fdlibm（V8 的 Math.sin / Math.cos 所用实现）的正弦、余弦移植。Go 自带的 math.Sin、math.Cos 与 V8
 // 在个别角度上差 1 个最低位，扫描线填充里点经过旋转再求长度、再取整（虚线段数、锯齿个数），这 1 位之差会让段数差 1。
@@ -163,7 +166,7 @@ func Sin(x float64) float64 {
 	}
 	n, y0, y1, ok := remPio2(x)
 	if !ok {
-		return math.Sin(x)
+		return fmath.Sin(x)
 	}
 	switch n & 3 {
 	case 0:
@@ -187,7 +190,7 @@ func Cos(x float64) float64 {
 	}
 	n, y0, y1, ok := remPio2(x)
 	if !ok {
-		return math.Cos(x)
+		return fmath.Cos(x)
 	}
 	switch n & 3 {
 	case 0:

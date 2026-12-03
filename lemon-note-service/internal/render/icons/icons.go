@@ -235,8 +235,8 @@ func Draw(name string, x, y, size float64, color string) []scene.Item {
 		for i, s := range p.D {
 			ns := scene.Seg{Op: s.Op}
 			for j := 0; j+1 < s.N(); j += 2 {
-				ns.V[j] = x + s.V[j]*k
-				ns.V[j+1] = y + s.V[j+1]*k
+				ns.V[j] = x + float64(s.V[j]*k)
+				ns.V[j+1] = y + float64(s.V[j+1]*k)
 			}
 			d[i] = ns
 		}
@@ -250,11 +250,11 @@ func Draw(name string, x, y, size float64, color string) []scene.Item {
 			if ic.SW > 0 {
 				sw = ic.SW
 			}
-			path.SW = sw * k
+			path.SW = float64(sw * k)
 			if len(p.Dash) > 0 {
 				path.Dash = make([]float64, len(p.Dash))
 				for i, v := range p.Dash {
-					path.Dash[i] = v * k
+					path.Dash[i] = float64(v * k)
 				}
 			}
 		}

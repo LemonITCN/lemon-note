@@ -128,8 +128,8 @@ func (q *quadTree) accumulate(c int) {
 		q.accumulate(ch)
 		cm := q.cells[ch].mass
 		m += cm
-		sx += q.cells[ch].cx * cm
-		sy += q.cells[ch].cy * cm
+		sx += float64(q.cells[ch].cx * cm)
+		sy += float64(q.cells[ch].cy * cm)
 	}
 	cell = &q.cells[c]
 	cell.mass = m
@@ -154,14 +154,14 @@ func (q *quadTree) force(i int, px, py, strength float64, jiggle func() float64)
 			continue
 		}
 		dx, dy := cell.cx-px, cell.cy-py
-		l2 := dx*dx + dy*dy
+		l2 := float64(dx*dx) + float64(dy*dy)
 		leaf := q.isLeaf(c)
-		if !leaf && cell.size*cell.size/thetaBH/thetaBH < l2 {
+		if !leaf && float64(cell.size*cell.size)/thetaBH/thetaBH < l2 {
 			if l2 < 1 {
 				l2 = math.Sqrt(l2)
 			}
-			ax -= dx * strength * cell.mass / l2
-			ay -= dy * strength * cell.mass / l2
+			ax -= float64(float64(dx*strength)*cell.mass) / l2
+			ay -= float64(float64(dy*strength)*cell.mass) / l2
 			continue
 		}
 		if !leaf {
@@ -187,12 +187,12 @@ func (q *quadTree) force(i int, px, py, strength float64, jiggle func() float64)
 			if dy == 0 {
 				dy = jiggle()
 			}
-			l2 := dx*dx + dy*dy
+			l2 := float64(dx*dx) + float64(dy*dy)
 			if l2 < 1 {
 				l2 = math.Sqrt(l2)
 			}
-			ax -= dx * strength * q.w[j] / l2
-			ay -= dy * strength * q.w[j] / l2
+			ax -= float64(float64(dx*strength)*q.w[j]) / l2
+			ay -= float64(float64(dy*strength)*q.w[j]) / l2
 		}
 	}
 	return ax, ay

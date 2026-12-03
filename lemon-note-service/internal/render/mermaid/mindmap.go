@@ -1,6 +1,7 @@
 package mermaid
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 	"unicode/utf8"
@@ -159,11 +160,11 @@ func mindLayout(c *ctx, root *mmNode) *scene.Scene {
 			dd := math.Max(tw, tht) + 28
 			n.w, n.h = dd, dd
 		case "hexagon":
-			n.w, n.h = tw+2*padX+20, tht+2*padY+4
+			n.w, n.h = tw+float64(2*padX)+20, tht+float64(2*padY)+4
 		case "cloud", "bang":
-			n.w, n.h = tw+2*padX+28, tht+2*padY+20
+			n.w, n.h = tw+float64(2*padX)+28, tht+float64(2*padY)+20
 		default:
-			n.w, n.h = tw+2*padX, tht+2*padY
+			n.w, n.h = tw+float64(2*padX), tht+float64(2*padY)
 		}
 		if depth == 0 && n.shape == "default" {
 			n.w, n.h = tw+40, tht+26
@@ -231,7 +232,7 @@ func mindLayout(c *ctx, root *mmNode) *scene.Scene {
 		y := n.y - sum/2
 		for _, ch := range n.children {
 			ch.y = y + ch.sub/2
-			ch.x = n.x + float64(side)*(n.w/2+hgap+ch.w/2)
+			ch.x = n.x + float64(float64(side)*(n.w/2+hgap+ch.w/2))
 			y += ch.sub + vgap
 			place(ch, side)
 		}
@@ -247,7 +248,7 @@ func mindLayout(c *ctx, root *mmNode) *scene.Scene {
 		y := -sum / 2
 		for _, ch := range list {
 			ch.y = y + ch.sub/2
-			ch.x = float64(side) * (root.w/2 + hgap + 10 + ch.w/2)
+			ch.x = float64(float64(side) * (root.w/2 + hgap + 10 + ch.w/2))
 			y += ch.sub + vgap
 			place(ch, side)
 		}
@@ -287,11 +288,11 @@ func mindLayout(c *ctx, root *mmNode) *scene.Scene {
 		} else {
 			col = scene.Mix(col, "#000000", 0.12)
 		}
-		sw := math.Max(2, 10-3*float64(p.depth))
+		sw := math.Max(2, 10-float64(3*float64(p.depth)))
 		sx := p.x
-		ex := n.x - float64(n.side)*n.w/2
+		ex := n.x - float64(float64(n.side)*n.w)/2
 		if p.depth > 0 {
-			sx = p.x + float64(n.side)*p.w/2
+			sx = p.x + float64(float64(n.side)*p.w)/2
 		}
 		mx := (sx + ex) / 2
 		d := scene.P().M(sx, p.y).C(mx, p.y, mx, n.y, ex, n.y).L(n.x, n.y).D
@@ -342,16 +343,16 @@ func cloudPath(x, y, w, h float64) []scene.Seg {
 	ny := max(1, int(math.Round(h/30)))
 	var pts []pt
 	for i := 0; i < nx; i++ {
-		pts = append(pts, pt{x + w*float64(i)/float64(nx), y})
+		pts = append(pts, pt{x + float64(w*float64(i))/float64(nx), y})
 	}
 	for i := 0; i < ny; i++ {
-		pts = append(pts, pt{x + w, y + h*float64(i)/float64(ny)})
+		pts = append(pts, pt{x + w, y + float64(h*float64(i))/float64(ny)})
 	}
 	for i := 0; i < nx; i++ {
-		pts = append(pts, pt{x + w - w*float64(i)/float64(nx), y + h})
+		pts = append(pts, pt{x + w - float64(w*float64(i))/float64(nx), y + h})
 	}
 	for i := 0; i < ny; i++ {
-		pts = append(pts, pt{x, y + h - h*float64(i)/float64(ny)})
+		pts = append(pts, pt{x, y + h - float64(h*float64(i))/float64(ny)})
 	}
 	cx, cy := x+w/2, y+h/2
 	p := scene.P().M(pts[0][0], pts[0][1])
@@ -360,9 +361,9 @@ func cloudPath(x, y, w, h float64) []scene.Seg {
 		mx, my := (a[0]+e[0])/2, (a[1]+e[1])/2
 		// 控制点沿中心到中点的方向外推
 		dx, dy := mx-cx, my-cy
-		d := math.Hypot(dx, dy)
-		k := math.Hypot(e[0]-a[0], e[1]-a[1]) * 0.45
-		p.Q(mx+dx/d*k, my+dy/d*k, e[0], e[1])
+		d := fmath.Hypot(dx, dy)
+		k := float64(fmath.Hypot(e[0]-a[0], e[1]-a[1]) * 0.45)
+		p.Q(mx+float64(dx/d*k), my+float64(dy/d*k), e[0], e[1])
 	}
 	return p.Z().D
 }
@@ -374,12 +375,12 @@ func bangPath(x, y, w, h float64) []scene.Seg {
 	const n = 14
 	var pts []pt
 	for i := 0; i < 2*n; i++ {
-		a := float64(i) * math.Pi / n
+		a := float64(float64(i)*math.Pi) / n
 		k := 1.0
 		if i%2 == 1 {
 			k = 0.82
 		}
-		pts = append(pts, pt{cx + math.Cos(a)*rx*k, cy + math.Sin(a)*ry*k})
+		pts = append(pts, pt{cx + float64(float64(fmath.Cos(a)*rx)*k), cy + float64(float64(fmath.Sin(a)*ry)*k)})
 	}
 	return scene.P().Poly(pts, true).D
 }

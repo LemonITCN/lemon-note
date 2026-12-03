@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 
@@ -35,22 +36,22 @@ func (a *glAxis) pos(v float64) float64 {
 		if n == 0 {
 			return 0
 		}
-		return (v+0.5)/float64(n)*a.size - a.size/2
+		return float64((v+0.5)/float64(n)*a.size) - a.size/2
 	}
 	if a.kind == "log" {
 		if v <= 0 || a.min <= 0 {
 			return math.NaN()
 		}
-		lmin, lmax := math.Log10(a.min), math.Log10(a.max)
+		lmin, lmax := fmath.Log10(a.min), fmath.Log10(a.max)
 		if lmax == lmin {
 			return 0
 		}
-		return (math.Log10(v)-lmin)/(lmax-lmin)*a.size - a.size/2
+		return float64((fmath.Log10(v)-lmin)/(lmax-lmin)*a.size) - a.size/2
 	}
 	if a.max == a.min {
 		return 0
 	}
-	return (v-a.min)/(a.max-a.min)*a.size - a.size/2
+	return float64((v-a.min)/(a.max-a.min)*a.size) - a.size/2
 }
 
 type glView struct {
@@ -64,18 +65,18 @@ type glView struct {
 
 func newView(alpha, beta, dist float64, ortho bool) *glView {
 	v := &glView{alpha: alpha, beta: beta, dist: dist, ortho: ortho}
-	a, b := alpha*math.Pi/180, beta*math.Pi/180
-	v.ca, v.sa, v.cb, v.sb = math.Cos(a), math.Sin(a), math.Cos(b), math.Sin(b)
-	v.cam = vec3{dist * v.sb * v.ca, -dist * v.cb * v.ca, dist * v.sa}
+	a, b := float64(alpha*math.Pi)/180, float64(beta*math.Pi)/180
+	v.ca, v.sa, v.cb, v.sb = fmath.Cos(a), fmath.Sin(a), fmath.Cos(b), fmath.Sin(b)
+	v.cam = vec3{float64(float64(dist*v.sb) * v.ca), float64(float64(-dist*v.cb) * v.ca), float64(dist * v.sa)}
 	return v
 }
 
 // view 返回视图坐标：x 向右、z 向上、y 为离相机的深度方向。
 func (v *glView) view(p vec3) (float64, float64, float64) {
-	x1 := p.x*v.cb + p.y*v.sb
-	y1 := -p.x*v.sb + p.y*v.cb
-	y2 := y1*v.ca - p.z*v.sa
-	z2 := y1*v.sa + p.z*v.ca
+	x1 := float64(p.x*v.cb) + float64(p.y*v.sb)
+	y1 := float64(-p.x*v.sb) + float64(p.y*v.cb)
+	y2 := float64(y1*v.ca) - float64(p.z*v.sa)
+	z2 := float64(y1*v.sa) + float64(p.z*v.ca)
 	return x1, y2, z2
 }
 
@@ -84,11 +85,11 @@ func (v *glView) project(p vec3) (float64, float64, float64) {
 	x, y, z := v.view(p)
 	depth := y + v.dist
 	if v.ortho {
-		return v.ox + x*v.scale, v.oy - z*v.scale, depth
+		return v.ox + float64(x*v.scale), v.oy - float64(z*v.scale), depth
 	}
-	d := math.Max(depth, v.dist*0.05)
+	d := math.Max(depth, float64(v.dist*0.05))
 	k := v.dist / d
-	return v.ox + x*k*v.scale, v.oy - z*k*v.scale, depth
+	return v.ox + float64(float64(x*k)*v.scale), v.oy - float64(float64(z*k)*v.scale), depth
 }
 
 func (r *renderer) glAxis(i int, size float64, series []*series) *glAxis {
@@ -203,8 +204,8 @@ func (r *renderer) drawGL(series []*series, cam *scene.Camera) {
 	ay := r.glAxis(1, bd, series)
 	az := r.glAxis(2, bh, series)
 	// 透视强度固定（相机离盒子中心 3.2 倍包围球半径，近大远小适中）；distance 只当缩放用：200 为 1 倍，越近越大
-	rad := 0.5 * math.Sqrt(bw*bw+bd*bd+bh*bh)
-	eff := rad * 3.2
+	rad := float64(0.5 * math.Sqrt(float64(bw*bw)+float64(bd*bd)+float64(bh*bh)))
+	eff := float64(rad * 3.2)
 	v := newView(alpha, beta, eff, ortho)
 	zoom := clamp(200/dist, 0.5, 5)
 	// 按包围球缩放到可用区域（旋转时大小不跳）
@@ -216,9 +217,9 @@ func (r *renderer) drawGL(series []*series, cam *scene.Camera) {
 	if ortho {
 		extent = rad
 	} else {
-		extent = rad * eff / math.Sqrt(eff*eff-rad*rad)
+		extent = float64(rad*eff) / math.Sqrt(float64(eff*eff)-float64(rad*rad))
 	}
-	v.scale = math.Min(availW, availH) / 2 / (extent * 0.95) * zoom
+	v.scale = float64(math.Min(availW, availH) / 2 / (float64(extent * 0.95)) * zoom)
 	v.ox, v.oy = (left+right)/2, (top+bottom)/2
 	hw, hd, hh := bw/2, bd/2, bh/2
 	// 后面的三个面：地面，以及离相机远的 X 墙与 Y 墙
@@ -284,10 +285,10 @@ func (r *renderer) drawGL(series []*series, cam *scene.Camera) {
 	label := func(p vec3, text string, offset float64) {
 		x, y, _ := v.project(p)
 		dx, dy := x-cx0, y-cy0
-		l := math.Hypot(dx, dy)
+		l := fmath.Hypot(dx, dy)
 		if l > 0 {
-			x += dx / l * offset
-			y += dy / l * offset
+			x += float64(dx / l * offset)
+			y += float64(dy / l * offset)
 		}
 		anchor := "middle"
 		if dx/math.Max(l, 1) > 0.35 {
@@ -317,13 +318,13 @@ func (r *renderer) drawGL(series []*series, cam *scene.Camera) {
 	// 轴名称先放（与刻度标签重叠时保留名称）
 	names := []string{getStr(ax.def.opt, "", "name"), getStr(ay.def.opt, "", "name"), getStr(az.def.opt, "", "name")}
 	if names[0] != "" {
-		label(vec3{0, yf * 1.25, zb}, names[0], 26)
+		label(vec3{0, float64(yf * 1.25), zb}, names[0], 26)
 	}
 	if names[1] != "" {
-		label(vec3{xf * 1.25, 0, zb}, names[1], 26)
+		label(vec3{float64(xf * 1.25), 0, zb}, names[1], 26)
 	}
 	if names[2] != "" {
-		label(vec3{xb, yf, hh * 1.18}, names[2], 4)
+		label(vec3{xb, yf, float64(hh * 1.18)}, names[2], 4)
 	}
 	every := func(n int) int {
 		if n > 12 {
@@ -349,8 +350,8 @@ func (r *renderer) drawGL(series []*series, cam *scene.Camera) {
 	// 系列
 	light := vec3{0.45, -0.6, 0.66}
 	shade := func(col string, n vec3) string {
-		d := n.x*light.x + n.y*light.y + n.z*light.z
-		f := 0.52 + 0.62*math.Max(d, 0)
+		d := float64(n.x*light.x) + float64(n.y*light.y) + float64(n.z*light.z)
+		f := 0.52 + float64(0.62*math.Max(d, 0))
 		if f >= 1 {
 			return scene.Shade(col, math.Min(f-1, 0.3))
 		}
@@ -501,14 +502,14 @@ func glCoord(a *glAxis, v float64) string {
 // barSize3D 柱子在某个方向的宽度：类目轴按每格 60%，数值轴按数据点数估算。
 func barSize3D(a *glAxis, s *series, dim int) float64 {
 	if a.kind == "category" && len(a.cats) > 0 {
-		return a.size / float64(len(a.cats)) * 0.6
+		return float64(a.size / float64(len(a.cats)) * 0.6)
 	}
 	seen := map[float64]bool{}
 	for _, it := range s.items {
 		seen[it.val(dim)] = true
 	}
 	n := max(len(seen), 1)
-	return a.size / float64(n) * 0.6
+	return float64(a.size / float64(n) * 0.6)
 }
 
 type face struct {
@@ -546,7 +547,7 @@ func faceVisible(v *glView, c, n vec3) bool {
 		_, dy, _ := v.view(vec3{n.x, n.y, n.z})
 		return dy < 0
 	}
-	d := (v.cam.x-c.x)*n.x + (v.cam.y-c.y)*n.y + (v.cam.z-c.z)*n.z
+	d := float64((v.cam.x-c.x)*n.x) + float64((v.cam.y-c.y)*n.y) + float64((v.cam.z-c.z)*n.z)
 	return d > 0
 }
 
@@ -621,8 +622,8 @@ func (r *renderer) surfaceFaces(s *series, v *glView, ax, ay, az *glAxis, base s
 			// 法线：两条对角线叉乘，朝上
 			u := vec3{c.p.x - a.p.x, c.p.y - a.p.y, c.p.z - a.p.z}
 			w := vec3{d.p.x - b.p.x, d.p.y - b.p.y, d.p.z - b.p.z}
-			n := vec3{u.y*w.z - u.z*w.y, u.z*w.x - u.x*w.z, u.x*w.y - u.y*w.x}
-			l := math.Sqrt(n.x*n.x + n.y*n.y + n.z*n.z)
+			n := vec3{float64(u.y*w.z) - float64(u.z*w.y), float64(u.z*w.x) - float64(u.x*w.z), float64(u.x*w.y) - float64(u.y*w.x)}
+			l := math.Sqrt(float64(n.x*n.x) + float64(n.y*n.y) + float64(n.z*n.z))
 			if l > 0 {
 				n = vec3{n.x / l, n.y / l, n.z / l}
 			}
@@ -631,7 +632,7 @@ func (r *renderer) surfaceFaces(s *series, v *glView, ax, ay, az *glAxis, base s
 			}
 			// 从下面看时法线朝相机
 			cen := vec3{(a.p.x + c.p.x) / 2, (a.p.y + c.p.y) / 2, (a.p.z + b.p.z + c.p.z + d.p.z) / 4}
-			if (v.cam.x-cen.x)*n.x+(v.cam.y-cen.y)*n.y+(v.cam.z-cen.z)*n.z < 0 {
+			if float64((v.cam.x-cen.x)*n.x)+float64((v.cam.y-cen.y)*n.y)+float64((v.cam.z-cen.z)*n.z) < 0 {
 				n = vec3{-n.x, -n.y, -n.z}
 			}
 			avg := (a.val + b.val + c.val + d.val) / 4

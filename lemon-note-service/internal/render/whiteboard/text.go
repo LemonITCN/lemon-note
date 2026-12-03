@@ -19,9 +19,9 @@ func runeWidth(r rune, size float64, family int) float64 {
 	}
 	switch fontKind(family) {
 	case "mono":
-		return 0.6 * size
+		return float64(0.6 * size)
 	case "hand":
-		return defMetrics.Width(string(r), scene.Font{Size: size}) * 1.1
+		return float64(defMetrics.Width(string(r), scene.Font{Size: size}) * 1.1)
 	}
 	return defMetrics.Width(string(r), scene.Font{Size: size})
 }
@@ -41,7 +41,7 @@ func measureText(text string, size float64, family int, lh float64) (float64, fl
 	for _, l := range lines {
 		w = math.Max(w, lineWidth(l, size, family))
 	}
-	return math.Ceil(w*100) / 100, float64(len(lines)) * size * lh
+	return math.Ceil(float64(w*100)) / 100, float64(float64(float64(len(lines))*size) * lh)
 }
 
 // wrapText 按最大宽度折行：西文按词（空格处断），中日韩字逐字可断，单个词超宽时按字断。

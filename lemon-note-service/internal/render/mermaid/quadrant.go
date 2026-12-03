@@ -214,7 +214,7 @@ func (q *quadrant) render(c *ctx) *scene.Scene {
 		if fill == "" {
 			fill = pl.QPoint
 		}
-		px, py := qx+p.x*qw, qy+qh-p.y*qh
+		px, py := qx+float64(p.x*qw), qy+qh-float64(p.y*qh)
 		tip := b.AddTip(scene.Tip{Title: p.name, Rows: []scene.TipRow{{Color: fill, Label: "x, y", Value: strconv.FormatFloat(p.x, 'f', -1, 64) + ", " + strconv.FormatFloat(p.y, 'f', -1, 64)}}})
 		circ := &scene.Circle{Base: scene.Base{Tip: tip}, CX: px, CY: py, R: r, Fill: fill}
 		if eff.strokeW > 0 {

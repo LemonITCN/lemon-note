@@ -1,6 +1,7 @@
 package whiteboard
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"regexp"
 	"strconv"
@@ -17,13 +18,13 @@ type vec = [2]float64
 
 func vadd(a, b vec) vec            { return vec{a[0] + b[0], a[1] + b[1]} }
 func vsub(a, b vec) vec            { return vec{a[0] - b[0], a[1] - b[1]} }
-func vmul(a vec, n float64) vec    { return vec{a[0] * n, a[1] * n} }
+func vmul(a vec, n float64) vec    { return vec{float64(a[0] * n), float64(a[1] * n)} }
 func vneg(a vec) vec               { return vec{-a[0], -a[1]} }
 func vper(a vec) vec               { return vec{a[1], -a[0]} }
-func vdot(a, b vec) float64        { return a[0]*b[0] + a[1]*b[1] }
-func vlen(a vec) float64           { return math.Hypot(a[0], a[1]) }
-func vdist2(a, b vec) float64      { d := vsub(a, b); return d[0]*d[0] + d[1]*d[1] }
-func vdist(a, b vec) float64       { return math.Hypot(a[1]-b[1], a[0]-b[0]) }
+func vdot(a, b vec) float64        { return float64(a[0]*b[0]) + float64(a[1]*b[1]) }
+func vlen(a vec) float64           { return fmath.Hypot(a[0], a[1]) }
+func vdist2(a, b vec) float64      { d := vsub(a, b); return float64(d[0]*d[0]) + float64(d[1]*d[1]) }
+func vdist(a, b vec) float64       { return fmath.Hypot(a[1]-b[1], a[0]-b[0]) }
 func vlrp(a, b vec, t float64) vec { return vadd(a, vmul(vsub(b, a), t)) }
 func vprj(a, b vec, c float64) vec { return vadd(a, vmul(b, c)) }
 
@@ -35,7 +36,7 @@ func vuni(a vec) vec {
 func vrot(a, c vec, r float64) vec {
 	s, co := rough.Sin(r), rough.Cos(r)
 	x, y := a[0]-c[0], a[1]-c[1]
-	return vec{x*co - y*s + c[0], x*s + y*co + c[1]}
+	return vec{float64(x*co) - float64(y*s) + c[0], float64(x*s) + float64(y*co) + c[1]}
 }
 
 const (
@@ -67,7 +68,7 @@ func strokePoints(in []fhPoint, o strokeOptions) []strokePoint {
 	if len(in) == 0 {
 		return nil
 	}
-	t := .15 + (1-o.streamline)*.85
+	t := .15 + float64((1-o.streamline)*.85)
 	pts := append([]fhPoint(nil), in...)
 	if len(pts) == 2 {
 		last := pts[1]
@@ -121,7 +122,7 @@ func strokePoints(in []fhPoint, o strokeOptions) []strokePoint {
 }
 
 func strokeRadius(size, thinning, pressure float64, easing func(float64) float64) float64 {
-	return size * easing(.5-thinning*(.5-pressure))
+	return float64(size * easing(.5-float64(thinning*(.5-pressure))))
 }
 
 func strokeOutline(pts []strokePoint, o strokeOptions) []vec {
@@ -130,7 +131,7 @@ func strokeOutline(pts []strokePoint, o strokeOptions) []vec {
 		return nil
 	}
 	total := pts[len(pts)-1].runningLength
-	minDist := math.Pow(size*o.smoothing, 2)
+	minDist := fmath.Pow(float64(size*o.smoothing), 2)
 	var left, right []vec
 	prevPressure := pts[0].pressure
 	for i := 0; i < len(pts) && i < 10; i++ {
@@ -139,7 +140,7 @@ func strokeOutline(pts []strokePoint, o strokeOptions) []vec {
 		if o.simulatePressure {
 			sp := math.Min(1, pt.distance/size)
 			rp := math.Min(1, 1-sp)
-			p = math.Min(1, prevPressure+(rp-prevPressure)*(sp*pressureRate))
+			p = math.Min(1, prevPressure+float64((rp-prevPressure)*(float64(sp*pressureRate))))
 		}
 		prevPressure = (prevPressure + p) / 2
 	}
@@ -159,7 +160,7 @@ func strokeOutline(pts []strokePoint, o strokeOptions) []vec {
 			if o.simulatePressure {
 				sp := math.Min(1, distance/size)
 				rp := math.Min(1, 1-sp)
-				pressure = math.Min(1, prevPressure+(rp-prevPressure)*(sp*pressureRate))
+				pressure = math.Min(1, prevPressure+float64((rp-prevPressure)*(float64(sp*pressureRate))))
 			}
 			radius = strokeRadius(size, o.thinning, pressure, o.easing)
 		} else {
@@ -184,9 +185,9 @@ func strokeOutline(pts []strokePoint, o strokeOptions) []vec {
 		if prevSharp || nextSharp {
 			off := vmul(vper(prevVector), radius)
 			for step, t := 1.0/13, 0.0; t <= 1; t += step {
-				tl = vrot(vsub(point, off), point, fixedPi*t)
+				tl = vrot(vsub(point, off), point, float64(fixedPi*t))
 				left = append(left, tl)
-				tr = vrot(vadd(point, off), point, fixedPi*-t)
+				tr = vrot(vadd(point, off), point, float64(fixedPi*-t))
 				right = append(right, tr)
 			}
 			pl, pr = tl, tr
@@ -231,20 +232,20 @@ func strokeOutline(pts []strokePoint, o strokeOptions) []vec {
 		start := vprj(first, vuni(vper(vsub(first, last))), -r)
 		var dot []vec
 		for step, t := 1.0/13, 1.0/13; t <= 1; t += step {
-			dot = append(dot, vrot(start, first, fixedPi*2*t))
+			dot = append(dot, vrot(start, first, float64(fixedPi*2*t)))
 		}
 		return dot
 	}
 	var startCap, endCap []vec
 	if len(right) > 0 {
 		for step, t := 1.0/13, 1.0/13; t <= 1; t += step {
-			startCap = append(startCap, vrot(right[0], first, fixedPi*t))
+			startCap = append(startCap, vrot(right[0], first, float64(fixedPi*t)))
 		}
 	}
 	dir := vper(vneg(pts[len(pts)-1].vector))
 	st := vprj(last, dir, radius)
 	for step, t := 1.0/29, 1.0/29; t < 1; t += step {
-		endCap = append(endCap, vrot(st, last, fixedPi*3*t))
+		endCap = append(endCap, vrot(st, last, float64(fixedPi*3*t)))
 	}
 	out := make([]vec, 0, len(left)+len(endCap)+len(right)+len(startCap))
 	out = append(out, left...)
@@ -276,9 +277,9 @@ func freehandOutline(e *Elem) []vec {
 		in = []fhPoint{{x: 0, y: 0, p: 0.5, hasP: true}}
 	}
 	o := strokeOptions{
-		size: e.StrokeWidth * 4.25, thinning: 0.6, smoothing: 0.5, streamline: 0.5,
+		size: float64(e.StrokeWidth * 4.25), thinning: 0.6, smoothing: 0.5, streamline: 0.5,
 		simulatePressure: e.SimulatePressure, last: e.LastCommitted,
-		easing: func(t float64) float64 { return rough.Sin((t * math.Pi) / 2) },
+		easing: func(t float64) float64 { return rough.Sin((float64(t * math.Pi)) / 2) },
 	}
 	return strokeOutline(strokePoints(in, o), o)
 }

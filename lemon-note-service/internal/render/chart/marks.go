@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 
@@ -164,7 +165,7 @@ func (c *cart) markLineRoom() (right, top float64) {
 			}
 			size, _, _ := textStyle(lb, 12, "", false)
 			if vertical {
-				top = math.Max(top, r.lineH(size)*float64(len(scene.Lines(text)))+8)
+				top = math.Max(top, float64(r.lineH(size)*float64(len(scene.Lines(text))))+8)
 			} else {
 				right = math.Max(right, r.m.TextWidth(text, scene.Font{Size: size})+8)
 			}
@@ -300,7 +301,7 @@ func (c *cart) drawMarkLine(s *series, ml obj) {
 			ltype = "dashed"
 		}
 		r.marks = append(r.marks, &scene.Line{X1: x1, Y1: y1, X2: x2, Y2: y2, Stroke: lcol, SW: lw, Dash: dashOf(ltype, lw)})
-		ang := math.Atan2(y2-y1, x2-x1)
+		ang := fmath.Atan2(y2-y1, x2-x1)
 		for k, sym := range syms {
 			px, py := x1, y1
 			if k == 1 {
@@ -327,7 +328,7 @@ func (c *cart) drawMarkLine(s *series, ml obj) {
 		t := &scene.Text{S: label, Size: size, Color: tcol, Weight: weight}
 		switch getStr(lb, "end", "position") {
 		case "start":
-			t.X, t.Y = x1-5*math.Cos(ang), y1-5*math.Sin(ang)
+			t.X, t.Y = x1-float64(5*fmath.Cos(ang)), y1-float64(5*fmath.Sin(ang))
 			t.Anchor, t.Baseline = anchorFor(ang+math.Pi), "middle"
 		case "middle", "insideMiddleTop":
 			t.X, t.Y, t.Anchor, t.Baseline = (x1+x2)/2, (y1+y2)/2-4, "middle", "bottom"
@@ -336,12 +337,12 @@ func (c *cart) drawMarkLine(s *series, ml obj) {
 		case "insideStartTop":
 			t.X, t.Y, t.Anchor, t.Baseline = x1, y1-4, "start", "bottom"
 		default:
-			t.X, t.Y = x2+5*math.Cos(ang), y2+5*math.Sin(ang)
+			t.X, t.Y = x2+float64(5*fmath.Cos(ang)), y2+float64(5*fmath.Sin(ang))
 			t.Anchor, t.Baseline = anchorFor(ang), "middle"
-			if math.Abs(math.Sin(ang)) > 0.7 {
-				t.Baseline = map[bool]string{true: "top", false: "bottom"}[math.Sin(ang) > 0]
+			if math.Abs(fmath.Sin(ang)) > 0.7 {
+				t.Baseline = map[bool]string{true: "top", false: "bottom"}[fmath.Sin(ang) > 0]
 			}
-			c.mlLabels = append(c.mlLabels, markLabel{t: t, end: math.Abs(math.Cos(ang)) > 0.7, y: y2})
+			c.mlLabels = append(c.mlLabels, markLabel{t: t, end: math.Abs(fmath.Cos(ang)) > 0.7, y: y2})
 			continue
 		}
 		c.mlLabels = append(c.mlLabels, markLabel{t: t})
@@ -356,7 +357,7 @@ type markLabel struct {
 }
 
 func anchorFor(ang float64) string {
-	cs := math.Cos(ang)
+	cs := fmath.Cos(ang)
 	switch {
 	case cs > 0.3:
 		return "start"

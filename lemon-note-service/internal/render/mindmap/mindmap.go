@@ -14,6 +14,7 @@ package mindmap
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strconv"
 	"strings"
@@ -307,7 +308,7 @@ func Render(req Request, th *theme.Theme) *Result {
 			tw += 4 + n.fontSize
 		}
 		n.w = math.Ceil(tw + 2*padX)
-		n.h = math.Ceil(float64(len(n.lines))*n.fontSize*lineHRatio + 2*padY)
+		n.h = math.Ceil(float64(float64(float64(len(n.lines))*n.fontSize)*lineHRatio) + 2*padY)
 		if !n.folded {
 			for _, k := range n.kids {
 				measure(k)
@@ -391,7 +392,7 @@ func layoutLogical(root *node, dir int) {
 		for _, k := range kids {
 			sum += area(k)
 		}
-		sum += my * float64(len(kids)-1)
+		sum += float64(my * float64(len(kids)-1))
 		n.areaH = math.Max(n.h, sum)
 		return n.areaH
 	}
@@ -477,7 +478,7 @@ func layoutOrg(root *node) {
 		for _, k := range kids {
 			sum += area(k)
 		}
-		sum += gap * float64(len(kids)-1)
+		sum += float64(gap * float64(len(kids)-1))
 		n.areaW = math.Max(n.w, sum)
 		return n.areaW
 	}
@@ -520,7 +521,7 @@ func layoutTree(root *node) {
 	colW = func(n *node) float64 {
 		w := n.w
 		for _, k := range visibleKids(n) {
-			w = math.Max(w, n.w*0.5+colW(k))
+			w = math.Max(w, float64(n.w*0.5)+colW(k))
 		}
 		return w
 	}
@@ -540,7 +541,7 @@ func layoutTree(root *node) {
 			bottom := n.y + n.h
 			t := n.y + n.h + treeGap(n.depth+1)
 			for _, c := range visibleKids(n) {
-				c.x = n.x + n.w*0.5
+				c.x = n.x + float64(n.w*0.5)
 				c.y = t
 				b := place(c)
 				t = b + treeGap(c.depth)
@@ -580,10 +581,10 @@ func link(n, k *node, layout string, pal palette) scene.Item {
 	case layout == "org" || layout == "tree" && n.depth == 0:
 		x1, y1 := n.x+n.w/2, n.y+n.h
 		x2, y2 := k.x+k.w/2, k.y
-		ym := y1 + (y2-y1)*0.5
+		ym := y1 + float64((y2-y1)*0.5)
 		pts = [][2]float64{{x1, y1}, {x1, ym}, {x2, ym}, {x2, y2}}
 	case layout == "tree":
-		x1, y1 := n.x+n.w*0.25, n.y+n.h
+		x1, y1 := n.x+float64(n.w*0.25), n.y+n.h
 		x2, y2 := k.x, k.y+k.h/2
 		pts = [][2]float64{{x1, y1}, {x1, y2}, {x2, y2}}
 	default:
@@ -597,7 +598,7 @@ func link(n, k *node, layout string, pal palette) scene.Item {
 			x1, x2 = n.x, k.x+k.w
 		}
 		y2 := k.y + k.h/2
-		s1 := marginX(k.depth) * 0.6 * dir
+		s1 := float64(float64(marginX(k.depth)*0.6) * dir)
 		pts = [][2]float64{{x1, y1}, {x1 + s1, y1}, {x1 + s1, y2}, {x2, y2}}
 	}
 	p := roundedPolyline(pts, radius)
@@ -610,7 +611,7 @@ func roundedPolyline(pts [][2]float64, r float64) []scene.Seg {
 	// 去掉重复点
 	var q [][2]float64
 	for _, p := range pts {
-		if len(q) == 0 || math.Hypot(p[0]-q[len(q)-1][0], p[1]-q[len(q)-1][1]) > 0.01 {
+		if len(q) == 0 || fmath.Hypot(p[0]-q[len(q)-1][0], p[1]-q[len(q)-1][1]) > 0.01 {
 			q = append(q, p)
 		}
 	}
@@ -620,15 +621,15 @@ func roundedPolyline(pts [][2]float64, r float64) []scene.Seg {
 	b.M(q[0][0], q[0][1])
 	for i := 1; i < len(q)-1; i++ {
 		a, c, e := q[i-1], q[i], q[i+1]
-		l1 := math.Hypot(c[0]-a[0], c[1]-a[1])
-		l2 := math.Hypot(e[0]-c[0], e[1]-c[1])
+		l1 := fmath.Hypot(c[0]-a[0], c[1]-a[1])
+		l2 := fmath.Hypot(e[0]-c[0], e[1]-c[1])
 		rr := math.Min(r, math.Min(l1, l2)/2)
 		if rr <= 0.01 {
 			b.L(c[0], c[1])
 			continue
 		}
-		p1 := [2]float64{c[0] - (c[0]-a[0])/l1*rr, c[1] - (c[1]-a[1])/l1*rr}
-		p2 := [2]float64{c[0] + (e[0]-c[0])/l2*rr, c[1] + (e[1]-c[1])/l2*rr}
+		p1 := [2]float64{c[0] - float64((c[0]-a[0])/l1*rr), c[1] - float64((c[1]-a[1])/l1*rr)}
+		p2 := [2]float64{c[0] + float64((e[0]-c[0])/l2*rr), c[1] + float64((e[1]-c[1])/l2*rr)}
 		b.L(p1[0], p1[1]).Q(c[0], c[1], p2[0], p2[1])
 	}
 	b.L(q[len(q)-1][0], q[len(q)-1][1])
@@ -641,7 +642,7 @@ func togglePos(n *node, layout string) (float64, float64) {
 	case layout == "org" || layout == "tree" && n.depth == 0:
 		return n.x + n.w/2, n.y + n.h + btnR + 2
 	case layout == "tree":
-		return n.x + n.w*0.25, n.y + n.h + btnR + 2
+		return n.x + float64(n.w*0.25), n.y + n.h + btnR + 2
 	}
 	if n.side < 0 {
 		return n.x - btnR - 2, n.y + n.h/2
@@ -695,7 +696,7 @@ func drawNode(sc *scene.Scene, n *node, layout string, pal palette, th *theme.Th
 	if selected {
 		g.Items = append(g.Items, &scene.Rect{X: n.x - 3, Y: n.y - 3, W: n.w + 6, H: n.h + 6, R: r + 2, Stroke: th.Accent, SW: 2})
 	}
-	lh := n.fontSize * lineHRatio
+	lh := float64(n.fontSize * lineHRatio)
 	ty := n.y + padY
 	deco := ""
 	switch styleStr(n, "textDecoration") {
@@ -718,7 +719,7 @@ func drawNode(sc *scene.Scene, n *node, layout string, pal palette, th *theme.Th
 	}
 	g.Tip = tip
 	sc.Add(g)
-	nb := NodeBox{ID: n.id, X: n.x, Y: n.y, W: n.w, H: n.h, TextRect: [4]float64{n.x + padX, ty, textW, float64(len(n.lines)) * lh},
+	nb := NodeBox{ID: n.id, X: n.x, Y: n.y, W: n.w, H: n.h, TextRect: [4]float64{n.x + padX, ty, textW, float64(float64(len(n.lines)) * lh)},
 		Depth: n.depth, Kids: len(n.kids), Side: n.side}
 	if n.parent != nil {
 		nb.Parent = n.parent.id

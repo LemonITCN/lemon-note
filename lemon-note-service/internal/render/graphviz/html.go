@@ -280,7 +280,7 @@ func (hb *htmlBuilder) style(n *hnode, f fontSpec) fontSpec {
 	case "o":
 		f.over = true
 	case "sub", "sup":
-		f.size = math.Max(6, f.size*0.7)
+		f.size = math.Max(6, float64(f.size*0.7))
 	case "font":
 		if v, ok := n.attr["point-size"]; ok {
 			if s := num(v, 0); s > 0 && s < 400 {
@@ -524,8 +524,8 @@ func (hb *htmlBuilder) cell(d *hnode, f fontSpec, t *htable) *hcell {
 		tb.measure(hb.m)
 		cell.content = &hlabel{text: tb, w: tb.w, h: tb.h}
 	}
-	cell.minW = cell.content.w + 2*cell.padding + 2*cell.border
-	cell.minH = cell.content.h + 2*cell.padding + 2*cell.border
+	cell.minW = cell.content.w + float64(2*cell.padding) + float64(2*cell.border)
+	cell.minH = cell.content.h + float64(2*cell.padding) + float64(2*cell.border)
 	if cell.fixed {
 		if cell.fixedW > 0 {
 			cell.minW = cell.fixedW
@@ -553,7 +553,7 @@ func (hb *htmlBuilder) sizeTable(t *htable) {
 			if (pass == 0) != (c.colspan == 1) {
 				continue
 			}
-			have := float64(c.colspan-1) * t.spacing
+			have := float64(float64(c.colspan-1) * t.spacing)
 			for k := c.c; k < c.c+c.colspan && k < t.ncol; k++ {
 				have += t.colW[k]
 			}
@@ -567,7 +567,7 @@ func (hb *htmlBuilder) sizeTable(t *htable) {
 			if (pass == 0) != (c.rowspan == 1) {
 				continue
 			}
-			have := float64(c.rowspan-1) * t.spacing
+			have := float64(float64(c.rowspan-1) * t.spacing)
 			for k := c.r; k < c.r+c.rowspan && k < t.nrow; k++ {
 				have += t.rowH[k]
 			}
@@ -578,19 +578,19 @@ func (hb *htmlBuilder) sizeTable(t *htable) {
 			}
 		}
 	}
-	w := 2*t.border + float64(t.ncol+1)*t.spacing
+	w := float64(2*t.border) + float64(float64(t.ncol+1)*t.spacing)
 	for _, v := range t.colW {
 		w += v
 	}
-	h := 2*t.border + float64(t.nrow+1)*t.spacing
+	h := float64(2*t.border) + float64(float64(t.nrow+1)*t.spacing)
 	for _, v := range t.rowH {
 		h += v
 	}
 	if t.ncol == 0 {
-		w = 2*t.border + 2*t.spacing
+		w = float64(2*t.border) + float64(2*t.spacing)
 	}
 	if t.nrow == 0 {
-		h = 2*t.border + 2*t.spacing
+		h = float64(2*t.border) + float64(2*t.spacing)
 	}
 	// 表格指定了更大的宽高时平均分给各列（行）
 	if t.fixedW > w && t.ncol > 0 {
@@ -663,8 +663,8 @@ func cellContentPos(c *hcell) (float64, float64) {
 	in := c.border + c.padding
 	x := c.x + in
 	y := c.y + in
-	aw := c.w - 2*in
-	ah := c.h - 2*in
+	aw := c.w - float64(2*in)
+	ah := c.h - float64(2*in)
 	switch c.align {
 	case "left":
 	case "right":

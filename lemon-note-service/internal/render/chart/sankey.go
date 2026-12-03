@@ -34,10 +34,10 @@ func (r *renderer) drawSankey(s *series) {
 	r.drawn = true
 	o := s.opt
 	W, H := r.w, r.h
-	left := length(o["left"], W, W*0.05)
-	top := length(o["top"], H, H*0.05)
-	right := length(o["right"], W, W*0.2)
-	bottom := length(o["bottom"], H, H*0.05)
+	left := length(o["left"], W, float64(W*0.05))
+	top := length(o["top"], H, float64(H*0.05))
+	right := length(o["right"], W, float64(W*0.2))
+	bottom := length(o["bottom"], H, float64(H*0.05))
 	top = math.Max(top, r.usedTop+6)
 	x0, y0 := left, top
 	w, h := W-left-right, H-top-bottom
@@ -160,7 +160,7 @@ func (r *renderer) drawSankey(s *series) {
 		if maxDepth == 0 {
 			return 0
 		}
-		return float64(d) * (w - nw) / float64(maxDepth)
+		return float64(float64(d)*(w-nw)) / float64(maxDepth)
 	}
 	ky := math.Inf(1)
 	for _, col := range cols {
@@ -169,7 +169,7 @@ func (r *renderer) drawSankey(s *series) {
 			sum += n.value
 		}
 		if sum > 0 {
-			ky = math.Min(ky, (h-float64(len(col)-1)*gap)/sum)
+			ky = math.Min(ky, (h-float64(float64(len(col)-1)*gap))/sum)
 		}
 	}
 	if math.IsInf(ky, 0) || ky <= 0 {
@@ -179,13 +179,13 @@ func (r *renderer) drawSankey(s *series) {
 		y := 0.0
 		for _, n := range col {
 			n.x = colX(n.depth)
-			n.h = math.Max(n.value*ky, 1)
+			n.h = math.Max(float64(n.value*ky), 1)
 			n.y = y
 			y += n.h + gap
 		}
 	}
 	for _, l := range links {
-		l.w = l.l.value * ky
+		l.w = float64(l.l.value * ky)
 	}
 	iters := int(getNum(o, 32, "layoutIterations"))
 	if iters < 0 || iters > 200 {
@@ -226,11 +226,11 @@ func (r *renderer) drawSankey(s *series) {
 				}
 				sum, wsum := 0.0, 0.0
 				for _, l := range n.out {
-					sum += center(l.dst) * l.l.value
+					sum += float64(center(l.dst) * l.l.value)
 					wsum += l.l.value
 				}
 				if wsum > 0 {
-					n.y += (sum/wsum - center(n)) * alpha
+					n.y += float64((sum/wsum - center(n)) * alpha)
 				}
 			}
 		}
@@ -243,11 +243,11 @@ func (r *renderer) drawSankey(s *series) {
 				}
 				sum, wsum := 0.0, 0.0
 				for _, l := range n.in {
-					sum += center(l.src) * l.l.value
+					sum += float64(center(l.src) * l.l.value)
 					wsum += l.l.value
 				}
 				if wsum > 0 {
-					n.y += (sum/wsum - center(n)) * alpha
+					n.y += float64((sum/wsum - center(n)) * alpha)
 				}
 			}
 		}
@@ -320,8 +320,8 @@ func (r *renderer) drawSankey(s *series) {
 			// 回流的边：画在节点之间的直带
 			tx = l.dst.x
 		}
-		xi := sx + (tx-sx)*curv
-		xj := tx - (tx-sx)*curv
+		xi := sx + float64((tx-sx)*curv)
+		xj := tx - float64((tx-sx)*curv)
 		ax, ay := tr(sx, l.sy)
 		c1x, c1y := tr(xi, l.sy)
 		c2x, c2y := tr(xj, l.ty)

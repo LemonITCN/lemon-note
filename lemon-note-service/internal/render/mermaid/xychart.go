@@ -171,9 +171,9 @@ func renderXYChart(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
 		for i := 0; i < n; i++ {
 			v := float64(i + 1)
 			if xRange && n > 1 {
-				v = xMin + (xMax-xMin)*float64(i)/float64(n-1)
+				v = xMin + float64((xMax-xMin)*float64(i))/float64(n-1)
 			}
-			cats = append(cats, fmtNum(math.Round(v*100)/100))
+			cats = append(cats, fmtNum(math.Round(float64(v*100))/100))
 		}
 	}
 	catAxis := map[string]any{"type": "category", "data": cats}
@@ -236,7 +236,7 @@ func xyColors(c *ctx) []string {
 // chartScene 用 chart 包排版 ECharts option，背景透明。
 func chartScene(c *ctx, opt map[string]any, w, h float64, no int) (*scene.Scene, *Error) {
 	if c.maxW > 0 && w > c.maxW {
-		h = h * c.maxW / w
+		h = float64(h*c.maxW) / w
 		w = c.maxW
 	}
 	raw, err := json.Marshal(opt)

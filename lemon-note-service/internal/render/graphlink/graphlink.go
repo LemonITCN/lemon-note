@@ -29,7 +29,7 @@ func Apply(g *linkindex.Graph, o linkindex.GraphOptions) {
 
 func round2(v float64) float64 {
 	if v < 0 {
-		return -float64(int64(-v*100+0.5)) / 100
+		return -float64(int64(float64(-v*100)+0.5)) / 100
 	}
-	return float64(int64(v*100+0.5)) / 100
+	return float64(int64(float64(v*100)+0.5)) / 100
 }

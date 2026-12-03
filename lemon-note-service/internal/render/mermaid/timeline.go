@@ -119,7 +119,7 @@ func (t *timeline) render(c *ctx) *scene.Scene {
 				cnt++
 			}
 		}
-		w := float64(max(cnt, 1))*(tlW+tlGap) - tlGap
+		w := float64(float64(max(cnt, 1))*(tlW+tlGap)) - tlGap
 		secText[i] = c.wrapText(s, f, w-20)
 		_, h := c.textBox(secText[i], f)
 		secH = math.Max(secH, math.Max(h+2*tlPadY, 40))
@@ -139,7 +139,7 @@ func (t *timeline) render(c *ctx) *scene.Scene {
 		}
 	}
 	// 时间段的横坐标：有分段时没有分段的时间段（出现在第一个 section 之前）照样一格一格排
-	xOf := func(i int) float64 { return float64(i) * (tlW + tlGap) }
+	xOf := func(i int) float64 { return float64(float64(i) * (tlW + tlGap)) }
 	colorIdx := func(i int) int {
 		if len(t.sections) > 0 && t.periods[i].section >= 0 {
 			return t.periods[i].section

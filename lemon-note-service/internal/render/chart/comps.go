@@ -245,7 +245,7 @@ func (r *renderer) layoutLegend(lo obj, entries []legendEntry) {
 	size, tcol, _ := textStyle(getObj(lo, "textStyle"), 12, r.th.Chart.Legend, false)
 	pd := pad(lo["padding"], 5)
 	rowH := math.Max(ih, r.lineH(size))
-	maxText := math.Min(200, r.w*0.4)
+	maxText := math.Min(200, float64(r.w*0.4))
 	widths := make([]float64, len(entries))
 	for i, e := range entries {
 		widths[i] = iw + 5 + math.Min(r.textW(e.name, size), maxText)
@@ -298,15 +298,15 @@ func (r *renderer) layoutLegend(lo obj, entries []legendEntry) {
 		for i, rw := range rows {
 			bw += rw.w
 			if i > 0 {
-				bw += gap * 2
+				bw += float64(gap * 2)
 			}
-			bh = math.Max(bh, float64(len(rw.idx))*rowH+float64(len(rw.idx)-1)*gap)
+			bh = math.Max(bh, float64(float64(len(rw.idx))*rowH)+float64(float64(len(rw.idx)-1)*gap))
 		}
 	} else {
 		for _, rw := range rows {
 			bw = math.Max(bw, rw.w)
 		}
-		bh = float64(len(rows))*rowH + float64(len(rows)-1)*(gap-2)
+		bh = float64(float64(len(rows))*rowH) + float64(float64(len(rows)-1)*(gap-2))
 	}
 	bw += pd[1] + pd[3]
 	bh += pd[0] + pd[2]
@@ -323,7 +323,7 @@ func (r *renderer) layoutLegend(lo obj, entries []legendEntry) {
 		}
 	}
 	align := "center"
-	if s, ok := lo["left"].(string); ok && s == "left" || placeH(lo, r.w, bw, "center") < r.w*0.2 && has(lo, "left") {
+	if s, ok := lo["left"].(string); ok && s == "left" || placeH(lo, r.w, bw, "center") < float64(r.w*0.2) && has(lo, "left") {
 		align = "left"
 	}
 	if s, ok := lo["left"].(string); ok && s == "right" || has(lo, "right") && !has(lo, "left") {
@@ -338,7 +338,7 @@ func (r *renderer) layoutLegend(lo obj, entries []legendEntry) {
 				r.legendItem(entries[i], cx, cy, iw, ih, rowH, size, tcol, maxText)
 				cy += rowH + gap
 			}
-			cx += rw.w + gap*2
+			cx += rw.w + float64(gap*2)
 		}
 	} else {
 		cy := y + pd[0]
@@ -361,9 +361,9 @@ func (r *renderer) layoutLegend(lo obj, entries []legendEntry) {
 	}
 	// 记录占用的边，避免绘图区压住图例
 	switch {
-	case vertical && x+bw/2 < r.w*0.35:
+	case vertical && x+bw/2 < float64(r.w*0.35):
 		r.usedLeft = math.Max(r.usedLeft, x+bw)
-	case vertical && x+bw/2 > r.w*0.65:
+	case vertical && x+bw/2 > float64(r.w*0.65):
 		r.usedRight = math.Max(r.usedRight, r.w-x)
 	case y+bh/2 < r.h/2:
 		r.usedTop = math.Max(r.usedTop, y+bh)
@@ -383,7 +383,7 @@ func (r *renderer) legendItem(e legendEntry, x, y, iw, ih, rowH, size float64, t
 	case e.icon == "none":
 	case e.line:
 		r.comps = append(r.comps, &scene.Line{X1: x, Y1: cy, X2: x + iw, Y2: cy, Stroke: col, SW: math.Max(e.lineW, 1), Cap: "round"})
-		r.comps = append(r.comps, &scene.Circle{CX: x + iw/2, CY: cy, R: math.Min(ih, 14) * 0.28, Fill: r.th.Bg, Stroke: col, SW: 2})
+		r.comps = append(r.comps, &scene.Circle{CX: x + iw/2, CY: cy, R: float64(math.Min(ih, 14) * 0.28), Fill: r.th.Bg, Stroke: col, SW: 2})
 	case e.icon == "roundRect":
 		r.comps = append(r.comps, &scene.Rect{X: x, Y: cy - ih/2, W: iw, H: ih, R: math.Min(iw, ih) / 4, Fill: col})
 	case e.icon == "rect":

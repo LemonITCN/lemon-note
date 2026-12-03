@@ -2,6 +2,7 @@ package rough
 
 import (
 	"errors"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strconv"
 )
@@ -291,19 +292,19 @@ func Normalize(segs []Segment) []Segment {
 			} else {
 				x1, y1 = cx, cy
 			}
-			cx1 := cx + 2*(x1-cx)/3
-			cy1 := cy + 2*(y1-cy)/3
-			cx2 := x + 2*(x1-x)/3
-			cy2 := y + 2*(y1-y)/3
+			cx1 := cx + float64(2*(x1-cx))/3
+			cy1 := cy + float64(2*(y1-cy))/3
+			cx2 := x + float64(2*(x1-x))/3
+			cy2 := y + float64(2*(y1-y))/3
 			out = append(out, Segment{'C', []float64{cx1, cy1, cx2, cy2, x, y}})
 			lcx, lcy = x1, y1
 			cx, cy = x, y
 		case 'Q':
 			x1, y1, x, y := d[0], d[1], d[2], d[3]
-			cx1 := cx + 2*(x1-cx)/3
-			cy1 := cy + 2*(y1-cy)/3
-			cx2 := x + 2*(x1-x)/3
-			cy2 := y + 2*(y1-y)/3
+			cx1 := cx + float64(2*(x1-cx))/3
+			cy1 := cy + float64(2*(y1-cy))/3
+			cx2 := x + float64(2*(x1-x))/3
+			cy2 := y + float64(2*(y1-y))/3
 			out = append(out, Segment{'C', []float64{cx1, cy1, cx2, cy2, x, y}})
 			lcx, lcy = x1, y1
 			cx, cy = x, y
@@ -330,7 +331,7 @@ func Normalize(segs []Segment) []Segment {
 }
 
 func rotateXY(x, y, a float64) (float64, float64) {
-	return x*Cos(a) - y*Sin(a), x*Sin(a) + y*Cos(a)
+	return float64(x*Cos(a)) - float64(y*Sin(a)), float64(x*Sin(a)) + float64(y*Cos(a))
 }
 
 // toFixed9 与 parseFloat(v.toFixed(9)) 相同。
@@ -340,7 +341,7 @@ func toFixed9(v float64) float64 {
 }
 
 func arcToCubicCurves(x1, y1, x2, y2, r1, r2, angle, large, sweep float64, recursive *[4]float64, depth int) [][]float64 {
-	angleRad := (math.Pi * angle) / 180
+	angleRad := (float64(math.Pi * angle)) / 180
 	var params [][2]float64
 	var f1, f2, cx, cy float64
 	if recursive != nil {
@@ -350,25 +351,25 @@ func arcToCubicCurves(x1, y1, x2, y2, r1, r2, angle, large, sweep float64, recur
 		x2, y2 = rotateXY(x2, y2, -angleRad)
 		x := (x1 - x2) / 2
 		y := (y1 - y2) / 2
-		h := (x*x)/(r1*r1) + (y*y)/(r2*r2)
+		h := (float64(x*x))/(float64(r1*r1)) + (float64(y*y))/(float64(r2*r2))
 		if h > 1 {
 			h = math.Sqrt(h)
-			r1 = h * r1
-			r2 = h * r2
+			r1 = float64(h * r1)
+			r2 = float64(h * r2)
 		}
 		sgn := 1.0
 		if large == sweep {
 			sgn = -1
 		}
-		r1Pow := r1 * r1
-		r2Pow := r2 * r2
-		left := r1Pow*r2Pow - r1Pow*y*y - r2Pow*x*x
-		right := r1Pow*y*y + r2Pow*x*x
-		k := sgn * math.Sqrt(math.Abs(left/right))
-		cx = k*r1*y/r2 + (x1+x2)/2
-		cy = k*-r2*x/r1 + (y1+y2)/2
-		f1 = math.Asin(toFixed9((y1 - cy) / r2))
-		f2 = math.Asin(toFixed9((y2 - cy) / r2))
+		r1Pow := float64(r1 * r1)
+		r2Pow := float64(r2 * r2)
+		left := float64(r1Pow*r2Pow) - float64(float64(r1Pow*y)*y) - float64(float64(r2Pow*x)*x)
+		right := float64(float64(r1Pow*y)*y) + float64(float64(r2Pow*x)*x)
+		k := float64(sgn * math.Sqrt(math.Abs(left/right)))
+		cx = float64(float64(k*r1)*y)/r2 + (x1+x2)/2
+		cy = float64(float64(k*-r2)*x)/r1 + (y1+y2)/2
+		f1 = fmath.Asin(toFixed9((y1 - cy) / r2))
+		f2 = fmath.Asin(toFixed9((y2 - cy) / r2))
 		if x1 < cx {
 			f1 = math.Pi - f1
 		}
@@ -397,22 +398,22 @@ func arcToCubicCurves(x1, y1, x2, y2, r1, r2, angle, large, sweep float64, recur
 		} else {
 			f2 = f1 + (math.Pi*120/180)*(-1)
 		}
-		x2 = cx + r1*Cos(f2)
-		y2 = cy + r2*Sin(f2)
+		x2 = cx + float64(r1*Cos(f2))
+		y2 = cy + float64(r2*Sin(f2))
 		rest = arcToCubicCurves(x2, y2, x2old, y2old, r1, r2, angle, 0, sweep, &[4]float64{f2, f2old, cx, cy}, depth+1)
 	}
 	df = f2 - f1
 	c1, s1 := Cos(f1), Sin(f1)
 	c2, s2 := Cos(f2), Sin(f2)
-	t := math.Tan(df / 4)
-	hx := 4.0 / 3 * r1 * t
-	hy := 4.0 / 3 * r2 * t
+	t := fmath.Tan(df / 4)
+	hx := float64(float64(4.0/3*r1) * t)
+	hy := float64(float64(4.0/3*r2) * t)
 	m1 := [2]float64{x1, y1}
-	m2 := [2]float64{x1 + hx*s1, y1 - hy*c1}
-	m3 := [2]float64{x2 + hx*s2, y2 - hy*c2}
+	m2 := [2]float64{x1 + float64(hx*s1), y1 - float64(hy*c1)}
+	m3 := [2]float64{x2 + float64(hx*s2), y2 - float64(hy*c2)}
 	m4 := [2]float64{x2, y2}
-	m2[0] = 2*m1[0] - m2[0]
-	m2[1] = 2*m1[1] - m2[1]
+	m2[0] = float64(2*m1[0]) - m2[0]
+	m2[1] = float64(2*m1[1]) - m2[1]
 	params = append(params, m2, m3, m4)
 	if recursive != nil {
 		// 递归层返回点列（每 3 个点一段），由最外层统一旋转

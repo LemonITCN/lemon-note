@@ -93,7 +93,7 @@ func roundTo(v float64, n int) float64 {
 	for i := 0; i < n; i++ {
 		p *= 10
 	}
-	return float64(int64(v*p+0.5)) / p
+	return float64(int64(float64(v*p)+0.5)) / p
 }
 
 // paintAttr 写 fill/stroke 属性（含不透明度）；color 为空且没有渐变时写 none。
@@ -261,7 +261,7 @@ func (w *svgw) text(b *strings.Builder, t *Text) {
 		if l == "" {
 			continue
 		}
-		b.WriteString(`<text x="` + FormatNum(t.X) + `" y="` + FormatNum(base+float64(i)*lh) + `" font-size="` + FormatNum(t.Size) + `"`)
+		b.WriteString(`<text x="` + FormatNum(t.X) + `" y="` + FormatNum(base+float64(float64(i)*lh)) + `" font-size="` + FormatNum(t.Size) + `"`)
 		w.paintAttr(b, "fill", t.Color, nil)
 		if f.Bold {
 			b.WriteString(` font-weight="700"`)

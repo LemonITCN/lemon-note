@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 
@@ -120,9 +121,9 @@ func (c *cart) barSlots() map[int]barSlot {
 				gapPct = length(v, 1, 30) / 100
 			}
 		}
-		cg := band * 0.2
+		cg := float64(band * 0.2)
 		if v, ok := catGap[base]; ok {
-			cg = length(v, band, band*0.2)
+			cg = length(v, band, float64(band*0.2))
 		}
 		remained := math.Max(band-cg, 1)
 		fixedSum, fixedN := 0.0, 0
@@ -136,7 +137,7 @@ func (c *cart) barSlots() map[int]barSlot {
 		autoN := n - fixedN
 		auto := 0.0
 		if autoN > 0 {
-			auto = (remained - fixedSum) / (float64(autoN) + float64(n-1)*gapPct)
+			auto = (remained - fixedSum) / (float64(autoN) + float64(float64(n-1)*gapPct))
 			auto = math.Max(auto, 1)
 		}
 		widths := make([]float64, n)
@@ -156,11 +157,11 @@ func (c *cart) barSlots() map[int]barSlot {
 			avg += w
 		}
 		avg /= float64(max(n, 1))
-		gap := avg * gapPct
+		gap := float64(avg * gapPct)
 		for _, w := range widths {
 			total += w
 		}
-		total += gap * float64(n-1)
+		total += float64(gap * float64(n-1))
 		x := -total / 2
 		for i, g := range groups {
 			for _, s := range g.series {
@@ -203,7 +204,7 @@ func (c *cart) baseBand(base *axis) float64 {
 	if len(ps) <= 1 {
 		minD = math.Abs(base.span()) / 4
 	}
-	return minD * 0.8
+	return float64(minD * 0.8)
 }
 
 // styleColor 解析 itemStyle.color：字符串或线性渐变对象（相对 box 换算）。
@@ -615,29 +616,29 @@ func linePath(p *scene.PathBuilder, pts []pt, smooth float64, step string, first
 			vx, vy := nx-prevX, ny-prevY
 			dx0, dy0 := x-prevX, y-prevY
 			dx1, dy1 := nx-x, ny-y
-			lenPrev := math.Hypot(dx0, dy0)
-			lenNext := math.Hypot(dx1, dy1)
+			lenPrev := fmath.Hypot(dx0, dy0)
+			lenNext := fmath.Hypot(dx1, dy1)
 			if lenPrev+lenNext == 0 || lenPrev == 0 || lenNext == 0 {
 				cpx1, cpy1 = x, y
 				nextCpx0, nextCpy0 = x, y
 			} else {
 				ratio := lenNext / (lenNext + lenPrev)
-				nextCpx0 = x + vx*smooth*ratio
-				nextCpy0 = y + vy*smooth*ratio
+				nextCpx0 = x + float64(float64(vx*smooth)*ratio)
+				nextCpy0 = y + float64(float64(vy*smooth)*ratio)
 				nextCpx0 = math.Min(nextCpx0, math.Max(nx, x))
 				nextCpy0 = math.Min(nextCpy0, math.Max(ny, y))
 				nextCpx0 = math.Max(nextCpx0, math.Min(nx, x))
 				nextCpy0 = math.Max(nextCpy0, math.Min(ny, y))
 				vx, vy = nextCpx0-x, nextCpy0-y
-				cpx1 = x - vx*lenPrev/lenNext
-				cpy1 = y - vy*lenPrev/lenNext
+				cpx1 = x - float64(vx*lenPrev)/lenNext
+				cpy1 = y - float64(vy*lenPrev)/lenNext
 				cpx1 = math.Min(cpx1, math.Max(prevX, x))
 				cpy1 = math.Min(cpy1, math.Max(prevY, y))
 				cpx1 = math.Max(cpx1, math.Min(prevX, x))
 				cpy1 = math.Max(cpy1, math.Min(prevY, y))
 				vx, vy = x-cpx1, y-cpy1
-				nextCpx0 = x + vx*lenNext/lenPrev
-				nextCpy0 = y + vy*lenNext/lenPrev
+				nextCpx0 = x + float64(vx*lenNext)/lenPrev
+				nextCpy0 = y + float64(vy*lenNext)/lenPrev
 			}
 		}
 		p.C(cpx0, cpy0, cpx1, cpy1, x, y)
@@ -735,7 +736,7 @@ func (c *cart) drawLine(s *series, tips bool) {
 	}
 	// 点数远多于像素时按像素列抽稀（保留每列的首、末、最高、最低点，形状不变）
 	if !baseY && smooth == 0 && step == "" {
-		limit := int(math.Max(c.plot[2], 100) * 2)
+		limit := int(float64(math.Max(c.plot[2], 100) * 2))
 		for k := range segs {
 			if len(segs[k]) > limit {
 				segs[k] = decimate(segs[k])
@@ -1043,7 +1044,7 @@ func (c *cart) drawBoxplot(s *series, tips bool) {
 	if arr := asArr(s.opt["boxWidth"]); len(arr) == 2 {
 		bwMin, bwMax = length(arr[0], band, 7), length(arr[1], band, 50)
 	}
-	bw := clamp(band*0.6, bwMin, bwMax)
+	bw := clamp(float64(band*0.6), bwMin, bwMax)
 	st := getObj(s.opt, "itemStyle")
 	stroke := colorOf(st["borderColor"])
 	if stroke == "" {
@@ -1122,7 +1123,7 @@ func (c *cart) drawCandles(s *series, tips bool) {
 	r := c.r
 	base, val, baseY := c.axesOf(s)
 	band := c.baseBand(base)
-	bw := band * 0.7
+	bw := float64(band * 0.7)
 	if v, ok := s.opt["barWidth"]; ok {
 		bw = length(v, band, bw)
 	}
@@ -1208,7 +1209,7 @@ func lerpColors(cols []string, t float64) string {
 		return cols[0]
 	}
 	t = clamp(t, 0, 1)
-	f := t * float64(len(cols)-1)
+	f := float64(t * float64(len(cols)-1))
 	i := int(math.Floor(f))
 	if i >= len(cols)-1 {
 		return cols[len(cols)-1]

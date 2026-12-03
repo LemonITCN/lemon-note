@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 	"strings"
@@ -78,26 +79,26 @@ func (a *axis) px(v float64) float64 {
 			return (a.a0 + a.a1) / 2
 		}
 		if a.boundary {
-			return a.a0 + (v-float64(a.c0)+0.5)*a.span()/float64(n)
+			return a.a0 + float64((v-float64(a.c0)+0.5)*a.span())/float64(n)
 		}
 		if n == 1 {
 			return (a.a0 + a.a1) / 2
 		}
-		return a.a0 + (v-float64(a.c0))*a.span()/float64(n-1)
+		return a.a0 + float64((v-float64(a.c0))*a.span())/float64(n-1)
 	case "log":
 		if v <= 0 {
 			return math.NaN()
 		}
-		lmin, lmax := math.Log(a.min)/math.Log(a.logBase), math.Log(a.max)/math.Log(a.logBase)
+		lmin, lmax := fmath.Log(a.min)/fmath.Log(a.logBase), fmath.Log(a.max)/fmath.Log(a.logBase)
 		if lmax == lmin {
 			return a.a0
 		}
-		return a.a0 + (math.Log(v)/math.Log(a.logBase)-lmin)/(lmax-lmin)*a.span()
+		return a.a0 + float64((fmath.Log(v)/fmath.Log(a.logBase)-lmin)/(lmax-lmin)*a.span())
 	}
 	if a.max == a.min {
 		return a.a0
 	}
-	return a.a0 + (v-a.min)/(a.max-a.min)*a.span()
+	return a.a0 + float64((v-a.min)/(a.max-a.min)*a.span())
 }
 
 // band 返回类目轴每个类目占的像素宽度（非类目轴返回 0）。
@@ -284,8 +285,8 @@ func (c *cart) applyZoom() {
 		for _, a := range targets {
 			if a.kind == "category" {
 				n := len(a.cats)
-				c0 := int(math.Floor(float64(n) * start / 100))
-				c1 := int(math.Ceil(float64(n) * end / 100))
+				c0 := int(math.Floor(float64(float64(n)*start) / 100))
+				c1 := int(math.Ceil(float64(float64(n)*end) / 100))
 				if v, ok := zo["startValue"]; ok && v != nil {
 					if f := a.def.resolve(v); !math.IsNaN(f) {
 						c0 = int(f)
@@ -456,7 +457,7 @@ func (c *cart) finishExtent(a *axis) {
 	// zoom 百分比在数据范围上截取
 	if a.zoomStart >= 0 && !a.zoomed && (a.zoomStart > 0 || a.zoomEnd < 100) {
 		sp := dmax - dmin
-		a.zoomed, a.zoomMin, a.zoomMax = true, dmin+sp*a.zoomStart/100, dmin+sp*a.zoomEnd/100
+		a.zoomed, a.zoomMin, a.zoomMax = true, dmin+float64(sp*a.zoomStart)/100, dmin+float64(sp*a.zoomEnd)/100
 	}
 	if a.zoomed {
 		if !math.IsInf(a.zoomMin, 0) {
@@ -540,7 +541,7 @@ func (c *cart) computeTicks(a *axis) {
 		}
 		var keep []float64
 		for _, t := range a.ticks {
-			if t >= a.min*(1-1e-9) && t <= a.max*(1+1e-9) {
+			if t >= float64(a.min*(1-1e-9)) && t <= float64(a.max*(1+1e-9)) {
 				keep = append(keep, t)
 			}
 		}
@@ -576,10 +577,10 @@ func (c *cart) computeTicks(a *axis) {
 		ticksFor := func(split int) tickSet {
 			ts := valueTicks(a.dmin/sc, a.dmax/sc, split, a.fixMin, a.fixMax, minIv/sc, maxIv/sc)
 			if sc != 1 {
-				ts.min, ts.max = ts.min*sc, ts.max*sc
+				ts.min, ts.max = float64(ts.min*sc), float64(ts.max*sc)
 				vals := make([]float64, len(ts.vals))
 				for i, v := range ts.vals {
-					vals[i] = v * sc
+					vals[i] = float64(v * sc)
 				}
 				ts.vals = vals
 			}
@@ -682,15 +683,15 @@ func (c *cart) layout() {
 	defV := 60.0
 	gap := 12.0
 	if H < 300 {
-		defV = math.Max(24, H*0.15)
+		defV = math.Max(24, float64(H*0.15))
 		gap = 8
 	}
-	left := length(g["left"], W, W*0.1)
-	right := length(g["right"], W, W*0.1)
+	left := length(g["left"], W, float64(W*0.1))
+	right := length(g["right"], W, float64(W*0.1))
 	top := length(g["top"], H, defV)
 	bottom := length(g["bottom"], H, defV)
 	if s, ok := g["left"].(string); ok && (s == "center" || s == "auto") {
-		left = W * 0.1
+		left = float64(W * 0.1)
 	}
 	if s, ok := g["top"].(string); ok && (s == "middle" || s == "auto") {
 		top = defV
@@ -731,10 +732,10 @@ func (c *cart) layout() {
 	}
 	outer := [4]float64{left, top, W - right, H - bottom}
 	if outer[2]-outer[0] < 40 {
-		outer[0], outer[2] = W*0.1, W*0.9
+		outer[0], outer[2] = float64(W*0.1), float64(W*0.9)
 	}
 	if outer[3]-outer[1] < 40 {
-		outer[1], outer[3] = H*0.15, H*0.85
+		outer[1], outer[3] = float64(H*0.15), float64(H*0.85)
 	}
 	// 标记线末端的标签在绘图区外侧：留出位置，免得被画布边缘裁掉
 	mlRight, mlTop := c.markLineRoom()
@@ -931,7 +932,7 @@ func (c *cart) layoutXLabels(a *axis) float64 {
 				gap := 6.0
 				if maxW+gap > slot {
 					// 先试旋转：类目不多、旋转后能全部放下
-					foot := lh / math.Sin(math.Pi/4)
+					foot := lh / fmath.Sin(math.Pi/4)
 					if n <= 12 && foot+2 <= slot {
 						rot = 45
 					} else {
@@ -942,12 +943,12 @@ func (c *cart) layoutXLabels(a *axis) float64 {
 			}
 		}
 		if rot == 0 {
-			a.maxLabel = math.Max(slot*float64(a.interval)-6, 24)
+			a.maxLabel = math.Max(float64(slot*float64(a.interval))-6, 24)
 			if a.interval > 1 {
 				a.maxLabel = math.Min(a.maxLabel, 160)
 			}
 		} else {
-			a.maxLabel = math.Min(140, r.h*0.3)
+			a.maxLabel = math.Min(140, float64(r.h*0.3))
 		}
 	} else if rot == 0 && n > 1 {
 		// 数值、时间轴：标签相互挤时隔一个显示
@@ -962,11 +963,11 @@ func (c *cart) layoutXLabels(a *axis) float64 {
 		for _, l := range a.labels {
 			lines = max(lines, len(scene.Lines(l)))
 		}
-		return a.margin + lh*float64(lines)
+		return a.margin + float64(lh*float64(lines))
 	}
-	ang := math.Abs(rot) * math.Pi / 180
+	ang := float64(math.Abs(rot)*math.Pi) / 180
 	w := math.Min(maxW, a.maxLabel)
-	return a.margin + w*math.Sin(ang) + lh*math.Cos(ang)
+	return a.margin + float64(w*fmath.Sin(ang)) + float64(lh*fmath.Cos(ang))
 }
 
 func firstLine(s string) string {
@@ -993,14 +994,14 @@ func (c *cart) layoutYLabels(a *axis) float64 {
 			a.interval = int(math.Ceil((lh + 2) / slot))
 		}
 	}
-	limit := math.Max(60, r.w*0.28)
+	limit := math.Max(60, float64(r.w*0.28))
 	a.maxLabel = limit
 	if maxW > limit {
 		maxW = limit
 	}
 	if a.rotate != 0 {
-		ang := math.Abs(a.rotate) * math.Pi / 180
-		return a.margin + maxW*math.Cos(ang) + lh*math.Sin(ang)
+		ang := float64(math.Abs(a.rotate)*math.Pi) / 180
+		return a.margin + float64(maxW*fmath.Cos(ang)) + float64(lh*fmath.Sin(ang))
 	}
 	return a.margin + maxW
 }
@@ -1035,7 +1036,7 @@ func (c *cart) splitPositions(a *axis) []float64 {
 		n := a.ncat()
 		if a.boundary {
 			for i := 0; i <= n; i++ {
-				out = append(out, a.a0+float64(i)*a.span()/float64(max(n, 1)))
+				out = append(out, a.a0+float64(float64(i)*a.span())/float64(max(n, 1)))
 			}
 		} else {
 			for i := a.c0; i < a.c1; i++ {
@@ -1182,9 +1183,9 @@ func (c *cart) drawAxis(a *axis) {
 		}
 		for _, x := range pos {
 			if a.horiz {
-				r.axes = append(r.axes, &scene.Line{X1: x, Y1: a.edge, X2: x, Y2: a.edge + dir*tl, Stroke: tcol})
+				r.axes = append(r.axes, &scene.Line{X1: x, Y1: a.edge, X2: x, Y2: a.edge + float64(dir*tl), Stroke: tcol})
 			} else {
-				r.axes = append(r.axes, &scene.Line{X1: a.edge, Y1: x, X2: a.edge + dir*tl, Y2: x, Stroke: tcol})
+				r.axes = append(r.axes, &scene.Line{X1: a.edge, Y1: x, X2: a.edge + float64(dir*tl), Y2: x, Stroke: tcol})
 			}
 		}
 	}
@@ -1230,7 +1231,7 @@ func (c *cart) drawAxisLabels(a *axis) {
 			dir = -dir
 		}
 		if a.horiz {
-			t.X, t.Y = at, a.edge+dir*a.margin
+			t.X, t.Y = at, a.edge+float64(dir*a.margin)
 			if a.rotate != 0 {
 				t.Rot = -a.rotate
 				if (a.rotate > 0) == (dir > 0) {
@@ -1288,7 +1289,7 @@ func (c *cart) drawAxisName(a *axis, name string) {
 		}
 		switch loc {
 		case "middle", "center":
-			t.X, t.Y, t.Anchor = (lo+hi)/2, a.edge+dir*(a.outward+gap-a.margin+a.margin), "middle"
+			t.X, t.Y, t.Anchor = (lo+hi)/2, a.edge+float64(dir*(a.outward+gap-a.margin+a.margin)), "middle"
 			if dir > 0 {
 				t.Baseline = "top"
 			} else {
@@ -1306,7 +1307,7 @@ func (c *cart) drawAxisName(a *axis, name string) {
 		}
 		switch loc {
 		case "middle", "center":
-			t.X, t.Y, t.Anchor, t.Baseline = a.edge+dir*(a.outward+gap), (lo+hi)/2, "middle", "middle"
+			t.X, t.Y, t.Anchor, t.Baseline = a.edge+float64(dir*(a.outward+gap)), (lo+hi)/2, "middle", "middle"
 			t.Rot = -90
 			if dir > 0 {
 				t.Rot = 90
@@ -1517,7 +1518,7 @@ func (c *cart) valueAxisSegs(base *axis, baseY bool) []axisSeg {
 		reps = make([]float64, 0, maxSegs)
 		step := float64(len(uniq)) / float64(maxSegs)
 		for k := 0; k < maxSegs; k++ {
-			reps = append(reps, uniq[int(float64(k)*step)])
+			reps = append(reps, uniq[int(float64(float64(k)*step))])
 		}
 	}
 	pxs := make([]float64, len(reps))

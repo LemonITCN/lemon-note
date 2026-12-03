@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/scene"
@@ -29,7 +30,7 @@ func (rc *radarCoord) angle(i int) float64 {
 		return 0
 	}
 	// ECharts：startAngle 90 表示第一个指示器朝上，后续逆时针排列（屏幕上表现为向左转）
-	return rc.start - float64(i)*2*math.Pi/float64(n)
+	return rc.start - float64(float64(float64(i)*2)*math.Pi)/float64(n)
 }
 
 func (rc *radarCoord) point(i int, v float64) (float64, float64) {
@@ -40,7 +41,7 @@ func (rc *radarCoord) point(i int, v float64) (float64, float64) {
 	}
 	t = clamp(t, 0, 1.2)
 	a := rc.angle(i)
-	return rc.cx + rc.r*t*math.Cos(a), rc.cy + rc.r*t*math.Sin(a)
+	return rc.cx + float64(float64(rc.r*t)*fmath.Cos(a)), rc.cy + float64(float64(rc.r*t)*fmath.Sin(a))
 }
 
 func (r *renderer) radarCoords(series []*series) []*radarCoord {
@@ -58,11 +59,11 @@ func (r *renderer) radarCoords(series []*series) []*radarCoord {
 		if arr := asArr(rv); len(arr) >= 2 {
 			rv = arr[1]
 		}
-		rc.r = length(rv, size, size*0.75)
+		rc.r = length(rv, size, float64(size*0.75))
 		var k float64
 		rc.cx, rc.cy, k = r.fitRound(rc.cx, rc.cy, rc.r, has(o, "center"), getNum(o, 15, "nameGap")+r.lineH(12))
 		rc.r *= k
-		rc.start = -getNum(o, 90, "startAngle") * math.Pi / 180
+		rc.start = float64(-getNum(o, 90, "startAngle")*math.Pi) / 180
 		rc.shape = getStr(o, "polygon", "shape")
 		rc.split = int(getNum(o, 5, "splitNumber"))
 		if rc.split <= 0 || rc.split > 30 {
@@ -193,7 +194,7 @@ func (r *renderer) drawRadar(series []*series) {
 						continue
 					}
 					a := rc.angle(k)
-					r.labels = append(r.labels, &scene.Text{X: q[0] + 8*math.Cos(a), Y: q[1] + 8*math.Sin(a), S: r.labelVal(s, nil, v), Size: lsize, Color: tcol, Weight: weight,
+					r.labels = append(r.labels, &scene.Text{X: q[0] + float64(8*fmath.Cos(a)), Y: q[1] + float64(8*fmath.Sin(a)), S: r.labelVal(s, nil, v), Size: lsize, Color: tcol, Weight: weight,
 						Anchor: anchorFor(a), Baseline: "middle"})
 				}
 			}
@@ -218,14 +219,14 @@ func (r *renderer) drawRadarAxes(rc *radarCoord) {
 	ringRev := func(t float64, rev bool) *scene.PathBuilder {
 		if rc.shape == "circle" {
 			if rev {
-				return scene.P().Arc(rc.cx, rc.cy, rc.r*t, 0, -2*math.Pi, true).Z()
+				return scene.P().Arc(rc.cx, rc.cy, float64(rc.r*t), 0, -2*math.Pi, true).Z()
 			}
-			return scene.P().Arc(rc.cx, rc.cy, rc.r*t, 0, 2*math.Pi, true).Z()
+			return scene.P().Arc(rc.cx, rc.cy, float64(rc.r*t), 0, 2*math.Pi, true).Z()
 		}
 		var pts [][2]float64
 		for i := 0; i < n; i++ {
 			a := rc.angle(i)
-			pts = append(pts, [2]float64{rc.cx + rc.r*t*math.Cos(a), rc.cy + rc.r*t*math.Sin(a)})
+			pts = append(pts, [2]float64{rc.cx + float64(float64(rc.r*t)*fmath.Cos(a)), rc.cy + float64(float64(rc.r*t)*fmath.Sin(a))})
 		}
 		if rev {
 			for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
@@ -278,7 +279,7 @@ func (r *renderer) drawRadarAxes(rc *radarCoord) {
 	if getBool(o, true, "axisLine", "show") {
 		for i := 0; i < n; i++ {
 			a := rc.angle(i)
-			r.back = append(r.back, &scene.Line{X1: rc.cx, Y1: rc.cy, X2: rc.cx + rc.r*math.Cos(a), Y2: rc.cy + rc.r*math.Sin(a), Stroke: acol})
+			r.back = append(r.back, &scene.Line{X1: rc.cx, Y1: rc.cy, X2: rc.cx + float64(rc.r*fmath.Cos(a)), Y2: rc.cy + float64(rc.r*fmath.Sin(a)), Stroke: acol})
 		}
 	}
 	// 指示器名称
@@ -291,8 +292,8 @@ func (r *renderer) drawRadarAxes(rc *radarCoord) {
 		gap := getNum(o, 15, "nameGap")
 		for i, ind := range rc.ind {
 			a := rc.angle(i)
-			x := rc.cx + (rc.r+gap)*math.Cos(a)
-			y := rc.cy + (rc.r+gap)*math.Sin(a)
+			x := rc.cx + float64((rc.r+gap)*fmath.Cos(a))
+			y := rc.cy + float64((rc.r+gap)*fmath.Sin(a))
 			c := col
 			if ind.color != "" {
 				c = ind.color
@@ -302,12 +303,12 @@ func (r *renderer) drawRadarAxes(rc *radarCoord) {
 				text = applyTpl(f, tplCtx{value: ind.name, b: ind.name})
 			}
 			base := "middle"
-			if math.Sin(a) < -0.5 {
+			if fmath.Sin(a) < -0.5 {
 				base = "bottom"
-			} else if math.Sin(a) > 0.5 {
+			} else if fmath.Sin(a) > 0.5 {
 				base = "top"
 			}
-			r.axes = append(r.axes, &scene.Text{X: x, Y: y, S: text, Size: size, Color: c, Weight: weight, Anchor: anchorFor(a), Baseline: base, MaxW: math.Max(r.w*0.3, 60)})
+			r.axes = append(r.axes, &scene.Text{X: x, Y: y, S: text, Size: size, Color: c, Weight: weight, Anchor: anchorFor(a), Baseline: base, MaxW: math.Max(float64(r.w*0.3), 60)})
 		}
 	}
 }

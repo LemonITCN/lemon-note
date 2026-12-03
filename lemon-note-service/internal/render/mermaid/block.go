@@ -278,7 +278,7 @@ func (bm *blockModel) render(c *ctx) *scene.Scene {
 		colW := 40.0
 		for _, it := range g.items {
 			sp := min(it.span, cols)
-			colW = math.Max(colW, (it.w-float64(sp-1)*blkGap)/float64(sp))
+			colW = math.Max(colW, (it.w-float64(float64(sp-1)*blkGap))/float64(sp))
 		}
 		// 按行排
 		x, row := 0, 0
@@ -291,9 +291,9 @@ func (bm *blockModel) render(c *ctx) *scene.Scene {
 				row++
 				rowH = append(rowH, 0)
 			}
-			it.x = float64(x) * (colW + blkGap)
+			it.x = float64(float64(x) * (colW + blkGap))
 			it.y = float64(row)
-			w := float64(sp)*colW + float64(sp-1)*blkGap
+			w := float64(float64(sp)*colW) + float64(float64(sp-1)*blkGap)
 			if it.kind == "node" {
 				it.w = w // 块撑满所占的格子（同 mermaid）
 			} else if it.kind == "group" {
@@ -317,7 +317,7 @@ func (bm *blockModel) render(c *ctx) *scene.Scene {
 				it.h = math.Max(it.h, rowH[r])
 			}
 		}
-		g.w = float64(cols)*colW + float64(cols-1)*blkGap
+		g.w = float64(float64(cols)*colW) + float64(float64(cols-1)*blkGap)
 		g.h = acc - blkGap
 		if g != bm.root {
 			g.w += 2 * blkPad

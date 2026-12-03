@@ -422,7 +422,7 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 			boxTitleH = m.LineH(13) + 6
 		}
 	}
-	y0 := boxTitleH + boxPad*0.5
+	y0 := boxTitleH + float64(boxPad*0.5)
 	b := scene.New(0, 0, "")
 	var back []scene.Item // 背景（rect 块、box 分组），最先画
 	var mid []scene.Item  // 生命线
@@ -455,9 +455,9 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 			return x[i]
 		}
 		if toRight {
-			return x[i] + 5 + float64(k-1)*5
+			return x[i] + 5 + float64(float64(k-1)*5)
 		}
-		return x[i] - 5 + float64(k-1)*5
+		return x[i] - 5 + float64(float64(k-1)*5)
 	}
 	type block struct {
 		kind, text string
@@ -553,9 +553,9 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 					// 消息让目标激活：箭头落在新激活条的外沿
 					k := float64(len(acts[ev.to].starts))
 					if toRight {
-						x2 = x[ev.to] - 5 + 5*k
+						x2 = x[ev.to] - 5 + float64(5*k)
 					} else {
-						x2 = x[ev.to] + 5 + 5*k
+						x2 = x[ev.to] + 5 + float64(5*k)
 					}
 				}
 				pts := []pt{{x1, y}, {x2, y}}
@@ -614,7 +614,7 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 			default:
 				i, j := min(ev.from, ev.to), max(ev.from, ev.to)
 				if i == j {
-					w = math.Max(w, p.actors[i].w*0.8)
+					w = math.Max(w, float64(p.actors[i].w*0.8))
 					nx = x[i] - w/2
 				} else {
 					w = math.Max(w, x[j]-x[i]+40)
@@ -676,7 +676,7 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 		if hi < 0 {
 			lo, hi = 0, n-1
 		}
-		inset := float64(bl.depth) * 8
+		inset := float64(float64(bl.depth) * 8)
 		bx0 := x[lo] - p.actors[lo].w/2 - 10 + inset
 		bx1 := x[hi] + p.actors[hi].w/2 + 10 - inset
 		// 块里有自调用消息或右侧注释时，右边适当放宽
@@ -712,7 +712,7 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 	}
 	// 激活条
 	for _, a := range activations {
-		ax := x[a.actor] - 5 + float64(a.level)*5
+		ax := x[a.actor] - 5 + float64(float64(a.level)*5)
 		h := math.Max(a.y1-a.y0, 6)
 		mid = append(mid, &scene.Rect{X: ax, Y: a.y0, W: 10, H: h, Fill: d.ActivationFill, Stroke: d.ActivationStroke, SW: 1})
 	}

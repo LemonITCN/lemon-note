@@ -156,7 +156,7 @@ func (c *ctx) layoutMD(text string, size, maxW float64) *mdBlock {
 	for _, w := range blk.widths {
 		blk.w = math.Max(blk.w, w)
 	}
-	blk.h = float64(len(blk.lines)) * m.LineH(size)
+	blk.h = float64(float64(len(blk.lines)) * m.LineH(size))
 	return blk
 }
 

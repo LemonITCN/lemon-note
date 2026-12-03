@@ -2,6 +2,7 @@ package chart
 
 import (
 	"encoding/json"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"os"
 	"path/filepath"
@@ -404,7 +405,7 @@ func TestLargeData(t *testing.T) {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString("[" + fmtPlain(float64(i)) + "," + fmtPlain(math.Sin(float64(i)/500)*100) + "]")
+		b.WriteString("[" + fmtPlain(float64(i)) + "," + fmtPlain(fmath.Sin(float64(i)/500)*100) + "]")
 	}
 	b.WriteString(`]}]}}`)
 	c, err := Prepare(json.RawMessage(b.String()))

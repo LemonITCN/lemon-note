@@ -73,7 +73,7 @@ type layouter struct {
 
 // isWideRune 判断字体里没有、要交给界面字体画的字是不是中日韩等宽字。
 func (l *layouter) fallbackWidth(s string, fs float64) float64 {
-	return l.m.Width(s, scene.Font{Size: fs * l.size}) / l.size
+	return l.m.Width(s, scene.Font{Size: float64(fs * l.size)}) / l.size
 }
 
 // symbolWidth 返回符号的宽度（根 em，不含斜体修正）。
@@ -83,7 +83,7 @@ func (l *layouter) symbolWidth(n *dnode, fs float64) float64 {
 	var fb strings.Builder
 	for _, r := range n.text {
 		if m, ok := fm[r]; ok {
-			w += advanceOf(n.font, r, m) * fs
+			w += float64(advanceOf(n.font, r, m) * fs)
 		} else {
 			fb.WriteRune(r)
 		}
@@ -126,11 +126,11 @@ func (l *layouter) width0(n *dnode, fs float64) float64 {
 		fs *= sizingFactor(n.classes) // \tiny、\Huge 等字号命令把 sizing 类直接加在符号上
 		w := l.symbolWidth(n, fs)
 		if n.italic > 0 {
-			w += n.italic * fs
+			w += float64(n.italic * fs)
 		}
-		return w + (num(n.st.marginLeft)+num(n.st.marginRight))*fs
+		return w + float64((num(n.st.marginLeft)+num(n.st.marginRight))*fs)
 	}
-	f := fs * sizingFactor(n.classes)
+	f := float64(fs * sizingFactor(n.classes))
 	content := 0.0
 	switch {
 	case n.hasClass("vlist-t"):
@@ -139,7 +139,7 @@ func (l *layouter) width0(n *dnode, fs float64) float64 {
 		}
 	case n.hasClass("vlist"):
 		for _, wrap := range n.children {
-			x := (num(wrap.st.marginLeft) + num(wrap.st.marginRight)) * f
+			x := float64((num(wrap.st.marginLeft) + num(wrap.st.marginRight)) * f)
 			for _, c := range wrap.children {
 				x += l.width(c, f)
 			}
@@ -156,13 +156,13 @@ func (l *layouter) width0(n *dnode, fs float64) float64 {
 		content = 0
 	}
 	if n.hasClass("nulldelimiter") {
-		content = 0.12 * f
+		content = float64(0.12 * f)
 	}
 	if isSet(n.st.width) {
-		content = n.st.width * f
+		content = float64(n.st.width * f)
 	}
 	if isSet(n.st.minWidth) {
-		content = math.Max(content, n.st.minWidth*f)
+		content = math.Max(content, float64(n.st.minWidth*f))
 	}
 	extra := num(n.st.paddingLeft)
 	for _, c := range n.classes {
@@ -180,7 +180,7 @@ func (l *layouter) width0(n *dnode, fs float64) float64 {
 	if n.hasClass("cancel-lap") {
 		extra += -0.4
 	}
-	return content + extra*f
+	return content + float64(extra*f)
 }
 
 // 文字对齐方式（vlist 里各行在单元格里的对齐）。
@@ -243,32 +243,32 @@ func (l *layouter) place(n *dnode, x, base, fs, align, avail float64, color stri
 	case kSymbol:
 		return l.placeSymbol(n, x, base, fs, color)
 	}
-	f := fs * sizingFactor(n.classes)
+	f := float64(fs * sizingFactor(n.classes))
 	w := l.width(n, fs)
 	// 相对定位与竖直对齐
 	if isSet(n.st.top) {
-		base += n.st.top * f
+		base += float64(n.st.top * f)
 	}
 	if isSet(n.st.bottom) {
-		base -= n.st.bottom * f
+		base -= float64(n.st.bottom * f)
 	}
 	if isSet(n.st.verticalAlign) {
-		base -= n.st.verticalAlign * f
+		base -= float64(n.st.verticalAlign * f)
 	}
 	if n.hasClass("accent-body") && isSet(n.st.left) {
-		x += n.st.left * f
+		x += float64(n.st.left * f)
 	}
-	ml := num(n.st.marginLeft) * f
+	ml := float64(num(n.st.marginLeft) * f)
 	if n.hasClass("root") {
-		ml += 0.2777777778 * f
+		ml += float64(0.2777777778 * f)
 	}
 	if n.hasClass("cancel-lap") {
-		ml += -0.2 * f
+		ml += float64(-0.2 * f)
 	}
-	padL := num(n.st.paddingLeft) * f
+	padL := float64(num(n.st.paddingLeft) * f)
 	for _, c := range n.classes {
 		if p, ok := classPad[c]; ok {
-			padL += p[0] * f
+			padL += float64(p[0] * f)
 		}
 	}
 	cx := x + ml + padL
@@ -284,7 +284,7 @@ func (l *layouter) place(n *dnode, x, base, fs, align, avail float64, color stri
 		childAlign = alignRight
 	}
 	// 盒子本身的宽度（百分比宽度的元素取可用宽度）
-	boxW := w - (num(n.st.marginLeft)+num(n.st.marginRight))*f
+	boxW := w - float64((num(n.st.marginLeft)+num(n.st.marginRight))*f)
 	if isPercentWidth(n) && !math.IsNaN(avail) {
 		boxW = math.Max(avail, boxW)
 	}
@@ -297,21 +297,21 @@ func (l *layouter) place(n *dnode, x, base, fs, align, avail float64, color stri
 	case n.hasClass("pstrut"), n.hasClass("strut"), n.hasClass("vlist-s"), n.hasClass("nulldelimiter"):
 		return w
 	case n.hasClass("frac-line"), n.hasClass("overline-line"), n.hasClass("underline-line"), n.hasClass("hline"), n.hasClass("hdashline"):
-		t := num(n.st.borderBottomWidth) * f
+		t := float64(num(n.st.borderBottomWidth) * f)
 		l.rect(cx, base-t, boxW, t, color, n.hasClass("hdashline"))
 		return w
 	case n.hasClass("rule"):
-		rw := num(n.st.borderRightWidth) * f
-		rh := num(n.st.borderTopWidth) * f
+		rw := float64(num(n.st.borderRightWidth) * f)
+		rh := float64(num(n.st.borderTopWidth) * f)
 		l.rect(cx, base-rh, rw, rh, color, false)
 		return w
 	case n.hasClass("vertical-separator"):
-		bw := num(n.st.borderRightWidth) * f
-		h := num(n.st.height) * f
+		bw := float64(num(n.st.borderRightWidth) * f)
+		h := float64(num(n.st.height) * f)
 		l.rect(cx, base-h, bw, h, color, n.st.borderRightDashed)
 		return w
 	case n.hasClass("sout"):
-		t := 0.08 * f
+		t := float64(0.08 * f)
 		l.rect(cx, base-t, boxW, t, color, false)
 		return w
 	case n.hasClass("stretchy") && (n.hasClass("fbox") || n.hasClass("fcolorbox") || n.hasClass("colorbox") || n.hasClass("angl")):
@@ -335,17 +335,17 @@ func (l *layouter) place(n *dnode, x, base, fs, align, avail float64, color stri
 	}
 	// SVG 图形：盒子的下边在基线上（空的行内块）
 	if len(n.children) > 0 && n.children[0].kind == kSvg {
-		h := num(n.st.height) * f
+		h := float64(num(n.st.height) * f)
 		bw := boxW
 		if isSet(n.st.width) {
-			bw = n.st.width * f
+			bw = float64(n.st.width * f)
 		}
 		l.placeSvg(n.children[0].svg, cx, base-h, bw, h, f, color)
 		return w
 	}
 	if n.hasClass("stretchy") {
 		// 两段 / 三段拼起来的伸缩图形
-		top := base - num(n.st.height)*f
+		top := base - float64(num(n.st.height)*f)
 		for _, c := range n.children {
 			if len(c.children) == 0 || c.children[0].kind != kSvg {
 				continue
@@ -353,21 +353,21 @@ func (l *layouter) place(n *dnode, x, base, fs, align, avail float64, color stri
 			var x0, cw float64
 			switch {
 			case c.hasClass("halfarrow-left"):
-				x0, cw = 0, 0.502*boxW
+				x0, cw = 0, float64(0.502*boxW)
 			case c.hasClass("halfarrow-right"):
-				x0, cw = boxW-0.502*boxW, 0.502*boxW
+				x0, cw = boxW-float64(0.502*boxW), float64(0.502*boxW)
 			case c.hasClass("brace-left"):
-				x0, cw = 0, 0.251*boxW
+				x0, cw = 0, float64(0.251*boxW)
 			case c.hasClass("brace-center"):
-				x0, cw = 0.25*boxW, 0.5*boxW
+				x0, cw = float64(0.25*boxW), float64(0.5*boxW)
 			case c.hasClass("brace-right"):
-				x0, cw = boxW-0.251*boxW, 0.251*boxW
+				x0, cw = boxW-float64(0.251*boxW), float64(0.251*boxW)
 			}
 			ccol := color
 			if c.st.color != "" {
 				ccol = c.st.color
 			}
-			l.placeSvg(c.children[0].svg, cx+x0, top, cw, num(c.st.height)*f, f, ccol)
+			l.placeSvg(c.children[0].svg, cx+x0, top, cw, float64(num(c.st.height)*f), f, ccol)
 		}
 		return w
 	}
@@ -404,21 +404,21 @@ func (l *layouter) placeVListRow(row *dnode, x, base, f, align float64, color st
 				}
 				elems = append(elems, c)
 			}
-			ml := num(wrap.st.marginLeft) * f
-			mr := num(wrap.st.marginRight) * f
+			ml := float64(num(wrap.st.marginLeft) * f)
+			mr := float64(num(wrap.st.marginRight) * f)
 			inner := cellW - ml - mr
 			if isSet(wrap.st.widthMinus) {
-				inner = cellW - wrap.st.widthMinus*f
+				inner = cellW - float64(wrap.st.widthMinus*f)
 			}
 			ew := 0.0
 			for _, e := range elems {
 				ew += l.width(e, f)
 			}
-			ex := x + ml + wAlign*(inner-ew)
+			ex := x + ml + float64(wAlign*(inner-ew))
 			if isPercentWidthRow(elems) {
 				ex = x + ml
 			}
-			eb := base + (num(wrap.st.top)+pstrut)*f
+			eb := base + float64((num(wrap.st.top)+pstrut)*f)
 			for _, e := range elems {
 				ex += l.place(e, ex, eb, f, wAlign, inner, wcol)
 			}
@@ -433,7 +433,7 @@ func isPercentWidthRow(elems []*dnode) bool {
 func (l *layouter) placeSymbol(n *dnode, x, base, fs float64, color string) float64 {
 	fs *= sizingFactor(n.classes)
 	start := x
-	x += num(n.st.marginLeft) * fs
+	x += float64(num(n.st.marginLeft) * fs)
 	fm := fd().metrics[n.font]
 	col := l.resolveColor(color)
 	draw := !isTransparent(color)
@@ -447,8 +447,8 @@ func (l *layouter) placeSymbol(n *dnode, x, base, fs float64, color string) floa
 		s := fb.String()
 		fw := l.fallbackWidth(s, fs)
 		if draw {
-			l.items = append(l.items, &scene.Text{X: fbX * px, Y: base * px, S: s, Size: fs * px, Color: col})
-			l.addInk(fbX*px, (base-0.88*fs)*px, (fbX+fw)*px, (base+0.12*fs)*px)
+			l.items = append(l.items, &scene.Text{X: float64(fbX * px), Y: float64(base * px), S: s, Size: float64(fs * px), Color: col})
+			l.addInk(float64(fbX*px), float64((base-float64(0.88*fs))*px), float64((fbX+fw)*px), float64((base+float64(0.12*fs))*px))
 		}
 		x = fbX + fw
 		fb.Reset()
@@ -469,17 +469,17 @@ func (l *layouter) placeSymbol(n *dnode, x, base, fs float64, color string) floa
 				if _, have := l.glyphs[name]; !have {
 					l.glyphs[name] = append([]scene.Seg(nil), segs...)
 				}
-				l.items = append(l.items, &scene.Glyph{G: name, X: x * px, Y: base * px, Size: fs * px, Fill: col})
-				l.addInk(x*px, (base-m.height*fs)*px, (x+math.Max(m.width, advanceOf(n.font, r, m))*fs)*px, (base+m.depth*fs)*px)
+				l.items = append(l.items, &scene.Glyph{G: name, X: float64(x * px), Y: float64(base * px), Size: float64(fs * px), Fill: col})
+				l.addInk(float64(x*px), float64((base-float64(m.height*fs))*px), float64((x+float64(math.Max(m.width, advanceOf(n.font, r, m))*fs))*px), float64((base+float64(m.depth*fs))*px))
 			}
 		}
-		x += advanceOf(n.font, r, m) * fs
+		x += float64(advanceOf(n.font, r, m) * fs)
 	}
 	flush()
 	if n.italic > 0 {
-		x += n.italic * fs
+		x += float64(n.italic * fs)
 	}
-	x += num(n.st.marginRight) * fs
+	x += float64(num(n.st.marginRight) * fs)
 	return x - start
 }
 
@@ -491,25 +491,25 @@ func (l *layouter) rect(x, y, w, h float64, color string, dashed bool) {
 	col := l.resolveColor(color)
 	if dashed {
 		// 虚线：按 CSS 的 dashed 边框画成一串短矩形（段长约 3 倍线宽）
-		seg := math.Max(h*3, 0.06)
-		for xx := x; xx < x+w; xx += 2 * seg {
+		seg := math.Max(float64(h*3), 0.06)
+		for xx := x; xx < x+w; xx += float64(2 * seg) {
 			sw := math.Min(seg, x+w-xx)
-			l.items = append(l.items, &scene.Rect{X: xx * px, Y: y * px, W: sw * px, H: h * px, Fill: col})
+			l.items = append(l.items, &scene.Rect{X: float64(xx * px), Y: float64(y * px), W: float64(sw * px), H: float64(h * px), Fill: col})
 		}
 	} else {
-		l.items = append(l.items, &scene.Rect{X: x * px, Y: y * px, W: w * px, H: h * px, Fill: col})
+		l.items = append(l.items, &scene.Rect{X: float64(x * px), Y: float64(y * px), W: float64(w * px), H: float64(h * px), Fill: col})
 	}
-	l.addInk(x*px, y*px, (x+w)*px, (y+h)*px)
+	l.addInk(float64(x*px), float64(y*px), float64((x+w)*px), float64((y+h)*px))
 }
 
 // placeBox 画 \fbox / \colorbox / \fcolorbox / \angl 的框。
 func (l *layouter) placeBox(n *dnode, x, base, f, w float64, color string) {
-	h := num(n.st.height) * f
+	h := float64(num(n.st.height) * f)
 	top := base - h
 	if n.st.backgroundColor != "" && !isTransparent(color) {
 		px := l.size
-		l.items = append(l.items, &scene.Rect{X: x * px, Y: top * px, W: w * px, H: h * px, Fill: l.resolveColor(n.st.backgroundColor)})
-		l.addInk(x*px, top*px, (x+w)*px, (top+h)*px)
+		l.items = append(l.items, &scene.Rect{X: float64(x * px), Y: float64(top * px), W: float64(w * px), H: float64(h * px), Fill: l.resolveColor(n.st.backgroundColor)})
+		l.addInk(float64(x*px), float64(top*px), float64((x+w)*px), float64((top+h)*px))
 	}
 	bc := color
 	if n.st.borderColor != "" {
@@ -538,8 +538,8 @@ func (l *layouter) placeBox(n *dnode, x, base, f, w float64, color string) {
 	}
 	l.rect(x, top, w, bw, bc, false)
 	l.rect(x, top+h-bw, w, bw, bc, false)
-	l.rect(x, top+bw, bw, h-2*bw, bc, false)
-	l.rect(x+w-bw, top+bw, bw, h-2*bw, bc, false)
+	l.rect(x, top+bw, bw, h-float64(2*bw), bc, false)
+	l.rect(x+w-bw, top+bw, bw, h-float64(2*bw), bc, false)
 }
 
 // placeSvg 把 viewBox 里的路径按 preserveAspectRatio 缩放进盒子 (x, y, w, h)（根 em），超出盒子的部分裁掉。
@@ -551,10 +551,10 @@ func (l *layouter) placeSvg(s *svgData, x, y, w, h, f float64, color string) {
 	col := l.resolveColor(color)
 	if len(s.lines) > 0 {
 		for _, ln := range s.lines {
-			l.items = append(l.items, &scene.Line{X1: (x + ln[0]*w) * px, Y1: (y + ln[1]*h) * px, X2: (x + ln[2]*w) * px,
-				Y2: (y + ln[3]*h) * px, Stroke: col, SW: s.lineW * f * px})
+			l.items = append(l.items, &scene.Line{X1: float64((x + float64(ln[0]*w)) * px), Y1: float64((y + float64(ln[1]*h)) * px), X2: float64((x + float64(ln[2]*w)) * px),
+				Y2: float64((y + float64(ln[3]*h)) * px), Stroke: col, SW: float64(float64(s.lineW*f) * px)})
 		}
-		l.addInk(x*px, y*px, (x+w)*px, (y+h)*px)
+		l.addInk(float64(x*px), float64(y*px), float64((x+w)*px), float64((y+h)*px))
 		return
 	}
 	vbW, vbH := s.vb[2], s.vb[3]
@@ -571,15 +571,15 @@ func (l *layouter) placeSvg(s *svgData, x, y, w, h, f float64, color string) {
 		sx, sy = k, k
 		switch {
 		case strings.HasPrefix(s.par, "xMid"):
-			tx += (w - vbW*k) / 2
+			tx += (w - float64(vbW*k)) / 2
 		case strings.HasPrefix(s.par, "xMax"):
-			tx += w - vbW*k
+			tx += w - float64(vbW*k)
 		}
 		switch {
 		case strings.HasSuffix(s.par, "YMid"):
-			ty += (h - vbH*k) / 2
+			ty += (h - float64(vbH*k)) / 2
 		case strings.HasSuffix(s.par, "YMax"):
-			ty += h - vbH*k
+			ty += h - float64(vbH*k)
 		}
 	}
 	for _, segs := range s.paths {
@@ -590,8 +590,8 @@ func (l *layouter) placeSvg(s *svgData, x, y, w, h, f float64, color string) {
 		for i, sg := range segs {
 			d[i].Op = sg.Op
 			for k := 0; k+1 < sg.N(); k += 2 {
-				d[i].V[k] = (tx + (sg.V[k]-s.vb[0])*sx) * px
-				d[i].V[k+1] = (ty + (sg.V[k+1]-s.vb[1])*sy) * px
+				d[i].V[k] = float64((tx + float64((sg.V[k]-s.vb[0])*sx)) * px)
+				d[i].V[k+1] = float64((ty + float64((sg.V[k+1]-s.vb[1])*sy)) * px)
 			}
 		}
 		p := &scene.Path{D: d, Fill: col}
@@ -599,7 +599,7 @@ func (l *layouter) placeSvg(s *svgData, x, y, w, h, f float64, color string) {
 		if !ok {
 			continue
 		}
-		bx0, by0, bx1, by1 := x*px, y*px, (x+w)*px, (y+h)*px
+		bx0, by0, bx1, by1 := float64(x*px), float64(y*px), float64((x+w)*px), float64((y+h)*px)
 		if x0 < bx0-0.01 || y0 < by0-0.01 || x1 > bx1+0.01 || y1 > by1+0.01 {
 			clip := [4]float64{bx0, by0, bx1 - bx0, by1 - by0}
 			l.items = append(l.items, &scene.Group{Clip: &clip, Items: []scene.Item{p}})

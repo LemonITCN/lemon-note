@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 
@@ -19,7 +20,7 @@ func (r *renderer) drawGauge(s *series) {
 	cx := length(asArrAt(o["center"], 0), W, W/2)
 	cy := length(asArrAt(o["center"], 1), H, H/2)
 	size := math.Min(W, H) / 2
-	rad := length(o["radius"], size, size*0.75)
+	rad := length(o["radius"], size, float64(size*0.75))
 	var k float64
 	cx, cy, k = r.fitRound(cx, cy, rad, has(o, "center"), 0)
 	rad *= k
@@ -35,8 +36,8 @@ func (r *renderer) drawGauge(s *series) {
 		split = 10
 	}
 	// 屏幕角度（弧度）：数学角取负；顺时针时角度递增
-	sa := -start * math.Pi / 180
-	ea := -end * math.Pi / 180
+	sa := float64(-start*math.Pi) / 180
+	ea := float64(-end*math.Pi) / 180
 	if clockwise {
 		for ea <= sa {
 			ea += 2 * math.Pi
@@ -51,7 +52,7 @@ func (r *renderer) drawGauge(s *series) {
 	}
 	angleOf := func(v float64) float64 {
 		t := clamp((v-minV)/(maxV-minV), 0, 1)
-		return sa + (ea-sa)*t
+		return sa + float64((ea-sa)*t)
 	}
 	arc := func(r0, r1, a0, a1 float64) *scene.PathBuilder {
 		if a1 < a0 {
@@ -87,8 +88,8 @@ func (r *renderer) drawGauge(s *series) {
 			if st.at <= prev {
 				continue
 			}
-			a0 := sa + (ea-sa)*prev
-			a1 := sa + (ea-sa)*st.at
+			a0 := sa + float64((ea-sa)*prev)
+			a1 := sa + float64((ea-sa)*st.at)
 			r.back = append(r.back, &scene.Path{D: arc(rad-aw, rad, a0, a1).D, Fill: st.color})
 			prev = st.at
 		}
@@ -127,17 +128,17 @@ func (r *renderer) drawGauge(s *series) {
 	}
 	inner := rad - aw
 	radial := func(a, r0, r1 float64) (float64, float64, float64, float64) {
-		return cx + r0*math.Cos(a), cy + r0*math.Sin(a), cx + r1*math.Cos(a), cy + r1*math.Sin(a)
+		return cx + float64(r0*fmath.Cos(a)), cy + float64(r0*fmath.Sin(a)), cx + float64(r1*fmath.Cos(a)), cy + float64(r1*fmath.Sin(a))
 	}
 	for i := 0; i <= split; i++ {
-		a := sa + (ea-sa)*float64(i)/float64(split)
+		a := sa + float64((ea-sa)*float64(i))/float64(split)
 		if getBool(sl, true, "show") {
 			x1, y1, x2, y2 := radial(a, inner-slDist, inner-slDist-slLen)
 			r.axes = append(r.axes, &scene.Line{X1: x1, Y1: y1, X2: x2, Y2: y2, Stroke: slCol, SW: slW})
 		}
 		if i < split && getBool(tk, true, "show") {
 			for k := 1; k < tkSplit; k++ {
-				ta := a + (ea-sa)/float64(split)*float64(k)/float64(tkSplit)
+				ta := a + float64((ea-sa)/float64(split)*float64(k))/float64(tkSplit)
 				x1, y1, x2, y2 := radial(ta, inner-tkDist, inner-tkDist-tkLen)
 				r.axes = append(r.axes, &scene.Line{X1: x1, Y1: y1, X2: x2, Y2: y2, Stroke: tkCol, SW: getNum(tk, 1, "lineStyle", "width")})
 			}
@@ -154,8 +155,8 @@ func (r *renderer) drawGauge(s *series) {
 			if fullCircle && i == split {
 				break
 			}
-			v := minV + (maxV-minV)*float64(i)/float64(split)
-			a := sa + (ea-sa)*float64(i)/float64(split)
+			v := minV + float64((maxV-minV)*float64(i))/float64(split)
+			a := sa + float64((ea-sa)*float64(i))/float64(split)
 			text := fmtNum(roundTo(v, 6))
 			if s.nf.set() {
 				text = s.nf.one(v)
@@ -170,7 +171,7 @@ func (r *renderer) drawGauge(s *series) {
 			if isAutoColor(lb["color"]) {
 				c = colorAt(v)
 			}
-			r.axes = append(r.axes, &scene.Text{X: cx + lr*math.Cos(a), Y: cy + lr*math.Sin(a), S: text, Size: size, Color: c, Weight: weight,
+			r.axes = append(r.axes, &scene.Text{X: cx + float64(lr*fmath.Cos(a)), Y: cy + float64(lr*fmath.Sin(a)), S: text, Size: size, Color: c, Weight: weight,
 				Anchor: "middle", Baseline: "middle"})
 		}
 	}
@@ -180,7 +181,7 @@ func (r *renderer) drawGauge(s *series) {
 	pw := getNum(prog, aw, "width")
 	ptr := getObj(o, "pointer")
 	showPtr := getBool(ptr, true, "show")
-	plen := length(ptr["length"], rad, rad*0.6)
+	plen := length(ptr["length"], rad, float64(rad*0.6))
 	pwid := getNum(ptr, 6, "width")
 	n := 0
 	for _, it := range s.items {
@@ -212,7 +213,7 @@ func (r *renderer) drawGauge(s *series) {
 		if showProg {
 			pr := rad
 			if n > 1 {
-				pr = rad - float64(idx)*(pw+2)
+				pr = rad - float64(float64(idx)*(pw+2))
 			}
 			p := &scene.Path{D: arc(pr-pw, pr, sa, a).D, Fill: col}
 			p.Tip = tip
@@ -223,10 +224,10 @@ func (r *renderer) drawGauge(s *series) {
 			if pc == "" || isAutoColor(get(ptr, "itemStyle", "color")) {
 				pc = col
 			}
-			tx, ty := cx+plen*math.Cos(a), cy+plen*math.Sin(a)
-			nx, ny := -math.Sin(a), math.Cos(a)
-			bx, by := cx-plen*0.08*math.Cos(a), cy-plen*0.08*math.Sin(a)
-			p := scene.P().M(tx, ty).L(cx+nx*pwid/2, cy+ny*pwid/2).L(bx, by).L(cx-nx*pwid/2, cy-ny*pwid/2).Z()
+			tx, ty := cx+float64(plen*fmath.Cos(a)), cy+float64(plen*fmath.Sin(a))
+			nx, ny := -fmath.Sin(a), fmath.Cos(a)
+			bx, by := cx-float64(float64(plen*0.08)*fmath.Cos(a)), cy-float64(float64(plen*0.08)*fmath.Sin(a))
+			p := scene.P().M(tx, ty).L(cx+float64(nx*pwid)/2, cy+float64(ny*pwid)/2).L(bx, by).L(cx-float64(nx*pwid)/2, cy-float64(ny*pwid)/2).Z()
 			el := &scene.Path{D: p.D, Fill: pc, Join: "round"}
 			el.Tip = tip
 			r.mid = append(r.mid, el)
@@ -273,11 +274,11 @@ func isAutoColor(v any) bool {
 // offsetCenter 解析 [x, y] 偏移（百分比相对半径）；多个数据项默认水平错开，避免文字重叠。
 func offsetCenter(v any, rad, defX, defY float64, n, idx int) (float64, float64) {
 	if arr := asArr(v); len(arr) >= 2 {
-		return length(arr[0], rad, defX*rad), length(arr[1], rad, defY*rad)
+		return length(arr[0], rad, float64(defX*rad)), length(arr[1], rad, float64(defY*rad))
 	}
-	x := defX * rad
+	x := float64(defX * rad)
 	if n > 1 {
-		x = (float64(idx) - float64(n-1)/2) * rad * 0.6
+		x = float64(float64((float64(idx)-float64(n-1)/2)*rad) * 0.6)
 	}
-	return x, defY * rad
+	return x, float64(defY * rad)
 }

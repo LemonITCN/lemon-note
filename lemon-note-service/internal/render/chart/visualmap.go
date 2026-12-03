@@ -191,7 +191,7 @@ func (vm *vmap) buildPieces(r *renderer) {
 	step := (vm.max - vm.min) / float64(n)
 	prec := precisionOf(roundTo(step, 6))
 	for i := 0; i < n; i++ {
-		lo := vm.min + step*float64(i)
+		lo := vm.min + float64(step*float64(i))
 		hi := lo + step
 		pc := piece{lo: lo, hi: hi, hasLo: true, hasHi: true, loIn: true, hiIn: i == n-1, color: lerpColors(vm.inColors, frac(i, n))}
 		pc.label = fmtFixed(lo, prec) + " - " + fmtFixed(hi, prec)
@@ -326,7 +326,7 @@ func (vm *vmap) sizeOf(s *series, it *item) (float64, bool) {
 	if vm.max > vm.min {
 		t = clamp((v-vm.min)/(vm.max-vm.min), 0, 1)
 	}
-	return vm.sizeRange[0] + (vm.sizeRange[1]-vm.sizeRange[0])*t, true
+	return vm.sizeRange[0] + float64((vm.sizeRange[1]-vm.sizeRange[0])*t), true
 }
 
 func (r *renderer) drawVisualMaps() {

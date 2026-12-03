@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 	"strings"
@@ -116,7 +117,7 @@ func (r *renderer) twopiComponent(comp []int, adj [][]int, rootName string) {
 		sp := span[v]
 		a := sp[0]
 		for _, c := range children[v] {
-			w := (sp[1] - sp[0]) * leaves[c] / leaves[v]
+			w := float64((sp[1]-sp[0])*leaves[c]) / leaves[v]
 			span[c] = [2]float64{a, a + w}
 			angle[c] = a + w/2
 			a += w
@@ -127,7 +128,7 @@ func (r *renderer) twopiComponent(comp []int, adj [][]int, rootName string) {
 	for _, v := range order {
 		maxD = max(maxD, depth[v])
 	}
-	sep := math.Max(0.1, num(strings.Fields(plainValue(r.root["ranksep"]) + " 1")[0], 1)) * inch
+	sep := float64(math.Max(0.1, num(strings.Fields(plainValue(r.root["ranksep"]) + " 1")[0], 1)) * inch)
 	levelR := make([]float64, maxD+1)
 	maxRad := make([]float64, maxD+1)
 	for _, v := range order {
@@ -156,7 +157,7 @@ func (r *renderer) twopiComponent(comp []int, adj [][]int, rootName string) {
 			need := a.radius() + r.nodes[ring[j]].radius() + 6
 			if gapAng < math.Pi {
 				// 弦长 2R sin(θ/2) ≥ need
-				rr = math.Max(rr, need/(2*math.Sin(gapAng/2)))
+				rr = math.Max(rr, need/(float64(2*fmath.Sin(gapAng/2))))
 			}
 		}
 		levelR[d] = rr
@@ -164,8 +165,8 @@ func (r *renderer) twopiComponent(comp []int, adj [][]int, rootName string) {
 	for _, v := range order {
 		d := depth[v]
 		a := angle[v]
-		r.nodes[v].x = levelR[d] * math.Cos(a)
-		r.nodes[v].y = levelR[d] * math.Sin(a)
+		r.nodes[v].x = float64(levelR[d] * fmath.Cos(a))
+		r.nodes[v].y = float64(levelR[d] * fmath.Sin(a))
 	}
 	r.overlapNodes(comp, 4)
 }

@@ -325,10 +325,10 @@ func calculateSize(m measurement, o *options) float64 {
 			scale *= uo.sizeMultiplier / o.sizeMultiplier
 		}
 	}
-	return math.Min(m.number*scale, o.maxSize)
+	return math.Min(float64(m.number*scale), o.maxSize)
 }
 
 // makeEm 与 KaTeX 一致：样式里的 em 值保留 4 位小数。
 func makeEm(v float64) float64 {
-	return math.Round(v*1e4) / 1e4
+	return math.Round(float64(v*1e4)) / 1e4
 }

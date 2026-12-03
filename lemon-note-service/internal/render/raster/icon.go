@@ -22,6 +22,6 @@ func IconPNG(name string, size float64, color string, scale float64) ([]byte, in
 	sc := scene.New(size, size, "")
 	sc.Add(icons.Draw(name, 0, 0, size, color)...)
 	b, err := PNG(sc, Options{Scale: scale})
-	px := int(size*scale + 0.999)
+	px := int(float64(size*scale) + 0.999)
 	return b, px, err
 }

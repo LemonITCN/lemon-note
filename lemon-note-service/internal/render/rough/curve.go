@@ -9,7 +9,7 @@ func dist(a, b Point) float64 { return math.Sqrt(distSq(a, b)) }
 func distSq(a, b Point) float64 { return sq(a[0]-b[0]) + sq(a[1]-b[1]) }
 
 func lerp(a, b Point, t float64) Point {
-	return Point{a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t}
+	return Point{a[0] + float64((b[0]-a[0])*t), a[1] + float64((b[1]-a[1])*t)}
 }
 
 func distanceToSegmentSq(p, v, w Point) float64 {
@@ -17,20 +17,20 @@ func distanceToSegmentSq(p, v, w Point) float64 {
 	if l2 == 0 {
 		return distSq(p, v)
 	}
-	t := ((p[0]-v[0])*(w[0]-v[0]) + (p[1]-v[1])*(w[1]-v[1])) / l2
+	t := (float64((p[0]-v[0])*(w[0]-v[0])) + float64((p[1]-v[1])*(w[1]-v[1]))) / l2
 	t = math.Max(0, math.Min(1, t))
 	return distSq(p, lerp(v, w, t))
 }
 
 func flatness(points []Point, off int) float64 {
 	p1, p2, p3, p4 := points[off], points[off+1], points[off+2], points[off+3]
-	ux := 3*p2[0] - 2*p1[0] - p4[0]
+	ux := float64(3*p2[0]) - float64(2*p1[0]) - p4[0]
 	ux *= ux
-	uy := 3*p2[1] - 2*p1[1] - p4[1]
+	uy := float64(3*p2[1]) - float64(2*p1[1]) - p4[1]
 	uy *= uy
-	vx := 3*p3[0] - 2*p4[0] - p1[0]
+	vx := float64(3*p3[0]) - float64(2*p4[0]) - p1[0]
 	vx *= vx
-	vy := 3*p3[1] - 2*p4[1] - p1[1]
+	vy := float64(3*p3[1]) - float64(2*p4[1]) - p1[1]
 	vy *= vy
 	if ux < vx {
 		ux = vx
@@ -132,8 +132,8 @@ func CurveToBezier(in []Point, tightness float64) []Point {
 	out = append(out, pts[0])
 	for i := 1; i+2 < len(pts); i++ {
 		v := pts[i]
-		b1 := Point{v[0] + (s*pts[i+1][0]-s*pts[i-1][0])/6, v[1] + (s*pts[i+1][1]-s*pts[i-1][1])/6}
-		b2 := Point{pts[i+1][0] + (s*pts[i][0]-s*pts[i+2][0])/6, pts[i+1][1] + (s*pts[i][1]-s*pts[i+2][1])/6}
+		b1 := Point{v[0] + (float64(s*pts[i+1][0])-float64(s*pts[i-1][0]))/6, v[1] + (float64(s*pts[i+1][1])-float64(s*pts[i-1][1]))/6}
+		b2 := Point{pts[i+1][0] + (float64(s*pts[i][0])-float64(s*pts[i+2][0]))/6, pts[i+1][1] + (float64(s*pts[i][1])-float64(s*pts[i+2][1]))/6}
 		b3 := Point{pts[i+1][0], pts[i+1][1]}
 		out = append(out, b1, b2, b3)
 	}

@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 )
@@ -114,7 +115,7 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 			rootB = b
 		}
 	}
-	mindist := num(r.root["mindist"], 1.0) * inch * 0.4
+	mindist := float64(float64(num(r.root["mindist"], 1.0)*inch) * 0.4)
 	cb := make([]*circoBlock, len(blocks))
 	for b, blk := range blocks {
 		cb[b] = &circoBlock{nodes: blk, children: map[int][]int{}}
@@ -143,7 +144,7 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 		blk.order = circleOrder(blk.nodes, adj, parentCut[b])
 		circ := 0.0
 		for _, v := range blk.order {
-			circ += 2*r.nodes[v].radius() + mindist
+			circ += float64(2*r.nodes[v].radius()) + mindist
 		}
 		k := len(blk.order)
 		if k == 2 {
@@ -154,7 +155,7 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 			// 相邻两点的弦长不小于两者半径之和加间距
 			for i := 0; i < k; i++ {
 				a, c := r.nodes[blk.order[i]], r.nodes[blk.order[(i+1)%k]]
-				blk.radius = math.Max(blk.radius, (a.radius()+c.radius()+mindist)/(2*math.Sin(math.Pi/float64(k))))
+				blk.radius = math.Max(blk.radius, (a.radius()+c.radius()+mindist)/(float64(2*fmath.Sin(math.Pi/float64(k)))))
 			}
 		}
 	}
@@ -171,7 +172,7 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 		for _, v := range blk.order {
 			e = math.Max(e, blk.radius+r.nodes[v].radius())
 			for _, c := range blk.children[v] {
-				e = math.Max(e, blk.radius+2*extent(c))
+				e = math.Max(e, blk.radius+float64(2*extent(c)))
 			}
 		}
 		ext[b] = e
@@ -184,14 +185,14 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 		// 按节点大小分配圆周（大的节点占的角度多）
 		total := 0.0
 		for _, v := range blk.order {
-			total += 2*r.nodes[v].radius() + mindist
+			total += float64(2*r.nodes[v].radius()) + mindist
 		}
 		ang := startAng
 		angles := make([]float64, k)
 		for i, v := range blk.order {
-			share := (2*r.nodes[v].radius() + mindist) / total * 2 * math.Pi
+			share := float64(float64((float64(2*r.nodes[v].radius())+mindist)/total*2) * math.Pi)
 			if i > 0 {
-				prev := (2*r.nodes[blk.order[i-1]].radius() + mindist) / total * 2 * math.Pi
+				prev := float64(float64((float64(2*r.nodes[blk.order[i-1]].radius())+mindist)/total*2) * math.Pi)
 				ang += (prev + share) / 2
 			}
 			angles[i] = ang
@@ -200,7 +201,7 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 			if i == 0 && parentCut[b] >= 0 {
 				continue // 割点已放好
 			}
-			pos[v] = pt{center[0] + blk.radius*math.Cos(angles[i]), center[1] + blk.radius*math.Sin(angles[i])}
+			pos[v] = pt{center[0] + float64(blk.radius*fmath.Cos(angles[i])), center[1] + float64(blk.radius*fmath.Sin(angles[i]))}
 		}
 		for i, v := range blk.order {
 			ch := blk.children[v]
@@ -216,9 +217,9 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 				rc := math.Max(cb[c].radius, 1)
 				e, dist := extent(c), rc
 				if len(cb[c].order) == 2 {
-					e, dist = math.Max(extent(c)-rc, 1), 2*rc
+					e, dist = math.Max(extent(c)-rc, 1), float64(2*rc)
 				}
-				want[j] = 2 * math.Asin(math.Min(1, e*1.2/dist))
+				want[j] = float64(2 * fmath.Asin(math.Min(1, float64(e*1.2)/dist)))
 				sum += want[j]
 			}
 			limit := 1.5 * math.Pi
@@ -229,19 +230,19 @@ func (r *renderer) circoComponent(comp []int, adj [][]int) {
 			if sum > limit {
 				scale = limit / sum
 			}
-			a := out - sum*scale/2
+			a := out - float64(sum*scale)/2
 			for j, c := range ch {
-				dir := a + want[j]*scale/2
-				a += want[j] * scale
+				dir := a + float64(want[j]*scale)/2
+				a += float64(want[j] * scale)
 				if len(ch) == 1 {
 					dir = out
 				}
 				d := cb[c].radius
 				cp := pos[v]
-				cc := pt{cp[0] + d*math.Cos(dir), cp[1] + d*math.Sin(dir)}
+				cc := pt{cp[0] + float64(d*fmath.Cos(dir)), cp[1] + float64(d*fmath.Sin(dir))}
 				// 割点在子块圆上：指向割点的角度
 				// 圆心推远后子块的圆不再经过割点，割点之外的节点照样从这个角度起排在圆上
-				back := math.Atan2(cp[1]-cc[1], cp[0]-cc[0])
+				back := fmath.Atan2(cp[1]-cc[1], cp[0]-cc[0])
 				placeBlock(c, cc, back)
 			}
 		}

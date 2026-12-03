@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 	"strings"
@@ -86,7 +87,7 @@ func (r *renderer) colorTree(s *series, ns []*tnode, parent string, levels []any
 				}
 			} else if len(ns) > 1 {
 				t := float64(i) / float64(len(ns)-1)
-				col = scene.Lighten(parent, 0.08+0.22*t)
+				col = scene.Lighten(parent, 0.08+float64(0.22*t))
 			} else {
 				col = scene.Lighten(parent, 0.12)
 			}
@@ -107,10 +108,10 @@ func squarify(values []float64, x, y, w, h float64) [][4]float64 {
 	if total <= 0 || w <= 0 || h <= 0 {
 		return out
 	}
-	scale := w * h / total
+	scale := float64(w*h) / total
 	areas := make([]float64, len(values))
 	for i, v := range values {
-		areas[i] = v * scale
+		areas[i] = float64(v * scale)
 	}
 	worst := func(row []float64, side float64) float64 {
 		s, rmax, rmin := 0.0, 0.0, math.Inf(1)
@@ -122,7 +123,7 @@ func squarify(values []float64, x, y, w, h float64) [][4]float64 {
 		if s == 0 || rmin == 0 {
 			return math.Inf(1)
 		}
-		return math.Max(side*side*rmax/(s*s), s*s/(side*side*rmin))
+		return math.Max(float64(float64(side*side)*rmax)/(float64(s*s)), float64(s*s)/(float64(float64(side*side)*rmin)))
 	}
 	i := 0
 	for i < len(areas) {
@@ -166,8 +167,8 @@ func (r *renderer) drawTreemap(s *series) {
 	r.drawn = true
 	o := s.opt
 	W, H := r.w, r.h
-	bw := length(o["width"], W, W*0.8)
-	bh := length(o["height"], H, H*0.8)
+	bw := length(o["width"], W, float64(W*0.8))
+	bh := length(o["height"], H, float64(H*0.8))
 	bx := placeH(o, W, bw, "center")
 	by := placeV(o, H, bh, "middle")
 	if by < r.usedTop+6 {
@@ -197,7 +198,7 @@ func (r *renderer) drawTreemap(s *series) {
 		rects := squarify(vals, x, y, w, h)
 		for i, n := range ns {
 			rc := rects[i]
-			if rc[2]*rc[3] < visibleMin || rc[2] < 1 || rc[3] < 1 {
+			if float64(rc[2]*rc[3]) < visibleMin || rc[2] < 1 || rc[3] < 1 {
 				continue
 			}
 			var lv obj
@@ -247,7 +248,7 @@ func (r *renderer) drawTreemap(s *series) {
 				r.labels = append(r.labels, &scene.Text{X: rc[0] + 5, Y: rc[1] + hh/2, S: n.name, Size: size, Color: col, Weight: weight, Baseline: "middle", MaxW: math.Max(rc[2]-10, 0)})
 				top = hh
 			}
-			walk(n.children, rc[0]+inset, rc[1]+inset+top, rc[2]-2*inset, rc[3]-2*inset-top)
+			walk(n.children, rc[0]+inset, rc[1]+inset+top, rc[2]-float64(2*inset), rc[3]-float64(2*inset)-top)
 		}
 	}
 	walk(roots, bx, by, bw, bh)
@@ -287,15 +288,15 @@ func (r *renderer) drawSunburst(s *series) {
 	cx := length(asArrAt(o["center"], 0), W, W/2)
 	cy := length(asArrAt(o["center"], 1), H, H/2)
 	size := math.Min(W, H) / 2
-	r0, r1 := 0.0, size*0.75
+	r0, r1 := 0.0, float64(size*0.75)
 	if arr := asArr(o["radius"]); len(arr) >= 2 {
-		r0, r1 = length(arr[0], size, 0), length(arr[1], size, size*0.75)
+		r0, r1 = length(arr[0], size, 0), length(arr[1], size, float64(size*0.75))
 	} else if v, ok := o["radius"]; ok && v != nil {
-		r1 = length(v, size, size*0.75)
+		r1 = length(v, size, float64(size*0.75))
 	}
 	var k float64
 	cx, cy, k = r.fitRound(cx, cy, r1, has(o, "center"), 0)
-	r0, r1 = r0*k, r1*k
+	r0, r1 = float64(r0*k), float64(r1*k)
 	roots := buildTree(s.items, nil, 0, getStr(o, "desc", "sort"))
 	if len(roots) == 0 {
 		return
@@ -318,7 +319,7 @@ func (r *renderer) drawSunburst(s *series) {
 		return
 	}
 	dr := (r1 - r0) / float64(height)
-	start := -getNum(o, 90, "startAngle") * math.Pi / 180
+	start := float64(-getNum(o, 90, "startAngle")*math.Pi) / 180
 	dir := 1.0
 	if !getBool(o, true, "clockwise") {
 		dir = -1
@@ -337,11 +338,11 @@ func (r *renderer) drawSunburst(s *series) {
 			if total <= 0 {
 				return
 			}
-			span := (a1 - a0) * n.v / total
+			span := float64((a1-a0)*n.v) / total
 			b0, b1 := a, a+span
 			a = b1
 			lo, hi := math.Min(b0, b1), math.Max(b0, b1)
-			ir := r0 + dr*float64(n.depth)
+			ir := r0 + float64(dr*float64(n.depth))
 			or := ir + dr
 			var lv obj
 			if n.depth+1 < len(levels) {
@@ -367,7 +368,7 @@ func (r *renderer) drawSunburst(s *series) {
 				for _, c := range n.children {
 					sum += c.v
 				}
-				walk(n.children, b0, b0+(b1-b0)*math.Min(1, sum/math.Max(n.v, 1e-12)), sum)
+				walk(n.children, b0, b0+float64((b1-b0)*math.Min(1, sum/math.Max(n.v, 1e-12))), sum)
 			}
 		}
 	}
@@ -375,7 +376,7 @@ func (r *renderer) drawSunburst(s *series) {
 	for _, n := range roots {
 		total += n.v
 	}
-	walk(roots, start, start+dir*2*math.Pi, total)
+	walk(roots, start, start+float64(float64(dir*2)*math.Pi), total)
 }
 
 func (r *renderer) sunburstLabel(n *tnode, lb obj, cx, cy, ir, or, a0, a1 float64) {
@@ -386,21 +387,21 @@ func (r *renderer) sunburstLabel(n *tnode, lb obj, cx, cy, ir, or, a0, a1 float6
 	mid := (a0 + a1) / 2
 	lr := (ir + or) / 2
 	if ir == 0 {
-		lr = or * 0.55
+		lr = float64(or * 0.55)
 	}
 	lh := r.lineH(size)
 	// 扇形在标签半径处的弧长要放得下一行字
-	if (a1-a0)*lr < lh*0.9 && a1-a0 < 2*math.Pi-1e-6 {
+	if float64((a1-a0)*lr) < float64(lh*0.9) && a1-a0 < 2*math.Pi-1e-6 {
 		return
 	}
 	avail := or - ir - 6
 	if ir == 0 {
-		avail = or*0.9 - 6
+		avail = float64(or*0.9) - 6
 	}
 	if avail < 14 {
 		return
 	}
-	rot := mid * 180 / math.Pi
+	rot := float64(mid*180) / math.Pi
 	anchor := "middle"
 	rotate := lb["rotate"]
 	if s, ok := rotate.(string); ok && s == "tangential" {
@@ -420,6 +421,6 @@ func (r *renderer) sunburstLabel(n *tnode, lb obj, cx, cy, ir, or, a0, a1 float6
 	if a1-a0 >= 2*math.Pi-1e-6 {
 		rot = 0
 	}
-	r.labels = append(r.labels, &scene.Text{X: cx + lr*math.Cos(mid), Y: cy + lr*math.Sin(mid), S: n.name, Size: size, Color: col, Weight: weight,
+	r.labels = append(r.labels, &scene.Text{X: cx + float64(lr*fmath.Cos(mid)), Y: cy + float64(lr*fmath.Sin(mid)), S: n.name, Size: size, Color: col, Weight: weight,
 		Anchor: anchor, Baseline: "middle", Rot: rot, MaxW: avail})
 }

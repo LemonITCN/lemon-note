@@ -7,6 +7,7 @@
 package graph
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"sort"
 )
@@ -52,7 +53,7 @@ const (
 )
 
 // Radius 是按连接数给的显示半径（与 linkindex 的口径一致：4 + 2√度数）。
-func Radius(degree int) float64 { return 4 + 2*math.Sqrt(float64(degree)) }
+func Radius(degree int) float64 { return 4 + float64(2*math.Sqrt(float64(degree))) }
 
 // Layout 布局。边里引用了不存在的节点时忽略那条边；自环与重复边忽略。
 func Layout(nodes []Node, edges []Edge, o Options) Result {
@@ -198,9 +199,9 @@ func solve(g *level, init []bool, p params) {
 					continue
 				}
 				pi := parent[i]
-				a := float64(i) * 2.399963229728653 // 黄金角
-				g.x[i] = c.x[pi] + math.Cos(a)*g.r[i]
-				g.y[i] = c.y[pi] + math.Sin(a)*g.r[i]
+				a := float64(float64(i) * 2.399963229728653) // 黄金角
+				g.x[i] = c.x[pi] + float64(fmath.Cos(a)*g.r[i])
+				g.y[i] = c.y[pi] + float64(fmath.Sin(a)*g.r[i])
 			}
 			q := p
 			q.iters = max(40, p.iters/4)
@@ -227,9 +228,9 @@ func solve(g *level, init []bool, p params) {
 			for _, ab := range [2][2]int{{e[0], e[1]}, {e[1], e[0]}} {
 				a, b := ab[0], ab[1]
 				if !init[a] && init[b] {
-					ang := float64(a) * 2.399963229728653
-					g.x[a] = g.x[b] + math.Cos(ang)*(g.r[a]+g.r[b]+defLinkDist/2)
-					g.y[a] = g.y[b] + math.Sin(ang)*(g.r[a]+g.r[b]+defLinkDist/2)
+					ang := float64(float64(a) * 2.399963229728653)
+					g.x[a] = g.x[b] + float64(fmath.Cos(ang)*(g.r[a]+g.r[b]+defLinkDist/2))
+					g.y[a] = g.y[b] + float64(fmath.Sin(ang)*(g.r[a]+g.r[b]+defLinkDist/2))
 					init[a] = true
 				}
 			}
@@ -240,10 +241,10 @@ func solve(g *level, init []bool, p params) {
 		if init[i] {
 			continue
 		}
-		rad := 10 * math.Sqrt(0.5+float64(j))
-		a := float64(j) * math.Pi * (3 - math.Sqrt(5))
-		g.x[i] = cx + rad*math.Cos(a)
-		g.y[i] = cy + rad*math.Sin(a)
+		rad := float64(10 * math.Sqrt(0.5+float64(j)))
+		a := float64(float64(float64(j)*math.Pi) * (3 - math.Sqrt(5)))
+		g.x[i] = cx + float64(rad*fmath.Cos(a))
+		g.y[i] = cy + float64(rad*fmath.Sin(a))
 		j++
 	}
 	alpha := 1.0
@@ -291,7 +292,7 @@ func coarsen(g *level) (*level, []int) {
 		if best >= 0 {
 			parent[best] = id
 			w += g.weight[best]
-			r = math.Sqrt(r*r + g.r[best]*g.r[best])
+			r = math.Sqrt(float64(r*r) + float64(g.r[best]*g.r[best]))
 		}
 		c.weight = append(c.weight, w)
 		c.r = append(c.r, r)
@@ -342,7 +343,7 @@ func simulate(g *level, p params, alpha0 float64, recenter bool) {
 	for i, e := range g.edges {
 		strength[i] = 1 / math.Min(count[e[0]], count[e[1]])
 		bias[i] = count[e[0]] / (count[e[0]] + count[e[1]])
-		dist[i] = p.link + (g.r[e[0]]+g.r[e[1]])*0.5*(math.Sqrt(g.weight[e[0]])+math.Sqrt(g.weight[e[1]]))/2
+		dist[i] = p.link + float64(float64((g.r[e[0]]+g.r[e[1]])*0.5)*(math.Sqrt(g.weight[e[0]])+math.Sqrt(g.weight[e[1]])))/2
 	}
 	anyFixed := false
 	var fx, fy float64
@@ -360,16 +361,16 @@ func simulate(g *level, p params, alpha0 float64, recenter bool) {
 		fy /= nf
 	}
 	alphaMin := 0.001
-	decay := 1 - math.Pow(alphaMin, 1/float64(p.iters))
+	decay := 1 - fmath.Pow(alphaMin, 1/float64(p.iters))
 	alpha := alpha0
 	rnd := uint32(1)
 	jiggle := func() float64 { // 确定性的极小扰动（重合点分开用）
 		rnd = rnd*1664525 + 1013904223
-		return (float64(rnd)/4294967296 - 0.5) * 1e-6
+		return float64((float64(rnd)/4294967296 - 0.5) * 1e-6)
 	}
 	qt := &quadTree{}
 	for it := 0; it < p.iters && alpha >= alphaMin; it++ {
-		alpha += (0 - alpha) * decay
+		alpha += float64((0 - alpha) * decay)
 		// 连线
 		for i, e := range g.edges {
 			a, b := e[0], e[1]
@@ -381,17 +382,17 @@ func simulate(g *level, p params, alpha0 float64, recenter bool) {
 			if dy == 0 {
 				dy = jiggle()
 			}
-			l := math.Sqrt(dx*dx + dy*dy)
-			l = (l - dist[i]) / l * alpha * strength[i]
+			l := math.Sqrt(float64(dx*dx) + float64(dy*dy))
+			l = float64(float64((l-dist[i])/l*alpha) * strength[i])
 			dx *= l
 			dy *= l
 			if !g.fixed[b] {
-				vx[b] -= dx * bias[i]
-				vy[b] -= dy * bias[i]
+				vx[b] -= float64(dx * bias[i])
+				vy[b] -= float64(dy * bias[i])
 			}
 			if !g.fixed[a] {
-				vx[a] += dx * (1 - bias[i])
-				vy[a] += dy * (1 - bias[i])
+				vx[a] += float64(dx * (1 - bias[i]))
+				vy[a] += float64(dy * (1 - bias[i]))
 			}
 		}
 		// 多体斥力（Barnes–Hut）
@@ -400,7 +401,7 @@ func simulate(g *level, p params, alpha0 float64, recenter bool) {
 			if g.fixed[i] {
 				continue
 			}
-			ax, ay := qt.force(i, g.x[i], g.y[i], p.charge*alpha, jiggle)
+			ax, ay := qt.force(i, g.x[i], g.y[i], float64(p.charge*alpha), jiggle)
 			vx[i] += ax
 			vy[i] += ay
 		}
@@ -413,8 +414,8 @@ func simulate(g *level, p params, alpha0 float64, recenter bool) {
 			if g.fixed[i] {
 				continue
 			}
-			vx[i] += (cx - g.x[i]) * p.gravity * alpha
-			vy[i] += (cy - g.y[i]) * p.gravity * alpha
+			vx[i] += float64(float64((cx-g.x[i])*p.gravity) * alpha)
+			vy[i] += float64(float64((cy-g.y[i])*p.gravity) * alpha)
 		}
 		// 位置更新
 		for i := 0; i < n; i++ {
@@ -452,7 +453,7 @@ func collide(g *level, strength float64) {
 	for _, r := range g.r {
 		maxR = math.Max(maxR, r)
 	}
-	cell := 2*maxR + 4
+	cell := float64(2*maxR) + 4
 	if cell <= 0 {
 		return
 	}
@@ -472,24 +473,24 @@ func collide(g *level, strength float64) {
 					}
 					rr := g.r[i] + g.r[j] + 2
 					ddx, ddy := g.x[j]-g.x[i], g.y[j]-g.y[i]
-					d2 := ddx*ddx + ddy*ddy
-					if d2 >= rr*rr {
+					d2 := float64(ddx*ddx) + float64(ddy*ddy)
+					if d2 >= float64(rr*rr) {
 						continue
 					}
 					d := math.Sqrt(d2)
 					if d == 0 {
-						ddx, d = 1e-3*float64(j-i), 1e-3*float64(j-i)
+						ddx, d = float64(1e-3*float64(j-i)), float64(1e-3*float64(j-i))
 					}
-					push := (rr - d) / d * strength * 0.5
-					ox, oy := ddx*push, ddy*push
+					push := float64(float64((rr-d)/d*strength) * 0.5)
+					ox, oy := float64(ddx*push), float64(ddy*push)
 					switch {
 					case g.fixed[i] && g.fixed[j]:
 					case g.fixed[i]:
-						g.x[j] += 2 * ox
-						g.y[j] += 2 * oy
+						g.x[j] += float64(2 * ox)
+						g.y[j] += float64(2 * oy)
 					case g.fixed[j]:
-						g.x[i] -= 2 * ox
-						g.y[i] -= 2 * oy
+						g.x[i] -= float64(2 * ox)
+						g.y[i] -= float64(2 * oy)
 					default:
 						g.x[j] += ox
 						g.y[j] += oy

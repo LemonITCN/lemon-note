@@ -8,6 +8,7 @@ package graphviz
 
 import (
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 
@@ -131,8 +132,8 @@ func (r *renderer) edgeLabelCenter(ge *gedge, eg edgeGeom, tb *textBlock) pt {
 		nx, ny = -nx, -ny
 	}
 	// 让文字框刚好不碰线
-	off := math.Abs(nx)*tb.w/2 + math.Abs(ny)*tb.h/2 + 3
-	return pt{mid[0] + nx*off, mid[1] + ny*off}
+	off := float64(math.Abs(nx)*tb.w)/2 + float64(math.Abs(ny)*tb.h)/2 + 3
+	return pt{mid[0] + float64(nx*off), mid[1] + float64(ny*off)}
 }
 
 func flattenPath(d []scene.Seg) []pt {
@@ -148,13 +149,13 @@ func nearestOnPolyline(poly []pt, p pt) pt {
 	for i := 1; i < len(poly); i++ {
 		a, b := poly[i-1], poly[i]
 		dx, dy := b[0]-a[0], b[1]-a[1]
-		l2 := dx*dx + dy*dy
+		l2 := float64(dx*dx) + float64(dy*dy)
 		t := 0.0
 		if l2 > 0 {
-			t = math.Max(0, math.Min(1, ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2))
+			t = math.Max(0, math.Min(1, (float64((p[0]-a[0])*dx)+float64((p[1]-a[1])*dy))/l2))
 		}
-		q := pt{a[0] + t*dx, a[1] + t*dy}
-		if d := math.Hypot(q[0]-p[0], q[1]-p[1]); d < bestD {
+		q := pt{a[0] + float64(t*dx), a[1] + float64(t*dy)}
+		if d := fmath.Hypot(q[0]-p[0], q[1]-p[1]); d < bestD {
 			best, bestD = q, d
 		}
 	}
@@ -165,15 +166,15 @@ func nearestOnPolyline(poly []pt, p pt) pt {
 func pointAtHalf(poly []pt) (pt, [2]float64) {
 	total := 0.0
 	for i := 1; i < len(poly); i++ {
-		total += math.Hypot(poly[i][0]-poly[i-1][0], poly[i][1]-poly[i-1][1])
+		total += fmath.Hypot(poly[i][0]-poly[i-1][0], poly[i][1]-poly[i-1][1])
 	}
 	half := total / 2
 	for i := 1; i < len(poly); i++ {
-		l := math.Hypot(poly[i][0]-poly[i-1][0], poly[i][1]-poly[i-1][1])
+		l := fmath.Hypot(poly[i][0]-poly[i-1][0], poly[i][1]-poly[i-1][1])
 		if half <= l && l > 0 {
 			t := half / l
 			ux, uy := (poly[i][0]-poly[i-1][0])/l, (poly[i][1]-poly[i-1][1])/l
-			return pt{poly[i-1][0] + ux*l*t, poly[i-1][1] + uy*l*t}, [2]float64{ux, uy}
+			return pt{poly[i-1][0] + float64(float64(ux*l)*t), poly[i-1][1] + float64(float64(uy*l)*t)}, [2]float64{ux, uy}
 		}
 		half -= l
 	}
@@ -242,7 +243,7 @@ func (r *renderer) assemble() *scene.Scene {
 				if ge.label != nil {
 					// 与 label 错开：放在线的另一侧
 					mid, _ := pointAtHalf(flattenPath(eg.path))
-					p.xlab = pt{2*mid[0] - p.xlab[0], 2*mid[1] - p.xlab[1]}
+					p.xlab = pt{float64(2*mid[0]) - p.xlab[0], float64(2*mid[1]) - p.xlab[1]}
 				}
 				tbBox(&box, p.xlab, ge.xlabel)
 			}
@@ -298,7 +299,7 @@ func (r *renderer) assemble() *scene.Scene {
 	if hasColor(r.root, "bgcolor") {
 		bg = r.color(r.root["bgcolor"], "")
 	}
-	sc := scene.New(math.Ceil(W*100)/100, math.Ceil(H*100)/100, bg)
+	sc := scene.New(math.Ceil(float64(W*100))/100, math.Ceil(float64(H*100))/100, bg)
 	dx := (W-cw)/2 - box.x0
 	dy := top - box.y0
 	r.placeClusterTitles(pe2paths(pe))
@@ -423,4 +424,4 @@ func (r *renderer) placeClusterTitles(paths [][]pt) {
 	}
 }
 
-func round2(v float64) float64 { return math.Round(v*100) / 100 }
+func round2(v float64) float64 { return math.Round(float64(v*100)) / 100 }

@@ -793,7 +793,7 @@ func (f *flowchart) nodeStyle(c *ctx, n *fnode) fstyled {
 // nodeSize 按形状算节点尺寸（文字已折好行）。
 func (c *ctx) nodeSize(kind string, tw, th float64) (float64, float64) {
 	padX, padY := 15.0, 9.0
-	w, h := tw+2*padX, th+2*padY
+	w, h := tw+float64(2*padX), th+float64(2*padY)
 	h = math.Max(h, 36)
 	switch kind {
 	case "circle":
@@ -818,7 +818,7 @@ func (c *ctx) nodeSize(kind string, tw, th float64) (float64, float64) {
 		return w + 16, h
 	case "cyl":
 		ry := math.Max(4, math.Min(10, w/2/(2.5+w/50)))
-		return w, h + 2*ry
+		return w, h + float64(2*ry)
 	case "doc":
 		return w, h + 10
 	case "start", "stop":
@@ -826,8 +826,8 @@ func (c *ctx) nodeSize(kind string, tw, th float64) (float64, float64) {
 	case "fork":
 		return 70, 10
 	case "tri", "flipTri":
-		hh := th + 2*padY + 24
-		return math.Max(tw*2+20, hh*1.6), hh
+		hh := th + float64(2*padY) + 24
+		return math.Max(float64(tw*2)+20, float64(hh*1.6)), hh
 	case "card":
 		return w + 12, h
 	case "text":
@@ -1252,8 +1252,8 @@ func drawNode(b *scene.Scene, sh *shape, st fstyled) {
 		wv := 8.0
 		yb := y0 + sh.h - wv
 		p := scene.P().M(x0, y0).L(x0+sh.w, y0).L(x0+sh.w, yb).
-			C(x0+sh.w*0.75, yb-wv*1.2, x0+sh.w*0.55, yb-wv*1.2, x0+sh.w/2, yb).
-			C(x0+sh.w*0.45, yb+wv*1.2, x0+sh.w*0.25, yb+wv*1.2, x0, yb).Z()
+			C(x0+float64(sh.w*0.75), yb-float64(wv*1.2), x0+float64(sh.w*0.55), yb-float64(wv*1.2), x0+sh.w/2, yb).
+			C(x0+float64(sh.w*0.45), yb+float64(wv*1.2), x0+float64(sh.w*0.25), yb+float64(wv*1.2), x0, yb).Z()
 		b.Add(&scene.Path{D: p.D, Fill: fill, Stroke: stroke, SW: sw, Dash: dash})
 	case "sub":
 		b.Add(&scene.Rect{X: x0, Y: y0, W: sh.w, H: sh.h, Fill: fill, Stroke: stroke, SW: sw, Dash: dash})
@@ -1267,15 +1267,15 @@ func drawNode(b *scene.Scene, sh *shape, st fstyled) {
 		bot := y0 + sh.h - ry
 		k := 0.5523
 		body := scene.P().M(x0, top).
-			C(x0, top-ry*k, sh.cx-rx*k, top-ry, sh.cx, top-ry).
-			C(sh.cx+rx*k, top-ry, x0+w, top-ry*k, x0+w, top).
+			C(x0, top-float64(ry*k), sh.cx-float64(rx*k), top-ry, sh.cx, top-ry).
+			C(sh.cx+float64(rx*k), top-ry, x0+w, top-float64(ry*k), x0+w, top).
 			L(x0+w, bot).
-			C(x0+w, bot+ry*k, sh.cx+rx*k, bot+ry, sh.cx, bot+ry).
-			C(sh.cx-rx*k, bot+ry, x0, bot+ry*k, x0, bot).Z()
+			C(x0+w, bot+float64(ry*k), sh.cx+float64(rx*k), bot+ry, sh.cx, bot+ry).
+			C(sh.cx-float64(rx*k), bot+ry, x0, bot+float64(ry*k), x0, bot).Z()
 		b.Add(&scene.Path{D: body.D, Fill: fill, Stroke: stroke, SW: sw, Dash: dash})
 		front := scene.P().M(x0, top).
-			C(x0, top+ry*k, sh.cx-rx*k, top+ry, sh.cx, top+ry).
-			C(sh.cx+rx*k, top+ry, x0+w, top+ry*k, x0+w, top)
+			C(x0, top+float64(ry*k), sh.cx-float64(rx*k), top+ry, sh.cx, top+ry).
+			C(sh.cx+float64(rx*k), top+ry, x0+w, top+float64(ry*k), x0+w, top)
 		b.Add(&scene.Path{D: front.D, Stroke: stroke, SW: sw})
 	default:
 		if poly := sh.polygon(); poly != nil {

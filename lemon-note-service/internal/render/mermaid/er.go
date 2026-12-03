@@ -209,7 +209,7 @@ func (m *erModel) render(c *ctx) *scene.Scene {
 			bx.h = 56
 		} else {
 			bx.w = math.Max(nw+40, total)
-			bx.h = erHeadH + float64(len(e.attrs))*erRowH
+			bx.h = erHeadH + float64(float64(len(e.attrs))*erRowH)
 			// 多出来的宽度给名称列
 			if extra := bx.w - total; extra > 0 {
 				bx.cols[1] += extra
@@ -284,7 +284,7 @@ func (m *erModel) render(c *ctx) *scene.Scene {
 		b.Add(&scene.Rect{X: x0, Y: y0, W: bx.w, H: erHeadH, Fill: d.EntityHeader})
 		b.Add(text(x0+bx.w/2, y0+erHeadH/2, bx.name, 14, d.NodeText, "middle", "middle", true))
 		for k, a := range bx.e.attrs {
-			ry := y0 + erHeadH + float64(k)*erRowH
+			ry := y0 + erHeadH + float64(float64(k)*erRowH)
 			fill := d.RowOdd
 			if k%2 == 1 {
 				fill = d.RowEven
@@ -319,7 +319,9 @@ func (m *erModel) render(c *ctx) *scene.Scene {
 func erMarker(sc *scene.Scene, kind string, tip, from pt, color, bg string) {
 	ux, uy := unit(from, tip)
 	nx, ny := -uy, ux
-	at := func(back, side float64) pt { return pt{tip[0] - ux*back + nx*side, tip[1] - uy*back + ny*side} }
+	at := func(back, side float64) pt {
+		return pt{tip[0] - float64(ux*back) + float64(nx*side), tip[1] - float64(uy*back) + float64(ny*side)}
+	}
 	bar := func(back float64) {
 		a, b := at(back, 7), at(back, -7)
 		sc.Add(&scene.Line{X1: a[0], Y1: a[1], X2: b[0], Y2: b[1], Stroke: color, SW: 1.4})

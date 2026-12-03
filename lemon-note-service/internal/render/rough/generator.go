@@ -1,6 +1,7 @@
 package rough
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 
@@ -180,7 +181,7 @@ func Path(d string, opt Options) *Drawable {
 		if s == 0 {
 			s = 1
 		}
-		distance = 4 - 4*s
+		distance = 4 - float64(4*s)
 	} else {
 		distance = (1 + o.Roughness) / 2
 	}
@@ -235,28 +236,24 @@ var Identity = Matrix{1, 0, 0, 1, 0, 0}
 
 // Apply 变换一个点。
 func (m Matrix) Apply(x, y float64) (float64, float64) {
-	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
+	return float64(m[0]*x) + float64(m[2]*y) + m[4], float64(m[1]*x) + float64(m[3]*y) + m[5]
 }
 
 // Mul 返回 m·n（先做 n 再做 m）。
 func (m Matrix) Mul(n Matrix) Matrix {
-	return Matrix{
-		m[0]*n[0] + m[2]*n[1], m[1]*n[0] + m[3]*n[1],
-		m[0]*n[2] + m[2]*n[3], m[1]*n[2] + m[3]*n[3],
-		m[0]*n[4] + m[2]*n[5] + m[4], m[1]*n[4] + m[3]*n[5] + m[5],
-	}
+	return Matrix{float64(m[0]*n[0]) + float64(m[2]*n[1]), float64(m[1]*n[0]) + float64(m[3]*n[1]), float64(m[0]*n[2]) + float64(m[2]*n[3]), float64(m[1]*n[2]) + float64(m[3]*n[3]), float64(m[0]*n[4]) + float64(m[2]*n[5]) + m[4], float64(m[1]*n[4]) + float64(m[3]*n[5]) + m[5]}
 }
 
 // Scale 是变换的线性缩放倍数（线宽、虚线按它缩放）。
-func (m Matrix) Scale() float64 { return math.Sqrt(math.Abs(m[0]*m[3] - m[1]*m[2])) }
+func (m Matrix) Scale() float64 { return math.Sqrt(math.Abs(float64(m[0]*m[3]) - float64(m[1]*m[2]))) }
 
 // Translate 平移变换。
 func Translate(x, y float64) Matrix { return Matrix{1, 0, 0, 1, x, y} }
 
 // Rotate 绕 (cx, cy) 旋转 a 弧度（y 向下时顺时针为正）。
 func Rotate(a, cx, cy float64) Matrix {
-	c, s := math.Cos(a), math.Sin(a)
-	return Matrix{c, s, -s, c, cx - c*cx + s*cy, cy - s*cx - c*cy}
+	c, s := fmath.Cos(a), fmath.Sin(a)
+	return Matrix{c, s, -s, c, cx - float64(c*cx) + float64(s*cy), cy - float64(s*cx) - float64(c*cy)}
 }
 
 // ScaleM 缩放变换。
@@ -301,7 +298,7 @@ func (d *Drawable) ToScene(m Matrix, st Style) []*scene.Path {
 		}
 		out := make([]float64, len(ds))
 		for i, v := range ds {
-			out[i] = v * k
+			out[i] = float64(v * k)
 		}
 		return out
 	}
@@ -316,7 +313,7 @@ func (d *Drawable) ToScene(m Matrix, st Style) []*scene.Path {
 			if o.Stroke == "" || o.Stroke == "none" || o.StrokeWidth <= 0 {
 				continue
 			}
-			out = append(out, &scene.Path{D: segs, Stroke: o.Stroke, SW: o.StrokeWidth * k, Dash: scaleDash(o.StrokeLineDash),
+			out = append(out, &scene.Path{D: segs, Stroke: o.Stroke, SW: float64(o.StrokeWidth * k), Dash: scaleDash(o.StrokeLineDash),
 				Cap: st.Cap, Join: st.Join, Rough: mark})
 		case "fillPath":
 			if !hasFill(o) {
@@ -335,7 +332,7 @@ func (d *Drawable) ToScene(m Matrix, st Style) []*scene.Path {
 			if fw < 0 {
 				fw = o.StrokeWidth / 2
 			}
-			out = append(out, &scene.Path{D: segs, Stroke: o.Fill, SW: fw * k, Dash: scaleDash(o.FillLineDash),
+			out = append(out, &scene.Path{D: segs, Stroke: o.Fill, SW: float64(fw * k), Dash: scaleDash(o.FillLineDash),
 				Cap: st.Cap, Join: st.Join, Rough: mark})
 		}
 	}

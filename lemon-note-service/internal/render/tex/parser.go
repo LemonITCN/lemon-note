@@ -586,7 +586,7 @@ func parseMeasurement(s string) (measurement, bool) {
 			k++
 		}
 		if k+2 <= len(s) && s[k] >= 'a' && s[k] <= 'z' && s[k+1] >= 'a' && s[k+1] <= 'z' {
-			return measurement{number: sign * num, unit: s[k : k+2]}, true
+			return measurement{number: float64(sign * num), unit: s[k : k+2]}, true
 		}
 	}
 	return measurement{}, false

@@ -317,7 +317,7 @@ func gradientOf(v any, x, y, w, h float64) (*scene.Gradient, string) {
 	if getBool(m, false, "global") {
 		return &scene.Gradient{Lin: [4]float64{x1, y1, x2, y2}, Stops: stops}, stops[0].Color
 	}
-	return &scene.Gradient{Lin: [4]float64{x + x1*w, y + y1*h, x + x2*w, y + y2*h}, Stops: stops}, stops[0].Color
+	return &scene.Gradient{Lin: [4]float64{x + float64(x1*w), y + float64(y1*h), x + float64(x2*w), y + float64(y2*h)}, Stops: stops}, stops[0].Color
 }
 
 func (r *renderer) render(cam *scene.Camera) {
@@ -344,7 +344,7 @@ func (r *renderer) render(cam *scene.Camera) {
 	// 有正常系列时，不支持的提示放在底部，先把空间让出来
 	if len(r.notes) > 0 && len(cart)+len(radar)+len(none)+len(gl) > 0 {
 		r.notesBottom = r.h - r.usedBottom - 4
-		r.usedBottom += float64(len(r.notes))*(r.m.LineH(13)+4) + 6
+		r.usedBottom += float64(float64(len(r.notes))*(r.m.LineH(13)+4)) + 6
 	}
 	if len(cart) > 0 {
 		r.drawCartesian(cart)
@@ -398,14 +398,14 @@ func (r *renderer) drawNotes() {
 	lh := r.m.LineH(size) + 4
 	var y float64
 	if r.drawn && r.notesBottom > 0 {
-		y = r.notesBottom - lh/2 - lh*float64(len(r.notes)-1)
+		y = r.notesBottom - lh/2 - float64(lh*float64(len(r.notes)-1))
 	} else if r.drawn {
-		y = r.h - 10 - lh*float64(len(r.notes)-1)
+		y = r.h - 10 - float64(lh*float64(len(r.notes)-1))
 	} else {
-		y = r.h/2 - lh*float64(len(r.notes)-1)/2
+		y = r.h/2 - float64(lh*float64(len(r.notes)-1))/2
 	}
 	for i, n := range r.notes {
-		r.comps = append(r.comps, &scene.Text{X: r.w / 2, Y: y + float64(i)*lh, S: n, Size: size, Color: r.th.Chart.Unsupported,
+		r.comps = append(r.comps, &scene.Text{X: r.w / 2, Y: y + float64(float64(i)*lh), S: n, Size: size, Color: r.th.Chart.Unsupported,
 			Anchor: "middle", Baseline: "middle", MaxW: r.w - 20})
 	}
 }

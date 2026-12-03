@@ -198,12 +198,12 @@ func typeset(src string, display bool, deadline time.Time) (root, tag *dnode, er
 // finish 把摆好的元素装进场景：外框取 KaTeX 盒子与墨迹的并集，整体平移到左上角为原点。
 func finish(l *layouter, w, h, d float64) Result {
 	px := l.size
-	x0, y0, x1, y1 := 0.0, 0.0, w*px, (h+d)*px
+	x0, y0, x1, y1 := 0.0, 0.0, float64(w*px), float64((h+d)*px)
 	if l.hasInk {
-		x0 = math.Min(x0, math.Floor(l.ink[0]*100)/100)
-		y0 = math.Min(y0, math.Floor(l.ink[1]*100)/100)
-		x1 = math.Max(x1, math.Ceil(l.ink[2]*100)/100)
-		y1 = math.Max(y1, math.Ceil(l.ink[3]*100)/100)
+		x0 = math.Min(x0, math.Floor(float64(l.ink[0]*100))/100)
+		y0 = math.Min(y0, math.Floor(float64(l.ink[1]*100))/100)
+		x1 = math.Max(x1, math.Ceil(float64(l.ink[2]*100))/100)
+		y1 = math.Max(y1, math.Ceil(float64(l.ink[3]*100))/100)
 	}
 	shiftItems(l.items, -x0, -y0)
 	sc := scene.New(x1-x0, y1-y0, "")
@@ -211,7 +211,7 @@ func finish(l *layouter, w, h, d float64) Result {
 	if len(l.glyphs) > 0 {
 		sc.Glyphs = l.glyphs
 	}
-	return Result{Scene: sc, Baseline: h*px - y0, Width: w * px, Height: h * px, Depth: d * px, Left: -x0}
+	return Result{Scene: sc, Baseline: float64(h*px) - y0, Width: float64(w * px), Height: float64(h * px), Depth: float64(d * px), Left: -x0}
 }
 
 // errorResult 把整条原文画成危险色（与 KaTeX throwOnError=false 时一致）。

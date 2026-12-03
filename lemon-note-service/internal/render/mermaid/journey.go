@@ -106,7 +106,7 @@ func (j *journey) render(c *ctx) *scene.Scene {
 	for i, a := range j.actors {
 		col := pick(pl.Actor, i)
 		actorColor[a] = col
-		y := 16 + float64(i)*24
+		y := 16 + float64(float64(i)*24)
 		b.Add(&scene.Circle{CX: 8, CY: y, R: 7, Fill: col, Stroke: "#000000", SW: 1})
 		b.Add(text(24, y, a, 14, d.NodeText, "start", "middle", false))
 	}
@@ -116,7 +116,7 @@ func (j *journey) render(c *ctx) *scene.Scene {
 	faceTop := secY + 250 // 5 分的脸心
 	lineEnd := faceTop + 4*30 + 30
 	n := len(j.tasks)
-	xOf := func(i int) float64 { return left + float64(i)*(jTaskW+jTaskGap) }
+	xOf := func(i int) float64 { return left + float64(float64(i)*(jTaskW+jTaskGap)) }
 	right := xOf(n-1) + jTaskW
 	// 箭头横线（在虚线之下）
 	b.Add(&scene.Line{X1: left, Y1: axisY, X2: right + 20, Y2: axisY, Stroke: pl.Axis, SW: 4})
@@ -143,7 +143,7 @@ func (j *journey) render(c *ctx) *scene.Scene {
 		x0 := xOf(i)
 		cx := x0 + jTaskW/2
 		score := clampF(t.score, 1, 5)
-		fy := faceTop + (5-score)*30
+		fy := faceTop + float64((5-score)*30)
 		b.Add(&scene.Line{X1: cx, Y1: taskY + jBoxH, X2: cx, Y2: lineEnd, Stroke: "#666666", SW: 1, Dash: []float64{4, 2}})
 		rows := []scene.TipRow{{Label: "分数", Value: strconv.FormatFloat(t.score, 'f', -1, 64)}}
 		if len(t.people) > 0 {
@@ -161,7 +161,7 @@ func (j *journey) render(c *ctx) *scene.Scene {
 			px += 10
 		}
 	}
-	h := math.Max(lineEnd, 16+float64(len(j.actors))*24)
+	h := math.Max(lineEnd, 16+float64(float64(len(j.actors))*24))
 	return c.finish(b.Items, right+40, h+4, b.Tips)
 }
 
@@ -176,7 +176,7 @@ func drawFace(b *scene.Scene, cx, cy, score float64, pl *palette) {
 	case score > 3:
 		b.Add(&scene.Path{D: scene.P().Arc(cx, cy+2, mr, 0, math.Pi, true).D, Stroke: "#666666", SW: 1.5, Cap: "round"})
 	case score < 3:
-		b.Add(&scene.Path{D: scene.P().Arc(cx, cy+7+mr*0.15, mr, math.Pi, 2*math.Pi, true).D, Stroke: "#666666", SW: 1.5, Cap: "round"})
+		b.Add(&scene.Path{D: scene.P().Arc(cx, cy+7+float64(mr*0.15), mr, math.Pi, 2*math.Pi, true).D, Stroke: "#666666", SW: 1.5, Cap: "round"})
 	default:
 		b.Add(&scene.Line{X1: cx - 5, Y1: cy + 7, X2: cx + 5, Y2: cy + 7, Stroke: "#666666", SW: 1.5, Cap: "round"})
 	}

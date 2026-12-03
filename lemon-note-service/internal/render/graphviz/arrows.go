@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 
@@ -86,7 +87,7 @@ func parseArrow(s string) []arrowPart {
 func arrowLength(parts []arrowPart, size float64) float64 {
 	l := 0.0
 	for _, p := range parts {
-		l += 10 * size * arrowLen[p.kind]
+		l += float64(float64(10*size) * arrowLen[p.kind])
 	}
 	return l
 }
@@ -97,9 +98,9 @@ func drawArrow(out *[]scene.Item, parts []arrowPart, tip pt, ux, uy, size, penW 
 	p := tip
 	sw := math.Max(penW, 0.5)
 	for _, a := range parts {
-		l := 10 * size * arrowLen[a.kind]
-		base := pt{p[0] - ux*l, p[1] - uy*l}
-		drawArrowPart(out, a, base, ux*l, uy*l, sw, color)
+		l := float64(float64(10*size) * arrowLen[a.kind])
+		base := pt{p[0] - float64(ux*l), p[1] - float64(uy*l)}
+		drawArrowPart(out, a, base, float64(ux*l), float64(uy*l), sw, color)
 		p = base
 	}
 }
@@ -107,7 +108,9 @@ func drawArrow(out *[]scene.Item, parts []arrowPart, tip pt, ux, uy, size, penW 
 // drawArrowPart 画一节：base 是靠线一侧的点，(vx, vy) 指向尖端，长度即这一节的长度。
 func drawArrowPart(out *[]scene.Item, a arrowPart, base pt, vx, vy, sw float64, color string) {
 	nx, ny := -vy, vx // 法向（与 v 同长）
-	at := func(t, s float64) pt { return pt{base[0] + vx*t + nx*s, base[1] + vy*t + ny*s} }
+	at := func(t, s float64) pt {
+		return pt{base[0] + float64(vx*t) + float64(nx*s), base[1] + float64(vy*t) + float64(ny*s)}
+	}
 	fill := color
 	if a.open {
 		fill = ""
@@ -158,18 +161,18 @@ func drawArrowPart(out *[]scene.Item, a arrowPart, base pt, vx, vy, sw float64, 
 		poly([]pt{at(1, 0), at(0.5, side(1.0/3)), at(0, 0), at(0.5, side(-1.0/3))}, true)
 	case "dot":
 		c := at(0.5, 0)
-		r := math.Hypot(vx, vy) / 2
+		r := fmath.Hypot(vx, vy) / 2
 		*out = append(*out, &scene.Circle{CX: c[0], CY: c[1], R: r, Fill: fill, Stroke: color, SW: sw})
 	case "curve", "icurve":
 		// 弧线：靠尖端一侧画半圆弧，再接一段直线
-		l := math.Hypot(vx, vy)
+		l := fmath.Hypot(vx, vy)
 		t0 := 0.0
 		if a.kind == "icurve" {
 			t0 = 1
 		}
 		c := at(t0, 0)
-		ang := math.Atan2(vy, vx)
-		r := l * 0.4
+		ang := fmath.Atan2(vy, vx)
+		r := float64(l * 0.4)
 		arc := scene.P()
 		start := ang + math.Pi/2
 		end := ang + 3*math.Pi/2

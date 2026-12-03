@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 
@@ -62,8 +63,8 @@ func symbolItem(sym string, cx, cy, w, h float64, color, bg string, borderW floa
 		p := scene.P()
 		k := 0.5522847498
 		rx, ry := w/2, h/2
-		p.M(cx+rx, cy).C(cx+rx, cy+ry*k, cx+rx*k, cy+ry, cx, cy+ry).C(cx-rx*k, cy+ry, cx-rx, cy+ry*k, cx-rx, cy).
-			C(cx-rx, cy-ry*k, cx-rx*k, cy-ry, cx, cy-ry).C(cx+rx*k, cy-ry, cx+rx, cy-ry*k, cx+rx, cy).Z()
+		p.M(cx+rx, cy).C(cx+rx, cy+float64(ry*k), cx+float64(rx*k), cy+ry, cx, cy+ry).C(cx-float64(rx*k), cy+ry, cx-rx, cy+float64(ry*k), cx-rx, cy).
+			C(cx-rx, cy-float64(ry*k), cx-float64(rx*k), cy-ry, cx, cy-ry).C(cx+float64(rx*k), cy-ry, cx+rx, cy-float64(ry*k), cx+rx, cy).Z()
 		return &scene.Path{D: p.D, Fill: fill, Stroke: stroke, SW: sw}
 	}
 	return &scene.Circle{CX: cx, CY: cy, R: r, Fill: fill, Stroke: stroke, SW: sw}
@@ -71,15 +72,15 @@ func symbolItem(sym string, cx, cy, w, h float64, color, bg string, borderW floa
 
 // pinPath 气球形标记：尖端在 (tx, ty)，整体高 size。
 func pinPath(tx, ty, size float64) *scene.PathBuilder {
-	r := size * 0.32
-	d := size * 0.62
+	r := float64(size * 0.32)
+	d := float64(size * 0.62)
 	cx, cy := tx, ty-d
-	a := math.Acos(math.Min(r/d, 1))
+	a := fmath.Acos(math.Min(r/d, 1))
 	t1 := math.Pi/2 - a
 	t2 := math.Pi/2 + a
 	p := scene.P()
 	p.M(tx, ty)
-	p.L(cx+r*math.Cos(t2), cy+r*math.Sin(t2))
+	p.L(cx+float64(r*fmath.Cos(t2)), cy+float64(r*fmath.Sin(t2)))
 	p.Arc(cx, cy, r, t2, t1+2*math.Pi, false)
 	p.Z()
 	return p
@@ -87,15 +88,15 @@ func pinPath(tx, ty, size float64) *scene.PathBuilder {
 
 // pinCenter 返回气球标记里圆心的位置（放文字用）。
 func pinCenter(tx, ty, size float64) (float64, float64, float64) {
-	return tx, ty - size*0.62, size * 0.32
+	return tx, ty - float64(size*0.62), float64(size * 0.32)
 }
 
 // arrowHead 在 (x, y) 处画朝 angle 方向的箭头（标记线末端）。
 func arrowHead(x, y, angle, size float64, color string) scene.Item {
 	l := size
-	w := size * 0.6
-	bx, by := x-l*math.Cos(angle), y-l*math.Sin(angle)
-	nx, ny := -math.Sin(angle), math.Cos(angle)
-	p := scene.P().M(x, y).L(bx+nx*w/2, by+ny*w/2).L(bx-nx*w/2, by-ny*w/2).Z()
+	w := float64(size * 0.6)
+	bx, by := x-float64(l*fmath.Cos(angle)), y-float64(l*fmath.Sin(angle))
+	nx, ny := -fmath.Sin(angle), fmath.Cos(angle)
+	p := scene.P().M(x, y).L(bx+float64(nx*w)/2, by+float64(ny*w)/2).L(bx-float64(nx*w)/2, by-float64(ny*w)/2).Z()
 	return &scene.Path{D: p.D, Fill: color}
 }

@@ -145,7 +145,7 @@ func length(v any, ref, def float64) float64 {
 		s := strings.TrimSpace(x)
 		if strings.HasSuffix(s, "%") {
 			if f, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64); err == nil {
-				return ref * f / 100
+				return float64(ref*f) / 100
 			}
 			return def
 		}
@@ -264,9 +264,9 @@ func dashOf(v any, width float64) []float64 {
 	case string:
 		switch x {
 		case "dashed":
-			return []float64{max(4, width*4), max(4, width*4)}
+			return []float64{max(4, float64(width*4)), max(4, float64(width*4))}
 		case "dotted":
-			return []float64{max(1, width), max(2, width*2)}
+			return []float64{max(1, width), max(2, float64(width*2))}
 		}
 	case []any:
 		var out []float64

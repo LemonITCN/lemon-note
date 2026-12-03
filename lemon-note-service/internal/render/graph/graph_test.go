@@ -3,6 +3,7 @@ package graph
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"os"
 	"testing"
@@ -189,7 +190,7 @@ func TestNoOverlapAndConnectedCloser(t *testing.T) {
 	r := Layout(ns, es, o)
 	for i := range ns {
 		for j := i + 1; j < len(ns); j++ {
-			if d := math.Hypot(r.X[i]-r.X[j], r.Y[i]-r.Y[j]); d < r.R[i]+r.R[j]-0.5 {
+			if d := fmath.Hypot(r.X[i]-r.X[j], r.Y[i]-r.Y[j]); d < r.R[i]+r.R[j]-0.5 {
 				t.Errorf("%s 与 %s 重叠：%.2f", ns[i].ID, ns[j].ID, d)
 			}
 		}
@@ -199,7 +200,7 @@ func TestNoOverlapAndConnectedCloser(t *testing.T) {
 	ni, no := 0, 0
 	for i := range ns {
 		for j := i + 1; j < len(ns); j++ {
-			d := math.Hypot(r.X[i]-r.X[j], r.Y[i]-r.Y[j])
+			d := fmath.Hypot(r.X[i]-r.X[j], r.Y[i]-r.Y[j])
 			if ns[i].ID[0] == ns[j].ID[0] {
 				in += d
 				ni++
@@ -226,7 +227,7 @@ func TestIncrementalStable(t *testing.T) {
 	r2 := Layout(ns, es, Options{Prev: prev})
 	moved := 0.0
 	for i := range ns[:len(ns)-1] {
-		moved += math.Hypot(r2.X[i]-r.X[i], r2.Y[i]-r.Y[i])
+		moved += fmath.Hypot(r2.X[i]-r.X[i], r2.Y[i]-r.Y[i])
 	}
 	if avg := moved / float64(len(ns)-1); avg > 30 {
 		t.Fatalf("增量重排平均挪动 %.1f，太大", avg)

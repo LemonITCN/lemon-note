@@ -1,6 +1,7 @@
 package graphviz
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 )
 
@@ -35,8 +36,8 @@ func (r *renderer) layoutFdp() {
 		for _, gn := range direct[c] {
 			w, h := gn.w, gn.h
 			if gn.xlabel != nil {
-				w += 2 * gn.xlabel.w
-				h += 2 * gn.xlabel.h
+				w += float64(2 * gn.xlabel.w)
+				h += float64(2 * gn.xlabel.h)
 			}
 			owner[gn] = len(items)
 			items = append(items, &fdpItem{node: gn, w: w, h: h, members: []*gnode{gn}, rel: [][2]float64{{0, 0}}, pinned: gn.pinned})
@@ -82,7 +83,7 @@ func (r *renderer) layoutFdp() {
 		padTop, padS := 8.0, 8.0
 		if c != nil && c.label != nil {
 			padTop += c.label.h + 4
-			if need := c.label.w + 16 - (box.x1 - box.x0 + 2*padS); need > 0 {
+			if need := c.label.w + 16 - (box.x1 - box.x0 + float64(2*padS)); need > 0 {
 				box.x0 -= need / 2
 				box.x1 += need / 2
 			}
@@ -92,7 +93,7 @@ func (r *renderer) layoutFdp() {
 		}
 		cx := (box.x0 + box.x1) / 2
 		cy := (box.y0 - padTop + box.y1 + padS) / 2
-		self.w = box.x1 - box.x0 + 2*padS
+		self.w = box.x1 - box.x0 + float64(2*padS)
 		self.h = box.y1 - box.y0 + padTop + padS
 		for _, it := range items {
 			for k, m := range it.members {
@@ -144,22 +145,22 @@ func (r *renderer) frLayout(items []*fdpItem, es []fdpEdge) {
 		r.frComponents(items, es, comps)
 		return
 	}
-	K := num(r.root["K"], 0.3) * inch
+	K := float64(num(r.root["K"], 0.3) * inch)
 	if K <= 0 {
 		K = 0.3 * inch
 	}
 	avg := 0.0
 	for _, it := range items {
-		avg += math.Hypot(it.w, it.h) / 2
+		avg += fmath.Hypot(it.w, it.h) / 2
 	}
 	avg /= float64(n)
 	// 理想间隙（两项外接圆之间的距离）：K 加一点留白；k 是中心距的典型值
 	kg := K + 16
-	k := kg + 2*avg
+	k := kg + float64(2*avg)
 	rad := make([]float64, n)
 	maxRad := 0.0
 	for i, it := range items {
-		rad[i] = math.Hypot(it.w, it.h) / 2
+		rad[i] = fmath.Hypot(it.w, it.h) / 2
 		maxRad = math.Max(maxRad, rad[i])
 	}
 	// 初值：按本层图的最短路做 Pivot MDS（不连通的部分各自错开）
@@ -201,9 +202,9 @@ func (r *renderer) frLayout(items []*fdpItem, es []fdpEdge) {
 	} else {
 		// 太大时用确定的螺旋初值
 		for i := 0; i < n; i++ {
-			a := float64(i) * 2.399963
-			rr := k * math.Sqrt(float64(i)+0.5)
-			xs[i], ys[i] = rr*math.Cos(a), rr*math.Sin(a)
+			a := float64(float64(i) * 2.399963)
+			rr := float64(k * math.Sqrt(float64(i)+0.5))
+			xs[i], ys[i] = float64(rr*fmath.Cos(a)), float64(rr*fmath.Sin(a))
 		}
 	}
 	for i, it := range items {
@@ -221,27 +222,27 @@ func (r *renderer) frLayout(items []*fdpItem, es []fdpEdge) {
 	}
 	dx := make([]float64, n)
 	dy := make([]float64, n)
-	cell := 2 * (kg + 2*maxRad)
+	cell := float64(2 * (kg + float64(2*maxRad)))
 	for it := 0; it < iters; it++ {
-		temp := k * (1 - float64(it)/float64(iters)) * 0.8
+		temp := float64(float64(k*(1-float64(it)/float64(iters))) * 0.8)
 		for i := range dx {
 			dx[i], dy[i] = 0, 0
 		}
 		// 斥力：网格近邻（n 小时全算）
 		repulse := func(i, j int) {
 			ddx, ddy := xs[i]-xs[j], ys[i]-ys[j]
-			d := math.Hypot(ddx, ddy)
+			d := fmath.Hypot(ddx, ddy)
 			if d < 1e-6 {
-				a := float64(i*31+j*17) * 0.618
-				ddx, ddy, d = math.Cos(a)*0.01, math.Sin(a)*0.01, 0.01
+				a := float64(float64(i*31+j*17) * 0.618)
+				ddx, ddy, d = float64(fmath.Cos(a)*0.01), float64(fmath.Sin(a)*0.01), 0.01
 			}
 			// 按外接圆之间的间隙算
-			eff := math.Max(d-rad[i]-rad[j], 0.1*kg)
-			f := kg * kg / eff
-			dx[i] += ddx / d * f
-			dy[i] += ddy / d * f
-			dx[j] -= ddx / d * f
-			dy[j] -= ddy / d * f
+			eff := math.Max(d-rad[i]-rad[j], float64(0.1*kg))
+			f := float64(kg*kg) / eff
+			dx[i] += float64(ddx / d * f)
+			dy[i] += float64(ddy / d * f)
+			dx[j] -= float64(ddx / d * f)
+			dy[j] -= float64(ddy / d * f)
 		}
 		if n <= 200 {
 			for i := 0; i < n; i++ {
@@ -271,28 +272,28 @@ func (r *renderer) frLayout(items []*fdpItem, es []fdpEdge) {
 		// 引力
 		for _, e := range es {
 			ddx, ddy := xs[e.a]-xs[e.b], ys[e.a]-ys[e.b]
-			d := math.Hypot(ddx, ddy)
+			d := fmath.Hypot(ddx, ddy)
 			if d < 1e-6 {
 				continue
 			}
 			eff := math.Max(d-rad[e.a]-rad[e.b], 0)
-			f := eff * eff / kg
-			dx[e.a] -= ddx / d * f
-			dy[e.a] -= ddy / d * f
-			dx[e.b] += ddx / d * f
-			dy[e.b] += ddy / d * f
+			f := float64(eff*eff) / kg
+			dx[e.a] -= float64(ddx / d * f)
+			dy[e.a] -= float64(ddy / d * f)
+			dx[e.b] += float64(ddx / d * f)
+			dy[e.b] += float64(ddy / d * f)
 		}
 		for i := 0; i < n; i++ {
 			if items[i].pinned {
 				continue
 			}
-			d := math.Hypot(dx[i], dy[i])
+			d := fmath.Hypot(dx[i], dy[i])
 			if d < 1e-9 {
 				continue
 			}
 			s := math.Min(d, temp) / d
-			xs[i] += dx[i] * s
-			ys[i] += dy[i] * s
+			xs[i] += float64(dx[i] * s)
+			ys[i] += float64(dy[i] * s)
 		}
 	}
 	ws := make([]float64, n)
@@ -352,10 +353,10 @@ func (r *renderer) frComponents(items []*fdpItem, es []fdpEdge, comps [][]int) {
 			b.x1, b.y1 = math.Max(b.x1, it.x+it.w/2), math.Max(b.y1, it.y+it.h/2)
 		}
 		boxes[ci] = b
-		area += (b.x1 - b.x0 + 18) * (b.y1 - b.y0 + 18)
+		area += float64((b.x1 - b.x0 + 18) * (b.y1 - b.y0 + 18))
 		maxW = math.Max(maxW, b.x1-b.x0)
 	}
-	rowW := math.Max(maxW, math.Sqrt(area)*1.4)
+	rowW := math.Max(maxW, float64(math.Sqrt(area)*1.4))
 	const gap = 18.0
 	x, y, rowH := 0.0, 0.0, 0.0
 	for ci, comp := range comps {

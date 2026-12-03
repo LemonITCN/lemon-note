@@ -37,11 +37,11 @@ func curveSet(points []Point, o *Options) OpSet {
 	if len(points) == 0 {
 		return OpSet{Type: "path"}
 	}
-	o1 := curveWithOffset(points, 1*(1+o.Roughness*0.2), o)
+	o1 := curveWithOffset(points, float64(1*(1+float64(o.Roughness*0.2))), o)
 	var o2 []Op
 	if !o.DisableMultiStroke {
 		c := cloneOptionsAlterSeed(o)
-		o2 = curveWithOffset(points, 1.5*(1+o.Roughness*0.22), c)
+		o2 = curveWithOffset(points, float64(1.5*(1+float64(o.Roughness*0.22))), c)
 	}
 	return OpSet{Type: "path", Ops: append(o1, o2...)}
 }
@@ -49,19 +49,19 @@ func curveSet(points []Point, o *Options) OpSet {
 type ellipseParams struct{ increment, rx, ry float64 }
 
 func generateEllipseParams(width, height float64, o *Options) ellipseParams {
-	psq := math.Sqrt(math.Pi * 2 * math.Sqrt((sq(width/2)+sq(height/2))/2))
-	stepCount := math.Ceil(math.Max(o.CurveStepCount, (o.CurveStepCount/math.Sqrt(200))*psq))
+	psq := math.Sqrt(float64(math.Pi * 2 * math.Sqrt((sq(width/2)+sq(height/2))/2)))
+	stepCount := math.Ceil(math.Max(o.CurveStepCount, float64((o.CurveStepCount/math.Sqrt(200))*psq)))
 	increment := (math.Pi * 2) / stepCount
 	rx := math.Abs(width / 2)
 	ry := math.Abs(height / 2)
 	cfr := 1 - o.CurveFitting
-	rx += offsetOpt(rx*cfr, o, 1)
-	ry += offsetOpt(ry*cfr, o, 1)
+	rx += offsetOpt(float64(rx*cfr), o, 1)
+	ry += offsetOpt(float64(ry*cfr), o, 1)
 	return ellipseParams{increment, rx, ry}
 }
 
 func ellipseWithParams(x, y float64, o *Options, p ellipseParams) (OpSet, []Point) {
-	overlap := p.increment * offset(0.1, offset(0.4, 1, o, 1), o, 1)
+	overlap := float64(p.increment * offset(0.1, offset(0.4, 1, o, 1), o, 1))
 	ap1, cp1 := computeEllipsePoints(p.increment, x, y, p.rx, p.ry, 1, overlap, o)
 	o1 := curveOps(ap1, nil, o)
 	if !o.DisableMultiStroke && o.Roughness != 0 {
@@ -80,8 +80,8 @@ func arcSet(x, y, width, height, start, stop float64, closed, roughClosure bool,
 	cx, cy := x, y
 	rx := math.Abs(width / 2)
 	ry := math.Abs(height / 2)
-	rx += offsetOpt(rx*0.01, o, 1)
-	ry += offsetOpt(ry*0.01, o, 1)
+	rx += offsetOpt(float64(rx*0.01), o, 1)
+	ry += offsetOpt(float64(ry*0.01), o, 1)
 	strt, stp := start, stop
 	for strt < 0 {
 		strt += math.Pi * 2
@@ -99,10 +99,10 @@ func arcSet(x, y, width, height, start, stop float64, closed, roughClosure bool,
 	}
 	if closed {
 		if roughClosure {
-			ops = append(ops, doubleLine(cx, cy, cx+rx*Cos(strt), cy+ry*Sin(strt), o, false)...)
-			ops = append(ops, doubleLine(cx, cy, cx+rx*Cos(stp), cy+ry*Sin(stp), o, false)...)
+			ops = append(ops, doubleLine(cx, cy, cx+float64(rx*Cos(strt)), cy+float64(ry*Sin(strt)), o, false)...)
+			ops = append(ops, doubleLine(cx, cy, cx+float64(rx*Cos(stp)), cy+float64(ry*Sin(stp)), o, false)...)
 		} else {
-			ops = append(ops, opL(cx, cy), opL(cx+rx*Cos(strt), cy+ry*Sin(strt)))
+			ops = append(ops, opL(cx, cy), opL(cx+float64(rx*Cos(strt)), cy+float64(ry*Sin(strt))))
 		}
 	}
 	return OpSet{Type: "path", Ops: ops}
@@ -160,8 +160,8 @@ func patternFillArc(x, y, width, height, start, stop float64, o *Options) OpSet 
 	cx, cy := x, y
 	rx := math.Abs(width / 2)
 	ry := math.Abs(height / 2)
-	rx += offsetOpt(rx*0.01, o, 1)
-	ry += offsetOpt(ry*0.01, o, 1)
+	rx += offsetOpt(float64(rx*0.01), o, 1)
+	ry += offsetOpt(float64(ry*0.01), o, 1)
 	strt, stp := start, stop
 	for strt < 0 {
 		strt += math.Pi * 2
@@ -175,10 +175,10 @@ func patternFillArc(x, y, width, height, start, stop float64, o *Options) OpSet 
 	var points []Point
 	if increment > 0 {
 		for angle := strt; angle <= stp; angle = angle + increment {
-			points = append(points, Point{cx + rx*Cos(angle), cy + ry*Sin(angle)})
+			points = append(points, Point{cx + float64(rx*Cos(angle)), cy + float64(ry*Sin(angle))})
 		}
 	}
-	points = append(points, Point{cx + rx*Cos(stp), cy + ry*Sin(stp)}, Point{cx, cy})
+	points = append(points, Point{cx + float64(rx*Cos(stp)), cy + float64(ry*Sin(stp))}, Point{cx, cy})
 	return patternFillPolygons([][]Point{points}, o)
 }
 
@@ -212,16 +212,16 @@ func line(x1, y1, x2, y2 float64, o *Options, move, overlay bool) []Op {
 	} else if length > 500 {
 		gain = 0.4
 	} else {
-		gain = (-0.0016668)*length + 1.233334
+		gain = float64((-0.0016668)*length) + 1.233334
 	}
 	off := o.MaxRandomnessOffset
-	if (off * off * 100) > lengthSq {
+	if (float64(float64(off*off) * 100)) > lengthSq {
 		off = length / 10
 	}
 	half := off / 2
-	diverge := 0.2 + random(o)*0.2
-	midDispX := o.Bowing * o.MaxRandomnessOffset * (y2 - y1) / 200
-	midDispY := o.Bowing * o.MaxRandomnessOffset * (x1 - x2) / 200
+	diverge := 0.2 + float64(random(o)*0.2)
+	midDispX := float64(float64(o.Bowing*o.MaxRandomnessOffset)*(y2-y1)) / 200
+	midDispY := float64(float64(o.Bowing*o.MaxRandomnessOffset)*(x1-x2)) / 200
 	midDispX = offsetOpt(midDispX, o, gain)
 	midDispY = offsetOpt(midDispY, o, gain)
 	randomHalf := func() float64 { return offsetOpt(half, o, gain) }
@@ -249,10 +249,10 @@ func line(x1, y1, x2, y2 float64, o *Options, move, overlay bool) []Op {
 	if overlay {
 		rnd = randomHalf
 	}
-	a := midDispX + x1 + (x2-x1)*diverge + rnd()
-	b := midDispY + y1 + (y2-y1)*diverge + rnd()
-	c := midDispX + x1 + 2*(x2-x1)*diverge + rnd()
-	d := midDispY + y1 + 2*(y2-y1)*diverge + rnd()
+	a := midDispX + x1 + float64((x2-x1)*diverge) + rnd()
+	b := midDispY + y1 + float64((y2-y1)*diverge) + rnd()
+	c := midDispX + x1 + float64(float64(2*(x2-x1))*diverge) + rnd()
+	d := midDispY + y1 + float64(float64(2*(y2-y1))*diverge) + rnd()
 	e, f := x2, y2
 	if !pv {
 		e = x2 + rnd()
@@ -292,10 +292,10 @@ func curveOps(points []Point, closePoint *Point, o *Options) []Op {
 		ops = append(ops, opM(points[1][0], points[1][1]))
 		for i := 1; i+2 < n; i++ {
 			v := points[i]
-			b1x := v[0] + (s*points[i+1][0]-s*points[i-1][0])/6
-			b1y := v[1] + (s*points[i+1][1]-s*points[i-1][1])/6
-			b2x := points[i+1][0] + (s*points[i][0]-s*points[i+2][0])/6
-			b2y := points[i+1][1] + (s*points[i][1]-s*points[i+2][1])/6
+			b1x := v[0] + (float64(s*points[i+1][0])-float64(s*points[i-1][0]))/6
+			b1y := v[1] + (float64(s*points[i+1][1])-float64(s*points[i-1][1]))/6
+			b2x := points[i+1][0] + (float64(s*points[i][0])-float64(s*points[i+2][0]))/6
+			b2y := points[i+1][1] + (float64(s*points[i][1])-float64(s*points[i+2][1]))/6
 			ops = append(ops, opC(b1x, b1y, b2x, b2y, points[i+1][0], points[i+1][1]))
 		}
 		if closePoint != nil {
@@ -317,20 +317,20 @@ func computeEllipsePoints(increment, cx, cy, rx, ry, off, overlap float64, o *Op
 	var core, all []Point
 	if o.Roughness == 0 {
 		increment = increment / 4
-		all = append(all, Point{cx + rx*Cos(-increment), cy + ry*Sin(-increment)})
+		all = append(all, Point{cx + float64(rx*Cos(-increment)), cy + float64(ry*Sin(-increment))})
 		for angle := 0.0; angle <= math.Pi*2; angle = angle + increment {
-			p := Point{cx + rx*Cos(angle), cy + ry*Sin(angle)}
+			p := Point{cx + float64(rx*Cos(angle)), cy + float64(ry*Sin(angle))}
 			core = append(core, p)
 			all = append(all, p)
 		}
-		all = append(all, Point{cx + rx*Cos(0), cy + ry*Sin(0)})
-		all = append(all, Point{cx + rx*Cos(increment), cy + ry*Sin(increment)})
+		all = append(all, Point{cx + float64(rx*Cos(0)), cy + float64(ry*Sin(0))})
+		all = append(all, Point{cx + float64(rx*Cos(increment)), cy + float64(ry*Sin(increment))})
 		return all, core
 	}
 	radOffset := offsetOpt(0.5, o, 1) - (math.Pi / 2)
 	pt := func(k, a float64) Point {
-		x := offsetOpt(off, o, 1) + cx + k*rx*Cos(a)
-		y := offsetOpt(off, o, 1) + cy + k*ry*Sin(a)
+		x := offsetOpt(off, o, 1) + cx + float64(float64(k*rx)*Cos(a))
+		y := offsetOpt(off, o, 1) + cy + float64(float64(k*ry)*Sin(a))
 		return Point{x, y}
 	}
 	all = append(all, pt(0.9, radOffset-increment))
@@ -340,9 +340,9 @@ func computeEllipsePoints(increment, cx, cy, rx, ry, off, overlap float64, o *Op
 		core = append(core, p)
 		all = append(all, p)
 	}
-	all = append(all, pt(1, radOffset+math.Pi*2+overlap*0.5))
+	all = append(all, pt(1, radOffset+math.Pi*2+float64(overlap*0.5)))
 	all = append(all, pt(0.98, radOffset+overlap))
-	all = append(all, pt(0.9, radOffset+overlap*0.5))
+	all = append(all, pt(0.9, radOffset+float64(overlap*0.5)))
 	return all, core
 }
 
@@ -350,8 +350,8 @@ func arcOps(increment, cx, cy, rx, ry, strt, stp, off float64, o *Options) []Op 
 	radOffset := strt + offsetOpt(0.1, o, 1)
 	var points []Point
 	pt := func(k, a float64) Point {
-		x := offsetOpt(off, o, 1) + cx + k*rx*Cos(a)
-		y := offsetOpt(off, o, 1) + cy + k*ry*Sin(a)
+		x := offsetOpt(off, o, 1) + cx + float64(float64(k*rx)*Cos(a))
+		y := offsetOpt(off, o, 1) + cy + float64(float64(k*ry)*Sin(a))
 		return Point{x, y}
 	}
 	points = append(points, pt(0.9, radOffset-increment))
@@ -360,7 +360,7 @@ func arcOps(increment, cx, cy, rx, ry, strt, stp, off float64, o *Options) []Op 
 			points = append(points, pt(1, angle))
 		}
 	}
-	end := Point{cx + rx*Cos(stp), cy + ry*Sin(stp)}
+	end := Point{cx + float64(rx*Cos(stp)), cy + float64(ry*Sin(stp))}
 	points = append(points, end, end)
 	return curveOps(points, nil, o)
 }

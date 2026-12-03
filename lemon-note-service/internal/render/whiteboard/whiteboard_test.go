@@ -2,6 +2,7 @@ package whiteboard
 
 import (
 	"encoding/json"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"os"
 	"strings"
@@ -161,17 +162,17 @@ func goldenCases() []goldenCase {
 
 	var wave, press []any
 	for i := 0; i < 40; i++ {
-		wave = append(wave, []any{float64(i) * 5, math.Round(math.Sin(float64(i)/4)*30*100) / 100})
+		wave = append(wave, []any{float64(i) * 5, math.Round(fmath.Sin(float64(i)/4)*30*100) / 100})
 	}
 	var pr []any
 	for i := 0; i < 30; i++ {
-		press = append(press, []any{float64(i) * 6, math.Round(math.Cos(float64(i)/5)*20*100) / 100})
+		press = append(press, []any{float64(i) * 6, math.Round(fmath.Cos(float64(i)/5)*20*100) / 100})
 		pr = append(pr, 0.15+float64(i%10)/12)
 	}
 	var loop []any
 	for i := 0; i <= 36; i++ {
 		a := float64(i) / 36 * 2 * math.Pi
-		loop = append(loop, []any{math.Round((60+60*math.Cos(a))*100) / 100, math.Round((50+40*math.Sin(a))*100) / 100})
+		loop = append(loop, []any{math.Round((60+60*fmath.Cos(a))*100) / 100, math.Round((50+40*fmath.Sin(a))*100) / 100})
 	}
 	add(goldenCase{name: "freedraw", data: board(
 		mk("freedraw", "fd1", 20, 60, 195, 60, "points", wave, "strokeColor", "#1971c2"),

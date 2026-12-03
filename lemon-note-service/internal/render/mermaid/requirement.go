@@ -249,7 +249,7 @@ func reqRender(c *ctx, nodes map[string]*reqNode, order []string, rels []reqRel,
 		if r.kind == "contains" {
 			// 起点画圆圈加十字（包含）
 			ux, uy := unit(pts[0], pts[1])
-			cx, cy := pts[0][0]+ux*6, pts[0][1]+uy*6
+			cx, cy := pts[0][0]+float64(ux*6), pts[0][1]+float64(uy*6)
 			b.Add(&scene.Circle{CX: cx, CY: cy, R: 6, Fill: th.Bg, Stroke: d.Line, SW: 1.3})
 			b.Add(&scene.Line{X1: cx - 6, Y1: cy, X2: cx + 6, Y2: cy, Stroke: d.Line, SW: 1.3})
 			b.Add(&scene.Line{X1: cx, Y1: cy - 6, X2: cx, Y2: cy + 6, Stroke: d.Line, SW: 1.3})

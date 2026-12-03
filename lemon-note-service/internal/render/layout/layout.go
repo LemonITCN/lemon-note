@@ -239,7 +239,7 @@ func (s *lay) build() {
 			s.titleOrder[i] = c.LabelH
 		} else {
 			s.titleRank[i] = c.LabelH
-			s.minOrderW[i] = c.LabelW + 2*s.pad
+			s.minOrderW[i] = c.LabelW + float64(2*s.pad)
 		}
 	}
 	// 断开父子关系里的环
@@ -369,7 +369,7 @@ func (s *lay) rankNodes() {
 		}
 		r := &s.routes[i]
 		r.from, r.to, r.label = a, b, -1
-		minlen := float64(max(1, e.MinLen)) * 2
+		minlen := float64(float64(max(1, e.MinLen)) * 2)
 		w := e.Weight
 		if w <= 0 {
 			w = 1
@@ -502,7 +502,7 @@ func (s *lay) buildLayered() {
 		s.maxRank = max(s.maxRank, s.rank[v])
 	}
 	for _, lp := range s.loops {
-		ext := 25 + 14*float64(lp.k) + lp.lw
+		ext := 25 + float64(14*float64(lp.k)) + lp.lw
 		if lp.lw > 0 {
 			ext += 6
 		}
@@ -728,7 +728,7 @@ func (s *lay) bary(r int, down bool) []float64 {
 			if !down {
 				o = s.le[e].v
 			}
-			sum += s.le[e].w * float64(s.pos[o])
+			sum += float64(s.le[e].w * float64(s.pos[o]))
 			wsum += s.le[e].w
 		}
 		if wsum > 0 {
@@ -758,7 +758,7 @@ func (s *lay) sortLayer(r int, keys []float64, adjLen int, biasRight bool) {
 	}
 	cur := map[int]float64{}
 	for i, v := range layer {
-		cur[v] = float64(i) * scale
+		cur[v] = float64(float64(i) * scale)
 	}
 	s.layers[r] = s.arrange(-1, layer, key, cur, r, biasRight)
 }
@@ -926,7 +926,7 @@ func (s *lay) crossings() float64 {
 			for i := p.b + 1; i > 0; i -= i & -i {
 				le += tree[i]
 			}
-			total += p.w * (sumAll - le)
+			total += float64(p.w * (sumAll - le))
 			for i := p.b + 1; i <= n; i += i & -i {
 				tree[i] += p.w
 			}

@@ -1,6 +1,7 @@
 package chart
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 )
@@ -57,8 +58,8 @@ func (f numFmt) set() bool { return f.kind != "" || f.decimals >= 0 || f.suffix 
 // toFixed 与 JavaScript 的 Number.prototype.toFixed 一致（四舍五入，远离零）。
 func toFixed(v float64, n int) string {
 	n = max(0, min(n, 12))
-	p := math.Pow(10, float64(n))
-	r := math.Round(v*p) / p
+	p := fmath.Pow(10, float64(n))
+	r := math.Round(float64(v*p)) / p
 	return fmtFixedPlain(r, n)
 }
 
@@ -143,7 +144,7 @@ func fmtPercent(v float64, dec int) string {
 	if math.Abs(v) < 10 && v != math.Trunc(v) {
 		return toFixed(v, 1) + "%"
 	}
-	return fmtPlain(math.Round(v*10)/10) + "%"
+	return fmtPlain(math.Round(float64(v*10))/10) + "%"
 }
 
 // fmtDurationMS 同网页版 formatMs：850 ms / 1.20 s / 3.5 min / 2.1 h。
@@ -190,7 +191,7 @@ func fmtCompact(v float64, dec int) string {
 		if a < 10 && a != math.Trunc(a) {
 			return toFixed(v, digits)
 		}
-		return fmtPlain(math.Round(v*10) / 10)
+		return fmtPlain(math.Round(float64(v*10)) / 10)
 	}
 	units := []string{"K", "M", "B", "T"}
 	x := v
@@ -218,7 +219,7 @@ func (f numFmt) axisUnit(absMax float64) (float64, string) {
 		if f.kind == "bytes_rate" {
 			u += "/s"
 		}
-		return math.Pow(1024, float64(i)), u
+		return fmath.Pow(1024, float64(i)), u
 	case "compact", "ops":
 		units := []string{"", "K", "M", "B", "T"}
 		i := 0
@@ -230,7 +231,7 @@ func (f numFmt) axisUnit(absMax float64) (float64, string) {
 		if f.kind == "ops" {
 			u += "/s"
 		}
-		return math.Pow(1000, float64(i)), u
+		return fmath.Pow(1000, float64(i)), u
 	case "duration_ms":
 		switch {
 		case absMax >= 3600000:

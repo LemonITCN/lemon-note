@@ -104,7 +104,7 @@ func (s *lay) rankNodesConstrained(rc *RankConstraints) {
 		r := &s.routes[i]
 		r.from, r.to, r.label = a, b, -1
 		free := i < len(rc.Free) && rc.Free[i]
-		minlen := float64(max(1, e.MinLen)) * 2
+		minlen := float64(float64(max(1, e.MinLen)) * 2)
 		w := e.Weight
 		if w <= 0 {
 			w = 1

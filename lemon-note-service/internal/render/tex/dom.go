@@ -546,7 +546,7 @@ var staticSvgData = map[string][3]float64{ // 宽、高（em）
 func staticSvg(name string, o *options) *dnode {
 	d := staticSvgData[name]
 	w, h := d[0], d[1]
-	svg := &svgData{paths: [][]scene.Seg{fd().paths[name]}, vb: [4]float64{0, 0, 1000 * w, 1000 * h}, par: "xMinYMin", widthEm: unset}
+	svg := &svgData{paths: [][]scene.Seg{fd().paths[name]}, vb: [4]float64{0, 0, float64(1000 * w), float64(1000 * h)}, par: "xMinYMin", widthEm: unset}
 	s := makeSvgSpan([]string{"overlay"}, svg, o)
 	s.height = h
 	s.st.height = makeEm(h)

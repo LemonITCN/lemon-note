@@ -55,7 +55,7 @@ func DefaultMetrics() *Metrics {
 		Mono: MonoFont{Font: "Menlo", Char: 7.22}}
 	m.ASCII = make([]float64, 95)
 	for i, w := range helvetica {
-		m.ASCII[i] = w * 12 / 1000
+		m.ASCII[i] = float64(w*12) / 1000
 	}
 	return m
 }
@@ -87,35 +87,35 @@ func (m Metrics) normalized() (*Metrics, error) {
 		}
 		m.ASCII = make([]float64, 95)
 		for i, w := range def.ASCII {
-			m.ASCII[i] = w * k
+			m.ASCII[i] = float64(w * k)
 		}
 	} else {
 		cp := make([]float64, 95)
 		for i, w := range m.ASCII {
-			if w < 0 || w > m.Size*4 {
-				w = def.ASCII[i] * k
+			if w < 0 || w > float64(m.Size*4) {
+				w = float64(def.ASCII[i] * k)
 			}
 			cp[i] = w
 		}
 		m.ASCII = cp
 	}
 	if m.LineHeight <= 0 {
-		m.LineHeight = m.Size * 4 / 3
+		m.LineHeight = float64(m.Size*4) / 3
 	}
 	if m.Ascent <= 0 {
-		m.Ascent = m.Size * 0.92
+		m.Ascent = float64(m.Size * 0.92)
 	}
 	if m.Descent <= 0 {
-		m.Descent = m.Size * 0.25
+		m.Descent = float64(m.Size * 0.25)
 	}
 	if m.CJK <= 0 {
 		m.CJK = m.Size
 	}
 	if m.Default <= 0 {
-		m.Default = m.Size * 0.6
+		m.Default = float64(m.Size * 0.6)
 	}
 	if m.Mono.Char <= 0 {
-		m.Mono.Char = m.Size * 0.6
+		m.Mono.Char = float64(m.Size * 0.6)
 	}
 	return &m, nil
 }
@@ -150,7 +150,7 @@ func (m *Metrics) runeWidth(r rune) float64 {
 	case r >= 32 && r <= 126:
 		return m.ASCII[r-32]
 	case r == '\t':
-		return m.ASCII[0] * 4
+		return float64(m.ASCII[0] * 4)
 	case r < 32 || r == 0x7f || unicode.Is(unicode.Mn, r) || r == 0x200B || r == 0xFEFF:
 		return 0
 	case IsWide(r):
@@ -174,7 +174,7 @@ func (m *Metrics) Width(s string, f Font) float64 {
 				n++
 			}
 		}
-		return n * m.Mono.Char * k
+		return float64(float64(n*m.Mono.Char) * k)
 	}
 	w := 0.0
 	for _, r := range s {
@@ -197,17 +197,17 @@ func (m *Metrics) TextWidth(s string, f Font) float64 {
 }
 
 // LineH 返回某字号下的行高。
-func (m *Metrics) LineH(size float64) float64 { return m.LineHeight * size / m.Size }
+func (m *Metrics) LineH(size float64) float64 { return float64(m.LineHeight*size) / m.Size }
 
 // AscentAt 返回某字号下的上伸高度。
-func (m *Metrics) AscentAt(size float64) float64 { return m.Ascent * size / m.Size }
+func (m *Metrics) AscentAt(size float64) float64 { return float64(m.Ascent*size) / m.Size }
 
 // DescentAt 返回某字号下的下伸高度。
-func (m *Metrics) DescentAt(size float64) float64 { return m.Descent * size / m.Size }
+func (m *Metrics) DescentAt(size float64) float64 { return float64(m.Descent*size) / m.Size }
 
 // TextHeight 多行文字的总高度。
 func (m *Metrics) TextHeight(s string, size float64) float64 {
-	return float64(len(Lines(s))) * m.LineH(size)
+	return float64(float64(len(Lines(s))) * m.LineH(size))
 }
 
 // Truncate 把单行文字截到 maxW 以内，超出时末尾加省略号。
@@ -228,12 +228,12 @@ func (m *Metrics) Truncate(s string, f Font, maxW float64) string {
 	for i, r := range s {
 		var rw float64
 		if f.Mono {
-			rw = m.Mono.Char * k
+			rw = float64(m.Mono.Char * k)
 			if IsWide(r) {
 				rw *= 2
 			}
 		} else {
-			rw = m.runeWidth(r) * k
+			rw = float64(m.runeWidth(r) * k)
 			if f.Bold {
 				rw *= 1.06
 			}
@@ -355,7 +355,7 @@ func (m *Metrics) BaselineLH(y float64, base string, size float64, lines int, lh
 	}
 	// 每行的字身高度 asc+desc 放在行高中间
 	pad := (lh - asc - desc) / 2
-	total := lh * float64(lines)
+	total := float64(lh * float64(lines))
 	switch base {
 	case "top":
 		return y + pad + asc
@@ -379,7 +379,7 @@ func (m *Metrics) TextBox(t *Text) (x, y, w, h float64) {
 		w = max(w, lw)
 	}
 	lh := m.LineHOf(t)
-	h = lh * float64(len(lines))
+	h = float64(lh * float64(len(lines)))
 	b := m.BaselineLH(t.Y, t.Baseline, t.Size, len(lines), lh)
 	pad := (lh - m.AscentAt(t.Size) - m.DescentAt(t.Size)) / 2
 	y = b - m.AscentAt(t.Size) - pad

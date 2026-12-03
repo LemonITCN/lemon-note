@@ -33,7 +33,7 @@ func (s *lay) margin(v int) float64 {
 func (s *lay) gap(a, b int) float64 {
 	na, nb := s.ln[a], s.ln[b]
 	if na.kind == kBorderL && nb.kind == kBorderR {
-		return 2 * s.pad // 空子图块
+		return float64(2 * s.pad) // 空子图块
 	}
 	if na.kind == kBorderL {
 		return s.pad + s.titleOrder[na.orig]
@@ -71,7 +71,7 @@ func (s *lay) positionX() {
 	}
 	// 子图：框至少容纳标题，并尽量收紧
 	for c := 0; c < nc; c++ {
-		edges = append(edges, nsEdge{nl + 2*c, nl + 2*c + 1, math.Max(s.minOrderW[c], 2*s.pad), 1})
+		edges = append(edges, nsEdge{nl + 2*c, nl + 2*c + 1, math.Max(s.minOrderW[c], float64(2*s.pad)), 1})
 	}
 	// 拉直：每条分层边一个辅助顶点，最小化 Σ ω·Ω·|x_u - x_v|（虚拟节点之间的段权重更大，长边更直）
 	for _, e := range s.le {
@@ -85,7 +85,7 @@ func (s *lay) positionX() {
 		}
 		aux := nv
 		nv++
-		edges = append(edges, nsEdge{aux, e.u, 0, e.w * omega}, nsEdge{aux, e.v, 0, e.w * omega})
+		edges = append(edges, nsEdge{aux, e.u, 0, float64(e.w * omega)}, nsEdge{aux, e.v, 0, float64(e.w * omega)})
 	}
 	val := networkSimplex(nv, edges, 20*nv+500)
 	s.x = make([]float64, nl)
@@ -241,10 +241,10 @@ func (s *lay) positionY() {
 		}
 		for _, d := range s.clChildren[c] {
 			if s.clTop[d] == s.clTop[c] {
-				t = math.Max(t, s.pad+s.topExt[d]+boolf(!titleEnd)*s.titleRank[c])
+				t = math.Max(t, s.pad+s.topExt[d]+float64(boolf(!titleEnd)*s.titleRank[c]))
 			}
 			if s.clBottom[d] == s.clBottom[c] {
-				b = math.Max(b, s.pad+s.botExt[d]+boolf(titleEnd)*s.titleRank[c])
+				b = math.Max(b, s.pad+s.botExt[d]+float64(boolf(titleEnd)*s.titleRank[c]))
 			}
 		}
 		s.topExt[c], s.botExt[c] = t, b
@@ -321,7 +321,7 @@ func (s *lay) output() *Result {
 		v := lp.node
 		rc := nodeRect(v)
 		cy := rc.CY()
-		d := 25 + 14*float64(lp.k)
+		d := 25 + float64(14*float64(lp.k))
 		hh := math.Min(rc.H/4, 12)
 		x0 := rc.X + rc.W
 		pts := []ipt{{x0, cy - hh}, {x0 + d, cy - hh - 4}, {x0 + d, cy + hh + 4}, {x0, cy + hh}}
@@ -376,7 +376,7 @@ func (s *lay) output() *Result {
 		rc := tr(clRect[c])
 		// 横向布局时标题宽度不参与排版：框比标题窄就向两边放宽
 		if s.horizontal() {
-			need := s.g.Clusters[s.clSrc(id)].LabelW + 2*s.pad
+			need := s.g.Clusters[s.clSrc(id)].LabelW + float64(2*s.pad)
 			if rc.W < need {
 				rc.X -= (need - rc.W) / 2
 				rc.W = need
@@ -505,5 +505,5 @@ func segRectExit(a, b ipt, r Rect) ipt {
 		t = math.Min(t, (r.Y-a[1])/dy)
 	}
 	t = math.Max(0, t)
-	return ipt{a[0] + dx*t, a[1] + dy*t}
+	return ipt{a[0] + float64(dx*t), a[1] + float64(dy*t)}
 }

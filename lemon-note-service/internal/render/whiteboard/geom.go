@@ -187,12 +187,12 @@ func (g *geom) centerRaw(e *Elem) (float64, float64) {
 // boxOf 是元素（含绑定文字）的旋转外框，视口裁剪用；pad 是描边、手绘抖动与箭头的余量。
 func (g *geom) boxOf(e *Elem) (x0, y0, x1, y1 float64) {
 	x0, y0, x1, y1 = g.rotBounds(e)
-	pad := e.StrokeWidth*2 + 6
+	pad := float64(e.StrokeWidth*2) + 6
 	if isLinear(e) {
 		pad += 30 // 箭头头部
 	}
 	if e.Type == "freedraw" {
-		pad += e.StrokeWidth * 4.25
+		pad += float64(e.StrokeWidth * 4.25)
 	}
 	x0, y0, x1, y1 = x0-pad, y0-pad, x1+pad, y1+pad
 	if t := g.s.textOf[e.ID]; t != nil {

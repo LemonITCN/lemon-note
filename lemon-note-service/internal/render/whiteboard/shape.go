@@ -1,6 +1,7 @@
 package whiteboard
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"strings"
 
@@ -49,14 +50,14 @@ func cornerRadius(x float64, e *Elem) float64 {
 	}
 	switch e.Roundness.Type {
 	case 1, 2:
-		return x * proportionalRadius
+		return float64(x * proportionalRadius)
 	case 3:
 		fixed := adaptiveRadius
 		if e.Roundness.Value != nil {
 			fixed = *e.Roundness.Value
 		}
 		if x <= fixed/proportionalRadius {
-			return x * proportionalRadius
+			return float64(x * proportionalRadius)
 		}
 		return fixed
 	}
@@ -66,7 +67,7 @@ func cornerRadius(x float64, e *Elem) float64 {
 func isPathALoop(pts [][2]float64) bool {
 	if len(pts) >= 3 {
 		a, b := pts[0], pts[len(pts)-1]
-		return math.Hypot(a[0]-b[0], a[1]-b[1]) <= lineConfirm
+		return fmath.Hypot(a[0]-b[0], a[1]-b[1]) <= lineConfirm
 	}
 	return false
 }
@@ -87,7 +88,7 @@ func roughOptions(e *Elem, continuous bool) rough.Options {
 		o.StrokeWidth = e.StrokeWidth + 0.5
 	}
 	o.FillWeight = e.StrokeWidth / 2
-	o.HachureGap = e.StrokeWidth * 4
+	o.HachureGap = float64(e.StrokeWidth * 4)
 	o.Roughness = adjustRoughness(e)
 	o.Stroke = e.StrokeColor
 	o.PreserveVertices = continuous || e.Roughness < 2
@@ -241,7 +242,7 @@ func elbowPath(points [][2]float64, radius float64) string {
 		prev, next, point := points[i-1], points[i+1], points[i]
 		prevH := headingHorizontal(point, prev)
 		nextH := headingHorizontal(next, point)
-		corner := math.Min(radius, math.Min(math.Hypot(point[0]-next[0], point[1]-next[1])/2, math.Hypot(point[0]-prev[0], point[1]-prev[1])/2))
+		corner := math.Min(radius, math.Min(fmath.Hypot(point[0]-next[0], point[1]-next[1])/2, fmath.Hypot(point[0]-prev[0], point[1]-prev[1])/2))
 		if prevH {
 			if prev[0] < point[0] {
 				sub = append(sub, [2]float64{point[0] - corner, point[1]})
@@ -316,9 +317,9 @@ func arrowheadAngle(h string) float64 {
 }
 
 func rotPt(p, c [2]float64, a float64) [2]float64 {
-	s, co := math.Sin(a), math.Cos(a)
+	s, co := fmath.Sin(a), fmath.Cos(a)
 	x, y := p[0]-c[0], p[1]-c[1]
-	return [2]float64{x*co - y*s + c[0], x*s + y*co + c[1]}
+	return [2]float64{float64(x*co) - float64(y*s) + c[0], float64(x*s) + float64(y*co) + c[1]}
 }
 
 // arrowheadPoints 与 getArrowheadPoints 相同；返回 nil 表示不画。
@@ -349,14 +350,14 @@ func arrowheadPoints(e *Elem, shape []*rough.Drawable, pos, head string) []float
 		p0 = [2]float64{prev.Data[4], prev.Data[5]}
 	}
 	eq := func(t float64, i int) float64 {
-		return math.Pow(1-t, 3)*p3[i] + 3*t*math.Pow(1-t, 2)*p2[i] + 3*math.Pow(t, 2)*(1-t)*p1[i] + p0[i]*math.Pow(t, 3)
+		return float64(fmath.Pow(1-t, 3)*p3[i]) + float64(float64(float64(3*t)*fmath.Pow(1-t, 2))*p2[i]) + float64(float64(float64(3*fmath.Pow(t, 2))*(1-t))*p1[i]) + float64(p0[i]*fmath.Pow(t, 3))
 	}
 	x2, y2 := p3[0], p3[1]
 	if pos == "start" {
 		x2, y2 = p0[0], p0[1]
 	}
 	x1, y1 := eq(0.3, 0), eq(0.3, 1)
-	dist := math.Hypot(x2-x1, y2-y1)
+	dist := fmath.Hypot(x2-x1, y2-y1)
 	if dist == 0 {
 		return nil
 	}
@@ -378,26 +379,26 @@ func arrowheadPoints(e *Elem, shape []*rough.Drawable, pos, head string) []float
 				p = pts[1]
 			}
 		}
-		length = math.Hypot(c[0]-p[0], c[1]-p[1])
+		length = fmath.Hypot(c[0]-p[0], c[1]-p[1])
 	}
 	mult := 0.5
 	if head == "diamond" || head == "diamond_outline" {
 		mult = 0.25
 	}
-	minSize := math.Min(size, length*mult)
-	xs, ys := x2-nx*minSize, y2-ny*minSize
+	minSize := math.Min(size, float64(length*mult))
+	xs, ys := x2-float64(nx*minSize), y2-float64(ny*minSize)
 	if head == "dot" || head == "circle" || head == "circle_outline" {
-		diameter := math.Hypot(ys-y2, xs-x2) + e.StrokeWidth - 2
+		diameter := fmath.Hypot(ys-y2, xs-x2) + e.StrokeWidth - 2
 		return []float64{x2, y2, diameter}
 	}
 	ang := arrowheadAngle(head)
 	if head == "crowfoot_many" || head == "crowfoot_one_or_many" {
-		a := rotPt([2]float64{x2, y2}, [2]float64{xs, ys}, -ang*math.Pi/180)
-		b := rotPt([2]float64{x2, y2}, [2]float64{xs, ys}, ang*math.Pi/180)
+		a := rotPt([2]float64{x2, y2}, [2]float64{xs, ys}, float64(-ang*math.Pi)/180)
+		b := rotPt([2]float64{x2, y2}, [2]float64{xs, ys}, float64(ang*math.Pi)/180)
 		return []float64{xs, ys, a[0], a[1], b[0], b[1]}
 	}
-	a := rotPt([2]float64{xs, ys}, [2]float64{x2, y2}, (-ang*math.Pi)/180)
-	b := rotPt([2]float64{xs, ys}, [2]float64{x2, y2}, ang*math.Pi/180)
+	a := rotPt([2]float64{xs, ys}, [2]float64{x2, y2}, (float64(-ang*math.Pi))/180)
+	b := rotPt([2]float64{xs, ys}, [2]float64{x2, y2}, float64(ang*math.Pi)/180)
 	if head == "diamond" || head == "diamond_outline" {
 		var o [2]float64
 		if pos == "start" {
@@ -405,13 +406,13 @@ func arrowheadPoints(e *Elem, shape []*rough.Drawable, pos, head string) []float
 			if len(pts) > 1 {
 				p = pts[1]
 			}
-			o = rotPt([2]float64{x2 + minSize*2, y2}, [2]float64{x2, y2}, math.Atan2(p[1]-y2, p[0]-x2))
+			o = rotPt([2]float64{x2 + float64(minSize*2), y2}, [2]float64{x2, y2}, fmath.Atan2(p[1]-y2, p[0]-x2))
 		} else {
 			p := [2]float64{0, 0}
 			if len(pts) > 1 {
 				p = pts[len(pts)-2]
 			}
-			o = rotPt([2]float64{x2 - minSize*2, y2}, [2]float64{x2, y2}, math.Atan2(y2-p[1], x2-p[0]))
+			o = rotPt([2]float64{x2 - float64(minSize*2), y2}, [2]float64{x2, y2}, fmath.Atan2(y2-p[1], x2-p[0]))
 		}
 		return []float64{x2, y2, a[0], a[1], o[0], o[1], b[0], b[1]}
 	}
@@ -510,17 +511,19 @@ func cubicBounds(ops []rough.Op) (x0, y0, x1, y1 float64, ok bool) {
 
 func bezierAt(t, p0, p1, p2, p3 float64) float64 {
 	u := 1 - t
-	return u*u*u*p0 + 3*u*u*t*p1 + 3*u*t*t*p2 + t*t*t*p3
+	return float64(float64(float64(u*u)*u)*p0) + float64(float64(float64(float64(3*u)*u)*t)*p1) + float64(float64(float64(float64(3*u)*t)*t)*p2) + float64(float64(
+
+		// bezierRange 是一维三次贝塞尔的取值范围（与 solveQuadratic 的做法相同）。
+		float64(t*t)*t)*p3)
 }
 
-// bezierRange 是一维三次贝塞尔的取值范围（与 solveQuadratic 的做法相同）。
 func bezierRange(p0, p1, p2, p3 float64) (float64, float64) {
 	lo, hi := math.Min(p0, p3), math.Max(p0, p3)
 	i, j, k := p1-p0, p2-p1, p3-p2
-	a := 3*i - 6*j + 3*k
-	b := 6*j - 6*i
-	c := 3 * i
-	disc := b*b - 4*a*c
+	a := float64(3*i) - float64(6*j) + float64(3*k)
+	b := float64(6*j) - float64(6*i)
+	c := float64(3 * i)
+	disc := float64(b*b) - float64(float64(4*a)*c)
 	if disc < 0 {
 		return lo, hi
 	}
@@ -530,7 +533,7 @@ func bezierRange(p0, p1, p2, p3 float64) (float64, float64) {
 			ts = []float64{-c / b}
 		}
 	} else {
-		ts = []float64{(-b + math.Sqrt(disc)) / (2 * a), (-b - math.Sqrt(disc)) / (2 * a)}
+		ts = []float64{(-b + math.Sqrt(disc)) / (float64(2 * a)), (-b - math.Sqrt(disc)) / (float64(2 * a))}
 	}
 	for _, t := range ts {
 		if t >= 0 && t <= 1 {

@@ -1,6 +1,7 @@
 package whiteboard
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/rough"
@@ -72,7 +73,7 @@ func (g *geom) hitHandles(sel []*Elem, x, y, zoom, tol float64) (HitResult, bool
 			r := math.Max(tol, pointHandle/2/zoom)
 			best, bestD := "", math.Inf(1)
 			for _, p := range g.pointHandles(e) {
-				if dd := math.Hypot(x-p.X, y-p.Y); dd <= r && dd < bestD {
+				if dd := fmath.Hypot(x-p.X, y-p.Y); dd <= r && dd < bestD {
 					best, bestD = p.Name, dd
 				}
 			}
@@ -98,12 +99,12 @@ func (g *geom) hitHandles(sel []*Elem, x, y, zoom, tol float64) (HitResult, bool
 // toLocal 把画布坐标换到元素坐标系（反旋转）。
 func (g *geom) toLocal(e *Elem, x, y float64) (float64, float64) {
 	m := g.local(e)
-	det := m[0]*m[3] - m[1]*m[2]
+	det := float64(m[0]*m[3]) - float64(m[1]*m[2])
 	if det == 0 {
 		return x - e.X, y - e.Y
 	}
 	dx, dy := x-m[4], y-m[5]
-	return (m[3]*dx - m[2]*dy) / det, (-m[1]*dx + m[0]*dy) / det
+	return (float64(m[3]*dx) - float64(m[2]*dy)) / det, (float64(-m[1]*dx) + float64(m[0]*dy)) / det
 }
 
 func (g *geom) insideBox(e *Elem, x, y, pad float64) bool {
@@ -117,7 +118,7 @@ func distToPoly(px, py float64, pts [][2]float64, closed bool) float64 {
 	best := math.Inf(1)
 	n := len(pts)
 	if n == 1 {
-		return math.Hypot(px-pts[0][0], py-pts[0][1])
+		return fmath.Hypot(px-pts[0][0], py-pts[0][1])
 	}
 	for i := 0; i+1 < n; i++ {
 		best = math.Min(best, segDist(px, py, pts[i], pts[i+1]))
@@ -130,12 +131,12 @@ func distToPoly(px, py float64, pts [][2]float64, closed bool) float64 {
 
 func segDist(px, py float64, a, b [2]float64) float64 {
 	dx, dy := b[0]-a[0], b[1]-a[1]
-	l2 := dx*dx + dy*dy
+	l2 := float64(dx*dx) + float64(dy*dy)
 	if l2 == 0 {
-		return math.Hypot(px-a[0], py-a[1])
+		return fmath.Hypot(px-a[0], py-a[1])
 	}
-	t := math.Max(0, math.Min(1, ((px-a[0])*dx+(py-a[1])*dy)/l2))
-	return math.Hypot(px-(a[0]+t*dx), py-(a[1]+t*dy))
+	t := math.Max(0, math.Min(1, (float64((px-a[0])*dx)+float64((py-a[1])*dy))/l2))
+	return fmath.Hypot(px-(a[0]+float64(t*dx)), py-(a[1]+float64(t*dy)))
 }
 
 func insidePoly(px, py float64, pts [][2]float64) bool {
@@ -143,7 +144,7 @@ func insidePoly(px, py float64, pts [][2]float64) bool {
 	n := len(pts)
 	for i, j := 0, n-1; i < n; j, i = i, i+1 {
 		a, b := pts[i], pts[j]
-		if (a[1] > py) != (b[1] > py) && px < (b[0]-a[0])*(py-a[1])/(b[1]-a[1])+a[0] {
+		if (a[1] > py) != (b[1] > py) && px < float64((b[0]-a[0])*(py-a[1]))/(b[1]-a[1])+a[0] {
 			in = !in
 		}
 	}
@@ -168,8 +169,8 @@ func (g *geom) outline(e *Elem) (pts [][2]float64, closed bool) {
 	case "ellipse":
 		const n = 72
 		for i := 0; i < n; i++ {
-			a := 2 * math.Pi * float64(i) / n
-			pts = append(pts, [2]float64{e.W/2 + e.W/2*math.Cos(a), e.H/2 + e.H/2*math.Sin(a)})
+			a := float64(2*math.Pi*float64(i)) / n
+			pts = append(pts, [2]float64{e.W/2 + float64(e.W/2*fmath.Cos(a)), e.H/2 + float64(e.H/2*fmath.Sin(a))})
 		}
 		return pts, true
 	case "line", "arrow":
@@ -220,7 +221,7 @@ func (g *geom) hitElement(e *Elem, x, y, zoom, tol float64) bool {
 		closed = filled
 	case "freedraw":
 		filled = isPathALoop(e.Points) && !isTransparent(e.BackgroundColor)
-		reach = tol + e.StrokeWidth*2
+		reach = tol + float64(e.StrokeWidth*2)
 	}
 	if filled && len(pts) > 2 && insidePoly(lx, ly, pts) {
 		return true
@@ -238,7 +239,7 @@ func (g *geom) hitFrame(e *Elem, x, y, zoom, tol float64) bool {
 	if name == "" {
 		return false
 	}
-	tw := math.Min(scene.DefaultMetrics().Width(name, scene.Font{Size: 14}), math.Abs(e.W)*zoom) / zoom
+	tw := math.Min(scene.DefaultMetrics().Width(name, scene.Font{Size: 14}), float64(math.Abs(e.W)*zoom)) / zoom
 	th := 14 * 1.25 / zoom
 	y1 := e.Y - 3/zoom
 	return x >= e.X && x <= e.X+tw && y >= y1-th && y <= y1

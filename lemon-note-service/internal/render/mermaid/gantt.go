@@ -271,17 +271,17 @@ func (g *gantt) endOf(t *gTask, start time.Time) (*time.Time, *Error) {
 		var e time.Time
 		switch m[2] {
 		case "ms":
-			e = start.Add(time.Duration(v * float64(time.Millisecond)))
+			e = start.Add(time.Duration(float64(v * float64(time.Millisecond))))
 		case "s":
-			e = start.Add(time.Duration(v * float64(time.Second)))
+			e = start.Add(time.Duration(float64(v * float64(time.Second))))
 		case "m":
-			e = start.Add(time.Duration(v * float64(time.Minute)))
+			e = start.Add(time.Duration(float64(v * float64(time.Minute))))
 		case "h":
-			e = start.Add(time.Duration(v * float64(time.Hour)))
+			e = start.Add(time.Duration(float64(v * float64(time.Hour))))
 		case "d":
-			e = start.Add(time.Duration(v * 24 * float64(time.Hour)))
+			e = start.Add(time.Duration(float64(float64(v*24) * float64(time.Hour))))
 		case "w":
-			e = start.Add(time.Duration(v * 7 * 24 * float64(time.Hour)))
+			e = start.Add(time.Duration(float64(float64(float64(v*7)*24) * float64(time.Hour))))
 		case "M":
 			e = start.AddDate(0, int(v), 0)
 		case "y":
@@ -605,7 +605,7 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 		leftW = math.Max(leftW, m.Width(s, fsec))
 	}
 	if leftW > 0 {
-		leftW = math.Min(leftW+24, width*0.3)
+		leftW = math.Min(leftW+24, float64(width*0.3))
 	}
 	x0 := leftW
 	tmin, tmax := g.tasks[0].start, g.tasks[0].end
@@ -623,7 +623,7 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 	// 右侧留出最后一个刻度文字的一半
 	chartW := width - leftW - m.Width(strftime(g.axisFormat, tmax), fs)/2 - 4
 	span := tmax.Sub(tmin).Seconds()
-	xOf := func(t time.Time) float64 { return x0 + t.Sub(tmin).Seconds()/span*chartW }
+	xOf := func(t time.Time) float64 { return x0 + float64(t.Sub(tmin).Seconds()/span*chartW) }
 	const rowH, barH = 28.0, 20.0
 	// 各任务按分组排
 	type row struct {
@@ -684,7 +684,7 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 	} else {
 		st = tickSteps[len(tickSteps)-1]
 		for _, cand := range tickSteps {
-			if cand.dur.Seconds()/span*chartW >= minGap {
+			if float64(cand.dur.Seconds()/span*chartW) >= minGap {
 				st = cand
 				break
 			}

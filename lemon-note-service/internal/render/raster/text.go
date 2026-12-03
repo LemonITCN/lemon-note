@@ -127,7 +127,7 @@ func (p *painter) text(dst *image.RGBA, t *scene.Text, tr mat) {
 		if line == "" {
 			continue
 		}
-		y := base + float64(i)*lh
+		y := base + float64(float64(i)*lh)
 		w := m.Width(line, f)
 		x := t.X
 		switch t.Anchor {
@@ -142,7 +142,7 @@ func (p *painter) text(dst *image.RGBA, t *scene.Text, tr mat) {
 			for _, ch := range line {
 				cw := m.Width(string(ch), f)
 				if ch != ' ' {
-					d := scene.P().RoundRect(cx+cw*0.1, y-t.Size*0.7, cw*0.8, t.Size*0.75, 1).D
+					d := scene.P().RoundRect(cx+float64(cw*0.1), y-float64(t.Size*0.7), float64(cw*0.8), float64(t.Size*0.75), 1).D
 					addPath(r, d, t2)
 				}
 				cx += cw
@@ -159,9 +159,9 @@ func (p *painter) text(dst *image.RGBA, t *scene.Text, tr mat) {
 			cx += cw
 		}
 		if t.Deco == "underline" || t.Deco == "line-through" {
-			ly := y + t.Size*0.12
+			ly := y + float64(t.Size*0.12)
 			if t.Deco == "line-through" {
-				ly = y - t.Size*0.3
+				ly = y - float64(t.Size*0.3)
 			}
 			th := math.Max(t.Size/14, 0.8)
 			addPath(r, scene.P().M(x, ly-th/2).L(x+w, ly-th/2).L(x+w, ly+th/2).L(x, ly+th/2).Z().D, t2)
@@ -188,16 +188,16 @@ func (p *painter) glyphRune(r sink, buf *sfnt.Buffer, f *sfnt.Font, ch rune, x, 
 	k := size / 1000
 	sx := k
 	if err == nil && adv > 0 {
-		a := float64(adv) / 64 * k
+		a := float64(float64(adv) / 64 * k)
 		if a > 0 && cellW > 0 && math.Abs(a-cellW) > 0.5 {
-			sx = k * math.Min(math.Max(cellW/a, 0.75), 1.25)
+			sx = float64(k * math.Min(math.Max(cellW/a, 0.75), 1.25))
 		}
 	}
 	skew := 0.0
 	if italic {
 		skew = -0.2
 	}
-	g := t.mul(translate(x, y)).mul(mat{sx, 0, skew * k, k, 0, 0})
+	g := t.mul(translate(x, y)).mul(mat{sx, 0, float64(skew * k), k, 0, 0})
 	var d []scene.Seg
 	for _, s := range segs {
 		switch s.Op {

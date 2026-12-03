@@ -1,6 +1,7 @@
 package mermaid
 
 import (
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/fmath"
 	"math"
 	"regexp"
 	"strconv"
@@ -85,7 +86,7 @@ func fmtNum(v float64) string {
 
 // pctText 百分比：整数不带小数，否则保留一位（42.5%）。
 func pctText(p float64) string {
-	r := math.Round(p*10) / 10
+	r := math.Round(float64(p*10)) / 10
 	if r == math.Trunc(r) {
 		return strconv.FormatFloat(r, 'f', 0, 64) + "%"
 	}
@@ -102,7 +103,7 @@ func (c *ctx) pie(slices []pieSlice, showData bool) *scene.Scene {
 	r := 120.0
 	b := scene.New(0, 0, "")
 	const legendRow = 22.0
-	totalH := math.Max(2*r+8, float64(len(slices))*legendRow)
+	totalH := math.Max(float64(2*r)+8, float64(float64(len(slices))*legendRow))
 	cx, cy := r+4, totalH/2
 	fl := scene.Font{Size: 13}
 	// 图例
@@ -114,7 +115,7 @@ func (c *ctx) pie(slices []pieSlice, showData bool) *scene.Scene {
 	for i, s := range slices {
 		pct := 0.0
 		if total > 0 {
-			pct = s.value / total * 100
+			pct = float64(s.value / total * 100)
 		}
 		t := s.label
 		if showData {
@@ -133,9 +134,9 @@ func (c *ctx) pie(slices []pieSlice, showData bool) *scene.Scene {
 			if s.value <= 0 {
 				continue
 			}
-			a1 := a0 + s.value/total*2*math.Pi
+			a1 := a0 + float64(float64(s.value/total*2)*math.Pi)
 			col := scene.Alpha(pick(c.p.Pie, i), c.p.PieOpacity)
-			pct := s.value / total * 100
+			pct := float64(s.value / total * 100)
 			tip := b.AddTip(scene.Tip{Title: s.label, Rows: []scene.TipRow{{Color: col, Label: fmtNum(s.value), Value: strconv.FormatFloat(pct, 'f', 1, 64) + "%"}}})
 			var d []scene.Seg
 			if a1-a0 >= 2*math.Pi-1e-9 {
@@ -146,7 +147,7 @@ func (c *ctx) pie(slices []pieSlice, showData bool) *scene.Scene {
 			}
 			if a1-a0 > 0.22 {
 				mid := (a0 + a1) / 2
-				lx, ly := cx+math.Cos(mid)*r*0.66, cy+math.Sin(mid)*r*0.66
+				lx, ly := cx+float64(float64(fmath.Cos(mid)*r)*0.66), cy+float64(float64(fmath.Sin(mid)*r)*0.66)
 				b.Add(text(lx, ly, pctText(pct), 13, c.p.PieText, "middle", "middle", false))
 			}
 			a0 = a1
@@ -155,9 +156,9 @@ func (c *ctx) pie(slices []pieSlice, showData bool) *scene.Scene {
 	}
 	lx := cx + r + 36
 	lh := 22.0
-	ly := cy - float64(len(legend))*lh/2
+	ly := cy - float64(float64(len(legend))*lh)/2
 	for i, e := range legend {
-		y := ly + float64(i)*lh + lh/2
+		y := ly + float64(float64(i)*lh) + lh/2
 		b.Add(&scene.Rect{X: lx, Y: y - 7, W: 14, H: 14, Fill: e.color, Stroke: e.color})
 		b.Add(text(lx+22, y, e.text, 13, th.Diagram.NodeText, "start", "middle", false))
 	}

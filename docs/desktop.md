@@ -852,6 +852,7 @@ Selection（偏移一律 UTF-16）：
 | `render/markdown` | 智能体回复的 Markdown → 原生渲染块（口径同网页版 `lib/markdown.ts`：breaks、linkify、允许 `lemon:` 与站内链接） |
 | `render/raster` | Scene → 位图（PNG）：图标位图、调试导出、金样人工检查 |
 | `render/icons` | 图标集（生成器读 `lemon-note-console/src/components/icons/icons.ts`，`go generate`） |
+| `render/fmath` | 跨架构逐位一致的初等函数（§12.11） |
 | `render/golden` | 金样测试工具（`go test ./internal/render/... -update` 重新生成） |
 
 接线（模块 C）：`render.Methods()` 的键就是 RPC 方法名，值处理 params 返回结果（按 JSON 编码作为 `r`）；`core.hello` / `core.set_theme` 时调 `render.SetEnv(theme, metrics)`，外观里换强调色时调 `render.SetAccent`。错误是 `*render.Error{Code, Message, Extra}`：`bad_request`（参数不对）、`render_failed`（渲染代码意外，`extra.stack` 带前 4 KB 调用栈，核心不崩溃）、`canceled`。所有方法都是纯计算，可以并发调用。
@@ -986,6 +987,16 @@ Selection（偏移一律 UTF-16）：
 
 - `go test ./internal/render/...`：金样（`-update` 重新生成，数值允许 ±0.02）——图表 47（含 3 个深色）、Mermaid 77（含 14 个深色）、Graphviz 37（含 5 个深色）、公式 25 + 364 条 KaTeX 尺寸对比、白板 24（含深色）+ roughjs 64 条逐点比对 + perfect-freehand 7 条、思维导图 12（含 3 个深色）、图谱布局 10、代码着色 14 种语言、图标 1、Markdown 5；入口的方法表、调色板全部令牌、缓存、错误、并发测试。
 - 位图：`render/raster` 把 Scene 画成 PNG（纯 Go），是三端原生绘制的参考实现（坐标、线宽、圆角、虚线、文字基线口径一致，不追求与各平台像素一致）。
+
+### 12.11 实现约定：跨架构逐位一致
+
+同一份文档在 Mac（arm64）、Windows / Linux（amd64、arm64）上的排版结果必须逐位相同（布局、手绘抖动、图谱坐标都是迭代或累积计算，末位的差别会被放大成不同的图）。`internal/render` 下的代码一律遵守：
+
+- **每个浮点乘法写成显式转换** `float64(a*b)`（float32 同理）。Go 规范允许编译器把 `x*y + z` 融合成一条乘加指令（arm64 会融合，amd64 不会），只少一次舍入，结果末位就不同；显式类型转换会强制舍入、阻止融合（规范原文：An explicit floating-point type conversion rounds to the precision of the target type, preventing fusion）。融合可以跨语句发生（`t := x*y; u := t + z` 也会被融合），所以不能只看同一个表达式。常量乘法与除以 2 的幂（编译器改写成乘 0.5，结果精确）不受影响。
+- **初等函数用 `render/fmath`**，不用 `math` 的 Sin、Cos、Tan、Asin、Acos、Atan、Atan2、Exp、Log、Log10、Log2、Pow、Hypot 等：标准库这些函数在 amd64 上有的是汇编、在 arm64 上纯 Go 部分又会被融合，各架构结果末位不同。`fmath` 是 Go 标准库对应函数纯 Go 实现的复制（BSD 许可），去掉架构分派、乘法全部加了舍入屏障。`Sqrt`、`Abs`、`Floor`、`Ceil`、`Trunc`、`Round`、`Mod`、`Frexp`、`Ldexp`、`Min`、`Max` 本来就精确，照常用 `math`。
+- **检查**：`go test ./internal/render/` 的 `TestCrossArchDeterminismRules` 用类型检查找出没包转换的浮点乘法与禁用的 math 函数（会列出文件与行号）；`fmath` 有固定输入的位模式测试。改动排版代码后在 Apple 芯片的 Mac 上同时跑原生与 Rosetta：`go test ./internal/render/...` 与 `GOARCH=amd64 go test ./internal/render/...` 都要通过；重新生成金样时两种架构 `-update` 的结果必须逐字节相同（`git diff` 为空）。
+- 不依赖 map 遍历顺序、并发调度顺序与当前时区；随机数一律用元素自带的种子或固定种子的确定性生成器。
+- 三端界面只按 Scene 画，不重新计算坐标，所以这条约定只约束核心。
 
 ## 13. Obsidian 功能（本地仓库、云端工作区、网页版都有）
 

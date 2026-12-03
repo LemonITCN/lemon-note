@@ -259,7 +259,7 @@ func parseMargin(v string, defX, defY float64) (float64, float64) {
 			y = yy
 		}
 	}
-	return 2 * x * inch, 2 * y * inch
+	return float64(float64(2*x) * inch), float64(float64(2*y) * inch)
 }
 
 func (r *renderer) htmlBuilder(f fontSpec) *htmlBuilder {
@@ -283,7 +283,7 @@ func (r *renderer) wrap(tb *textBlock) {
 	if r.maxW <= 0 || tb == nil {
 		return
 	}
-	limit := math.Max(80, r.maxW*0.45)
+	limit := math.Max(80, float64(r.maxW*0.45))
 	var out []tline
 	for _, l := range tb.lines {
 		if len(l.spans) != 1 {
@@ -492,8 +492,8 @@ func (r *renderer) buildNode(n *node) *gnode {
 		padX, padY = 0, 0
 	}
 	padX, padY = parseMargin(a["margin"], padX, padY)
-	minW := num(a["width"], 0.75) * inch
-	minH := num(a["height"], 0.5) * inch
+	minW := float64(num(a["width"], 0.75) * inch)
+	minH := float64(num(a["height"], 0.5) * inch)
 	if _, ok := a["width"]; !ok && d.special == "plain" {
 		minW = 0
 	}
@@ -543,9 +543,9 @@ func (r *renderer) buildNode(n *node) *gnode {
 	var lw, lh float64
 	switch {
 	case d.special == "point":
-		w := num(a["width"], 0.05) * inch
+		w := float64(num(a["width"], 0.05) * inch)
 		if v, ok := a["height"]; ok {
-			w = math.Max(w, num(v, 0)*inch)
+			w = math.Max(w, float64(num(v, 0)*inch))
 		}
 		if w <= 0 {
 			w = 0.05 * inch
@@ -553,9 +553,9 @@ func (r *renderer) buildNode(n *node) *gnode {
 		w = math.Max(w, 2)
 		gn.g = geom{w: w, h: w, ellipse: true, radii: [][2]float64{{w / 2, w / 2}}, inner: [2]float64{w, w}}
 		for i := 1; i < max(1, periph); i++ {
-			rr := w/2 + float64(i)*gvGap
+			rr := w/2 + float64(float64(i)*gvGap)
 			gn.g.radii = append(gn.g.radii, [2]float64{rr, rr})
-			gn.g.w, gn.g.h = 2*rr, 2*rr
+			gn.g.w, gn.g.h = float64(2*rr), float64(2*rr)
 		}
 		gn.w, gn.h = gn.g.w, gn.g.h
 		gn.tip = n.name
@@ -734,7 +734,7 @@ func (r *renderer) buildEdge(e *edge) *gedge {
 	if r.engine == "fdp" {
 		defLen = 0.3
 	}
-	ge.length = math.Max(0.01, num(a["len"], defLen)) * inch
+	ge.length = float64(math.Max(0.01, num(a["len"], defLen)) * inch)
 	if v, ok := a["tooltip"]; ok && plainValue(v) != "" {
 		ge.tip = plainValue(v)
 	} else if ge.label != nil {

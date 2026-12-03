@@ -113,7 +113,7 @@ func random(o *Options) float64 {
 }
 
 func offset(lo, hi float64, o *Options, gain float64) float64 {
-	return o.Roughness * gain * ((random(o) * (hi - lo)) + lo)
+	return float64(float64(o.Roughness*gain) * ((float64(random(o) * (hi - lo))) + lo))
 }
 
 func offsetOpt(x float64, o *Options, gain float64) float64 {
@@ -132,4 +132,4 @@ func jsRound(x float64) float64 {
 	return r
 }
 
-func sq(x float64) float64 { return x * x }
+func sq(x float64) float64 { return float64(x * x) }

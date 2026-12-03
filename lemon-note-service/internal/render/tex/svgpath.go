@@ -94,7 +94,7 @@ func parseSVGPath(s string) []scene.Seg {
 				}
 				x1, y1 = cx, cy
 				if lastOp == 'C' || lastOp == 'S' {
-					x1, y1 = 2*cx-lcx, 2*cy-lcy
+					x1, y1 = float64(2*cx)-lcx, float64(2*cy)-lcy
 				}
 			}
 			out = append(out, scene.Seg{Op: 'C', V: [6]float64{x1, y1, x2, y2, x, y}})
@@ -114,7 +114,7 @@ func parseSVGPath(s string) []scene.Seg {
 				}
 				x1, y1 = cx, cy
 				if lastOp == 'Q' || lastOp == 'T' {
-					x1, y1 = 2*cx-lcx, 2*cy-lcy
+					x1, y1 = float64(2*cx)-lcx, float64(2*cy)-lcy
 				}
 			}
 			out = append(out, scene.Seg{Op: 'Q', V: [6]float64{x1, y1, x, y}})
