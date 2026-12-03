@@ -23,7 +23,7 @@ pub fn startup_check() {
         glib::timeout_future(std::time::Duration::from_secs(8)).await;
         if let Ok(r) = call("update.check", json!({})).await {
             if api::b(&r, "newer") {
-                util::toast_info(&trf!("client.update.available", version = api::s(&r, "latest")));
+                util::toast_info(&trf!("linux.update.available", version = api::s(&r, "latest")));
             }
         }
     });
@@ -77,7 +77,7 @@ pub fn section() -> gtk::Box {
             let mut s = trf!("linux.update.current", version = if cur.is_empty() { super::VERSION } else { cur });
             if api::b(r, "newer") {
                 s.push_str("  ·  ");
-                s.push_str(&trf!("client.update.available", version = latest));
+                s.push_str(&trf!("linux.update.available", version = latest));
                 notes.set_text(api::s(r, "notes"));
                 browser.set_visible(!api::s(r, "url").is_empty());
                 let can = api::b(r, "can_install");

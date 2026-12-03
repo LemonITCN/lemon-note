@@ -319,10 +319,10 @@ impl MainWindow {
         super::update::startup_check();
         let hello = c.hello.borrow().clone();
         if let Some(u) = hello.get("updated").filter(|v| !v.is_null()) {
-            util::toast_ok(&crate::trf!("client.update.updated_to", version = crate::core::api::s(u, "to")));
+            util::toast_ok(&crate::trf!("linux.update.updated_to", version = crate::core::api::s(u, "to")));
         }
         if let Some(u) = hello.get("update_error").filter(|v| !v.is_null()) {
-            util::toast_error(&crate::trf!("client.update.last_failed", reason = crate::core::api::s(u, "message")));
+            util::toast_error(&crate::trf!("linux.update.last_failed", reason = crate::core::api::s(u, "message")));
         }
     }
 
@@ -377,8 +377,8 @@ impl MainWindow {
         util::clear_box(&self.banner_box);
         self.banner_box.add_css_class("danger");
         let l = util::label(&match code {
-            Some(c) => format!("{} ({c})", tr("client.core.exited")),
-            None => tr("client.core.exited"),
+            Some(c) => format!("{} ({c})", tr("desktop.core.exited")),
+            None => tr("desktop.core.exited"),
         });
         l.set_hexpand(true);
         self.banner_box.append(&l);
@@ -389,12 +389,12 @@ impl MainWindow {
             details.connect_clicked(move |_| {
                 let tail = tail.clone();
                 glib::spawn_future_local(async move {
-                    crate::widgets::dialogs::alert(None, &tr("client.core.exited"), &tail).await;
+                    crate::widgets::dialogs::alert(None, &tr("desktop.core.exited"), &tail).await;
                 });
             });
             self.banner_box.append(&details);
         }
-        let restart = gtk::Button::with_label(&tr("client.core.restart"));
+        let restart = gtk::Button::with_label(&tr("desktop.core.restart"));
         let w = Rc::downgrade(self);
         restart.connect_clicked(move |b| {
             b.set_sensitive(false);

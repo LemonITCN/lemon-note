@@ -57,7 +57,7 @@ pub fn info_tip(text: &str) -> gtk::MenuButton {
     mb.set_has_frame(false);
     mb.add_css_class("ln-info-tip");
     mb.set_valign(gtk::Align::Center);
-    mb.set_tooltip_text(Some(&tr("common.learnMore")));
+    mb.set_tooltip_text(Some(&tr("linux.common.learn_more")));
     let pop = gtk::Popover::new();
     let l = gtk::Label::new(Some(text));
     l.set_wrap(true);
@@ -415,7 +415,7 @@ pub fn toast_ok(text: &str) {
 
 pub fn toast_error(text: &str) {
     // 核心崩溃后顶部已经有「核心已退出」提示条：进行中的请求一齐失败时不再逐条弹「本机内核还没有准备好」
-    if crate::core::rpc::rpc().is_down() && text == tr("errors.core_not_ready") {
+    if crate::core::rpc::rpc().is_down() && text == tr("desktop.error.core_not_ready") {
         return;
     }
     ERROR_LOG.with(|l| {

@@ -1960,7 +1960,7 @@ impl PageEditor {
         let w = self.weak();
         let (ws, page) = (self.ws.clone(), self.page.clone());
         glib::spawn_future_local(async move {
-            if let Err(e) = call("ws.send", json!({"ws": ws, "type": "presence", "data": {"page": page, "state": state}})).await {
+            if let Err(e) = call("presence.send", json!({"ws": ws, "page": page, "state": state})).await {
                 if matches!(e.code.as_str(), "bad_request" | "not_implemented") {
                     if let Some(ed) = w.upgrade() {
                         ed.presence_ok.set(false);
@@ -2186,7 +2186,7 @@ impl PageEditor {
         if self.presence_ok.get() {
             let (ws, page) = (self.ws.clone(), self.page.clone());
             glib::spawn_future_local(async move {
-                let _ = call("ws.send", json!({"ws": ws, "type": "presence", "data": {"page": page, "state": null}})).await;
+                let _ = call("presence.send", json!({"ws": ws, "page": page, "state": null})).await;
             });
         }
         let vadj = self.scroller.vadjustment();

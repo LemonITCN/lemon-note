@@ -164,7 +164,7 @@ fn activate(app: &gtk::Application, opts: &Options) {
 /// 启动失败：显示原因、核心的最后几行输出，可重试。
 fn show_boot_error(win: &gtk::ApplicationWindow, bx: &gtk::Box, err: &str, app: &gtk::Application, opts: &Options) {
     util::clear_box(bx);
-    let title = util::heading(&tr("client.core.start_failed"));
+    let title = util::heading(&tr("linux.core.start_failed"));
     title.set_halign(gtk::Align::Center);
     bx.append(&title);
     let msg = if err == "lemon-note-core" { tr("linux.core.not_found") } else { err.to_string() };
@@ -184,7 +184,7 @@ fn show_boot_error(win: &gtk::ApplicationWindow, bx: &gtk::Box, err: &str, app: 
     let row = util::hbox(8);
     row.set_halign(gtk::Align::Center);
     let quit = gtk::Button::with_label(&tr("linux.menu.quit"));
-    let retry = util::primary(&tr("client.core.restart"));
+    let retry = util::primary(&tr("desktop.core.restart"));
     row.append(&quit);
     row.append(&retry);
     bx.append(&row);

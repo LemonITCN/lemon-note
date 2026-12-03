@@ -276,7 +276,7 @@ impl PageView {
         let ws = self.ws.clone();
         let id = self.id.clone();
         glib::spawn_future_local(async move {
-            let _ = call("ws.subscribe", json!({"ws": ws, "channel": format!("page:{id}")})).await;
+            let _ = call("page.open", json!({"ws": ws, "page": id})).await;
         });
         let w = self.weak();
         let sub = ctx().on_msg("page", move |_, d| {
@@ -1209,7 +1209,7 @@ impl TabView for PageView {
         }
         let (ws, id) = (self.ws.clone(), self.id.clone());
         glib::spawn_future_local(async move {
-            let _ = call("ws.unsubscribe", json!({"ws": ws, "channel": format!("page:{id}")})).await;
+            let _ = call("page.close", json!({"ws": ws, "page": id})).await;
         });
         crate::widgets::image::release_owner(&self.id);
         util::clear_box(&self.body_box);

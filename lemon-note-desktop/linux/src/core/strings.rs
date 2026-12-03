@@ -108,7 +108,7 @@ pub fn tr(key: &str) -> String {
     key.to_string()
 }
 
-/// `trf!("grid.copied", n = rows.len())`：取文案并替换占位符。
+/// `trf!("common.copied", n = rows.len())`：取文案并替换占位符。
 #[macro_export]
 macro_rules! trf {
     ($key:expr $(, $k:ident = $v:expr)* $(,)?) => {{
@@ -128,9 +128,9 @@ pub fn missing() -> Vec<String> {
 fn builtin(key: &str) -> Option<&'static str> {
     let zh = is_zh_env();
     let (z, e) = match key {
-        "client.core.exited" => ("柠檬笔记核心已退出", "The Lemon Note core has exited"),
-        "client.core.start_failed" => ("核心启动失败", "The core failed to start"),
-        "client.core.restart" => ("重新启动", "Restart"),
+        "desktop.core.exited" => ("柠檬笔记核心已退出", "The Lemon Note core has exited"),
+        "linux.core.start_failed" => ("核心启动失败", "The core failed to start"),
+        "desktop.core.restart" => ("重新启动", "Restart"),
         "linux.menu.quit" => ("退出柠檬笔记", "Quit Lemon Note"),
         "linux.core.details" => ("详细信息", "Details"),
         "linux.core.not_found" => (
