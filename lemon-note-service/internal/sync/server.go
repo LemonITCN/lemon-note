@@ -303,6 +303,13 @@ type pullReq struct {
 	Mode   string          `json:"mode"`   // full | ondemand
 	Cached []string        `json:"cached"` // 按需缓存模式：已缓存的页面
 	Scope  *scope          `json:"scope"`  // 客户端现有的范围，用于算出被收回的
+	Rows   []RowRef        `json:"rows"`   // 取指定行的当前状态（客户端被拒收后用服务器的版本覆盖本地）
+}
+
+// RowRef 指一行。
+type RowRef struct {
+	T  string `json:"t"`
+	ID string `json:"id"`
 }
 
 type revoked struct {
@@ -318,6 +325,7 @@ type pullResp struct {
 	Revoked []revoked `json:"revoked,omitempty"`
 	Scope   scope     `json:"scope"`
 	HLC     string    `json:"server_hlc"`
+	Missing []RowRef  `json:"missing,omitempty"` // rows 里服务器上没有或看不到的
 }
 
 // pullTables 是整体重新同步时扫描的表，上级在前（页面先于块、数据库先于视图）。
@@ -372,12 +380,37 @@ func (s *Service) handlePull(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 	}
+	if len(in.Rows) > 0 {
+		if len(in.Rows) > MaxPushChanges {
+			return web.Bad("一次最多取 2000 行")
+		}
+		v.ondemand = false
+		for _, ref := range in.Rows {
+			got := false
+			if t, ok := store.TableByName(ref.T); ok && t.Synced {
+				rows, err := s.Store.LoadRows(ctx, ref.T, "id = ?", ref.ID)
+				if err != nil {
+					return err
+				}
+				if len(rows) == 1 && v.visible(ref.T, rows[0]) {
+					out.Changes = append(out.Changes, v.wire(ref.T, rows[0], 0))
+					got = true
+				}
+			}
+			if !got {
+				out.Missing = append(out.Missing, ref)
+			}
+		}
+		out.Cursor = trimQuotes(in.Cursor)
+		out.HLC = s.Store.Clock().Last()
+		return web.OK(w, out)
+	}
 	if len(in.Pages) > 0 {
 		// 按需缓存：拉指定页面的全部内容，游标不变
 		if err := s.pullPages(ctx, v, in.Pages, out); err != nil {
 			return err
 		}
-		out.Cursor = string(trimQuotes(in.Cursor))
+		out.Cursor = trimQuotes(in.Cursor)
 		out.HLC = s.Store.Clock().Last()
 		return web.OK(w, out)
 	}

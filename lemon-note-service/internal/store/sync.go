@@ -839,6 +839,19 @@ func (tx *Tx) DeleteMerged(table, id, hlc string) error {
 	return nil
 }
 
+// Touch 把一行按原样重写一次，当作本地改动（副本角色下进外箱）。用于托管上传与「修改胜」时补推。
+func (tx *Tx) Touch(table, id string) error {
+	t, ok := TableByName(table)
+	if !ok || !t.Synced {
+		return fmt.Errorf("store: %s 不是同步表", table)
+	}
+	row, exists, err := tx.loadRow(t, id)
+	if err != nil || !exists {
+		return err
+	}
+	return tx.rawPut(t, row, false)
+}
+
 // PurgeLocal 从本机副本里清掉一行（按需缓存淘汰、权限收回、重置对账），不写墓碑、不进外箱。
 func (tx *Tx) PurgeLocal(table, id string) error {
 	t, ok := TableByName(table)
@@ -900,7 +913,7 @@ func (tx *Tx) syncOnCommit(seq int64) error {
 			if info.merged || t.SyncDown {
 				continue
 			}
-			if err := tx.markDirty(op.T, op.ID, seq, info); err != nil {
+			if err := tx.markDirty(op.T, op.ID, seq, seq*DirtyOrderScale+int64(i), info); err != nil {
 				return err
 			}
 		}
@@ -908,9 +921,12 @@ func (tx *Tx) syncOnCommit(seq int64) error {
 	return nil
 }
 
-func (tx *Tx) markDirty(table, id string, seq int64, info *opSync) error {
+// DirtyOrderScale：外箱的顺序键 = 提交序号 × DirtyOrderScale + 事务内序号（同一事务里上级先于下级）。
+const DirtyOrderScale = 1_000_000
+
+func (tx *Tx) markDirty(table, id string, seq, order int64, info *opSync) error {
 	key := table + ":" + id
-	first := seq
+	first := order
 	var prev int64
 	if err := tx.QueryRow("SELECT first_seq FROM sync_dirty WHERE id = ?", key).Scan(&prev); err == nil && prev > 0 {
 		first = prev
