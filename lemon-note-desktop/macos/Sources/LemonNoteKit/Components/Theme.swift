@@ -10,6 +10,10 @@ public enum Theme {
 
     /// 外观、强调色、密度、正文字体变了：所有窗口重画，必要时重新排版。
     public static func refreshAll(relayout: Bool) {
+        // 字号 / 字体变了核心的字体度量也要更新；主题、强调色变化交给统一入口
+        Task { _ = try? await Core.shared.call("core.set_theme", ["theme": JSON(themeName), "accent": JSON(Palette.accentName), "metrics": Metrics.current()]) }
+        SceneCache.shared.clear()
+        lastStyle = themeName + "|" + Palette.accentName
         changed.emit()
         refresh.emit(relayout)
         relayoutPending = relayout
@@ -23,19 +27,64 @@ public enum Theme {
     }
     private static var relayoutPending = false
 
-    /// 当前是否深色（看应用外观；没设置时跟随系统）。
+    /// 当前是否深色：一律按应用实际外观（NSApp.effectiveAppearance）取，不看单个视图或窗口，
+    /// 否则外观刚改时子视图还是旧外观，重内容会按旧主题请求（§12）。
     public static var isDark: Bool {
         let ap = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()
         return ap.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
 
-    /// 设置里的外观：system / light / dark。
+    /// 重内容请求用的主题名
+    public static var themeName: String { isDark ? "dark" : "light" }
+
+    /// 设置值对应的深浅（核心握手时应用外观还没设，按设置算；system 看系统）
+    public static func isDark(setting: String) -> Bool {
+        switch setting {
+        case "light": return false
+        case "dark": return true
+        default: return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        }
+    }
+
+    /// 设置里的外观：system / light / dark。改完立即走统一入口（不等 KVO）。
     public static func applyAppearance(_ mode: String) {
         switch mode {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         default: NSApp.appearance = nil
         }
+        styleDidChange()
+    }
+
+    // MARK: 主题 / 强调色变化的统一入口（系统外观、应用外观、强调色三种变化都走这里）
+
+    private static var lastStyle = ""
+    private static var appearanceObservation: NSKeyValueObservation?
+
+    /// 监听应用实际外观（系统深浅色切换、设置里改外观都会变）
+    public static func startObserving() {
+        guard appearanceObservation == nil else { return }
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { styleDidChange() } }
+        }
+    }
+
+    /// 主题或强调色变了：告诉核心（core.set_theme）→ 清空重内容缓存 → 通知可见内容按新主题重新请求并重画。
+    /// 重内容请求另外在发出时盖上当前 theme 与 accent（SceneCache），不依赖 set_theme 的先后。
+    public static func styleDidChange(force: Bool = false) {
+        let key = themeName + "|" + Palette.accentName
+        guard force || key != lastStyle else { return }
+        lastStyle = key
+        let theme = themeName, accent = Palette.accentName
+        Task { _ = try? await Core.shared.call("core.set_theme", ["theme": JSON(theme), "accent": JSON(accent), "metrics": Metrics.current()]) }
+        SceneCache.shared.clear()
+        changed.emit()
+        for w in NSApp.windows { w.contentView.map(markDirtyOnly) }
+    }
+
+    private static func markDirtyOnly(_ v: NSView) {
+        v.needsDisplay = true
+        v.subviews.forEach(markDirtyOnly)
     }
 
     /// 兼容旧代码的缩放函数（客户端不做整体缩放，密度通过字号与行高体现）。

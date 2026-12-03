@@ -26,6 +26,8 @@ final class GraphCanvas: FlippedView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         ResourceCounter.shared.inc("graph_view")
+        // 节点颜色由核心按主题 / 强调色给：主题变了重新取
+        Theme.changed.on(self) { [weak self] in self?.reload() }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { ResourceCounter.shared.dec("graph_view") }

@@ -200,7 +200,9 @@ public final class Core {
                 "ui_version": JSON(AppInfo.version),
                 "os_version": JSON(ProcessInfo.processInfo.operatingSystemVersionString),
                 "lang": JSON(lang),
-                "theme": JSON(Theme.isDark ? "dark" : "light"),
+                // 握手时应用外观还没按设置改：按设置算（system 看系统），强调色同样取设置
+                "theme": JSON(Theme.isDark(setting: ClientSettings.shared.theme) ? "dark" : "light"),
+                "accent": JSON(ClientSettings.shared.accent),
                 "metrics": Metrics.current(),
             ]
             if let k = AppInfo.installKind { p["install_kind"] = JSON(k) }

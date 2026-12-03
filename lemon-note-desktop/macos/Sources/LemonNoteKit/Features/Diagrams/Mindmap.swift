@@ -99,6 +99,7 @@ final class MindmapCanvas: NSView, NSTextFieldDelegate {
         self.data = d
         self.editable = editable
         super.init(frame: .zero)
+        Theme.changed.on(self) { [weak self] in self?.refresh() }
         wantsLayer = true
     }
     required init?(coder: NSCoder) { fatalError() }

@@ -41,6 +41,8 @@ class AtomBase: FlippedView, AtomView {
     init(_ n: JSON) {
         node = n
         super.init(frame: .zero)
+        // 主题 / 强调色变了：重内容按新主题重新请求，其余重画
+        Theme.changed.on(self) { [weak self] in self?.themeChanged() }
         ResourceCounter.shared.inc("atom_view")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -52,6 +54,8 @@ class AtomBase: FlippedView, AtomView {
     func height(forWidth w: CGFloat) -> CGFloat { 32 }
     func setSelected(_ s: Bool) { selected = s }
     func releaseResources() {}
+    /// 主题或强调色变化（Theme.styleDidChange）
+    func themeChanged() { needsDisplay = true }
 
     /// 改属性并提交。
     func setAttrs(_ kv: [String: JSON]) {

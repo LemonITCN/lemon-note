@@ -1,5 +1,8 @@
 import AppKit
 
+/// 自测用：持有核心排版结果的重内容块
+protocol SceneHolder: AnyObject { var scene: Scene? { get } }
+
 /// 绘制指令缓存（§12.3、§14.8）：按请求内容的哈希缓存最近用过的少量 Scene；页面关闭、主题切换时清空。
 final class SceneCache {
     static let shared = SceneCache()
@@ -26,7 +29,11 @@ final class SceneCache {
     }
 
     /// 请求核心绘制（带缓存）。返回 (scene, 原始结果)；核心不能绘制时 scene 为 nil、原始结果带 error。
-    func render(_ method: String, _ params: JSON) async -> (Scene?, JSON) {
+    func render(_ method: String, _ params0: JSON) async -> (Scene?, JSON) {
+        // 请求发出时盖上当前主题与强调色（覆盖调用方可能带的旧值），缓存键因此也含两者
+        var params = params0
+        params["theme"] = JSON(Theme.themeName)
+        params["accent"] = JSON(Palette.accentName)
         let key = method + "|" + params.canonical()
         if let hit = get(key) { return hit }
         let r: JSON
@@ -39,10 +46,10 @@ final class SceneCache {
 }
 
 /// 公式块、Mermaid、Graphviz、图表：核心排版成 Scene，原生绘制；点「编辑源码」在下方展开源码框（改动 350ms 后重新绘制）。
-final class SourceSceneAtom: AtomBase, NSTextViewDelegate {
+final class SourceSceneAtom: AtomBase, NSTextViewDelegate, SceneHolder {
     let method: String
     let sourceKey: String
-    private var scene: Scene?
+    private(set) var scene: Scene?
     private var error = ""
     private var unavailable = false
     private var editor: NSScrollView?
@@ -113,6 +120,8 @@ final class SourceSceneAtom: AtomBase, NSTextViewDelegate {
             self.needsDisplay = true
         }
     }
+
+    override func themeChanged() { render() }
 
     override func openEditor() { if editor == nil { toggleEditor() } else { window?.makeFirstResponder(editorText) } }
 
@@ -236,12 +245,13 @@ final class SourceSceneAtom: AtomBase, NSTextViewDelegate {
 }
 
 /// 思维导图块：缩略图（render.mindmap），点「编辑」进入思维导图编辑器（§12.8）。
-final class MindmapAtom: AtomBase {
-    private var scene: Scene?
+final class MindmapAtom: AtomBase, SceneHolder {
+    private(set) var scene: Scene?
     private var hovering = false { didSet { needsDisplay = true } }
 
     override func didAttach() { render() }
     override func nodeChanged(_ old: JSON) { if old["attrs"] != node["attrs"] { render() } }
+    override func themeChanged() { render() }
 
     private func render() {
         Task { [weak self] in
@@ -326,12 +336,13 @@ enum MindmapOutline {
 }
 
 /// 白板块：缩略图（render.whiteboard 按内容范围），点击进入全屏编辑（§12.7）。
-final class WhiteboardAtom: AtomBase {
-    private var scene: Scene?
+final class WhiteboardAtom: AtomBase, SceneHolder {
+    private(set) var scene: Scene?
     private var hovering = false { didSet { needsDisplay = true } }
 
     override func didAttach() { render() }
     override func nodeChanged(_ old: JSON) { if old["attrs"] != node["attrs"] { render() } }
+    override func themeChanged() { render() }
 
     private func render() {
         Task { [weak self] in

@@ -77,6 +77,13 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
         selectedTextAttributes = [.backgroundColor: Palette.color("accent").withAlphaComponent(0.22)]
         registerForDraggedTypes([.fileURL])
         ResourceCounter.shared.inc("text_view")
+        // 主题 / 强调色变了：代码重新着色、行内公式按新主题重画
+        Theme.changed.on(self) { [weak self] in
+            guard let self else { return }
+            if self.isCode { self.highlight(delay: 0) }
+            self.renderInlineMath()
+            self.needsDisplay = true
+        }
     }
     required init?(coder: NSCoder) { fatalError() }
     override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
@@ -112,6 +119,7 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
         typingAttributes = style.baseAttributes
         needsDisplay = true
         if isCode { highlight(delay: 0) }
+        renderInlineMath()
         for case let cell as InlineAtomCell in atomCells() { cell.hostView = self }
     }
 
@@ -138,6 +146,28 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
         if length == 0 || string.hasSuffix("\n") { h = max(h, style.lineHeight) + (string.hasSuffix("\n") ? style.lineHeight * 0 : 0) }
         h = max(h, style.lineHeight)
         return ceil(h + textContainerInset.height * 2)
+    }
+
+    // MARK: 行内公式（核心 render.math，display: false；缓存键含主题与强调色）
+
+    func renderInlineMath() {
+        let cells = atomCells().compactMap { $0 as? InlineAtomCell }.filter { $0.kind == "math" && !$0.node["attrs"]["latex"].str.isEmpty }
+        guard !cells.isEmpty else { return }
+        let size = style.font.pointSize
+        Task { [weak self] in
+            var changed = false
+            for c in cells {
+                let (sc, _) = await SceneCache.shared.render("render.math", ["latex": c.node["attrs"]["latex"], "display": false, "size": JSON(Double(size)),
+                                                                            "color": JSON(Palette.hex("text", dark: Theme.isDark))])
+                if let sc { c.scene = sc; changed = true }
+            }
+            guard changed, let self, let lm = self.layoutManager else { return }
+            lm.invalidateLayout(forCharacterRange: NSRange(location: 0, length: self.length), actualCharacterRange: nil)
+            self.needsDisplay = true
+            var v: NSView? = self.superview
+            while let x = v, !(x is BlockView) { v = x.superview }
+            (v as? BlockView)?.atomResized()
+        }
     }
 
     // MARK: 代码着色（核心 code.tokens：[[开始, 长度, 类别]]，UTF-16 偏移，§12.6）

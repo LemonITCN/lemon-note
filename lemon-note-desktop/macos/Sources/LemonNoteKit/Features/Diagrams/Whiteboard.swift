@@ -101,6 +101,7 @@ final class WhiteboardCanvas: NSView {
         self.data = d
         self.editable = editable
         super.init(frame: .zero)
+        Theme.changed.on(self) { [weak self] in self?.requestRender() }
         wantsLayer = true
         styleBar.isHidden = true
         styleBar.onStyle = { [weak self] k, v in self?.applyStyle(k, v) }
