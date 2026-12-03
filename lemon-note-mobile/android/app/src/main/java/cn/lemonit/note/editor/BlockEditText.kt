@@ -47,6 +47,11 @@ class BlockEditText(context: Context) : EditText(context) {
     var blockId: String = ""
     var leaf: Int = 0
     var code: Boolean = false
+    /** 已经套用过的块版本与聚焦请求（AndroidView 的 update 用来判断要不要重新设置内容 / 焦点）。 */
+    var appliedRev = -1
+    var appliedNonce = -1L
+    var appliedTheme: SpanTheme? = null
+
     var carets: List<RemoteCaret> = emptyList()
         set(v) {
             if (field == v) return
