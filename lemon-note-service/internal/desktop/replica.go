@@ -121,9 +121,10 @@ func (c *Core) syncEvent(ws string, ev client.Event) {
 	switch ev.Kind {
 	case "host.progress":
 		p := map[string]any{"ws": ws, "task": "host:" + ws, "kind": "host", "status": "running"}
-		if m, ok := ev.Data.(map[string]any); ok {
-			for k, v := range m {
-				p[k] = v
+		if hp, ok := ev.Data.(client.HostProgress); ok {
+			p["progress"] = map[string]any{"phase": hp.Phase, "done": hp.Done, "total": hp.Total}
+			if hp.Phase == "done" {
+				p["status"] = "done"
 			}
 		} else {
 			p["progress"] = ev.Data

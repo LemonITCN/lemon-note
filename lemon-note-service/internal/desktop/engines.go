@@ -94,7 +94,14 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 	}
 	s.state, s.err = engStarting, nil
 	c.emitWSState(it.ID, engStarting, nil)
+	var syncer *client.Syncer
 	v, err := vault.Open(ctx, vault.Options{Root: it.Path, CacheRoot: c.cacheDir, TakeOver: takeOver, Locale: c.effectiveLang(), Log: c.log,
+		NoWatch: c.isMobile(),
+		OnServices: func(v *vault.Vault) error {
+			sy, err := c.startHostedSync(ctx, it.ID, v)
+			syncer = sy
+			return err
+		},
 		OnExternal: func(pages, files []string) {
 			c.emit("ws.external_change", map[string]any{"ws": it.ID, "pages": nonNil(pages), "files": nonNil(files)})
 		},
@@ -108,8 +115,19 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 		c.emitWSState(it.ID, engError, err)
 		return nil, err
 	}
-	s.v, s.a = v, v.App
+	s.v, s.a, s.syncer = v, v.App, syncer
 	s.client = &http.Client{Transport: &inprocTransport{handler: v.Handler()}}
+	if syncer != nil && syncer.HostDone() != nil {
+		go func() {
+			select {
+			case <-syncer.HostDone():
+				if syncer.Status().Pending == 0 {
+					c.markHostDone(v)
+				}
+			case <-c.stop:
+			}
+		}()
+	}
 	c.attachEvents(s)
 	s.state = engReady
 	s.touch()

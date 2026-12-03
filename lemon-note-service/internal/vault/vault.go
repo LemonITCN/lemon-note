@@ -78,6 +78,7 @@ type Remote struct {
 	URL        string  `json:"url"`
 	SpaceID    string  `json:"space_id"`
 	RootPageID *string `json:"root_page_id"`
+	HostDone   bool    `json:"host_done,omitempty"` // 托管上传已完成（之后打开只启动同步）
 }
 
 // DefaultSettings 返回默认设置。

@@ -36,10 +36,6 @@ func newUpdater(c *Core) *updater                 { return &updater{} }
 func (u *updater) startup()                       {}
 func (u *updater) helloFields(out map[string]any) {}
 
-func (c *Core) mWSHost(ctx context.Context, p json.RawMessage) (any, error) { return todo("ws.host") }
-func (c *Core) mWSUnhost(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("ws.unhost")
-}
 func (c *Core) mVaultSecretSet(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("vault.secret.set")
 }

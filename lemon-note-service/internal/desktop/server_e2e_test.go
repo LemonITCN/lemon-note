@@ -14,11 +14,11 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/accounts"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/app"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/config"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop/rpctest"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/pages"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/persist"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/store"
-	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop/rpctest"
 )
 
 type testServer struct {
@@ -159,5 +159,99 @@ func TestServerWorkspaceLoginAndSync(t *testing.T) {
 				t.Fatalf("退出登录后设备令牌应被撤销，还剩 %d", n)
 			}
 		})
+	}
+}
+
+func TestHostAndUnhostVault(t *testing.T) {
+	srv := newTestServer(t)
+	c, dir := startCore(t)
+	// 本地仓库，一个页面
+	vaultDir := filepath.Join(dir, "我的库")
+	var ov struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.open_vault", map[string]any{"path": vaultDir, "create": true}, &ov)
+	vws := ov.WS.ID
+	var spaces struct {
+		Body struct {
+			Spaces []struct {
+				Space struct {
+					ID string `json:"id"`
+				} `json:"space"`
+			} `json:"spaces"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces"}, &spaces)
+	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": spaces.Body.Spaces[0].Space.ID, "title": "本地写的"}}, nil)
+	// 等投影写出
+	page := filepath.Join(vaultDir, "本地写的.md")
+	waitFile(t, page)
+	// 服务器工作区并登录
+	var add struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "ondemand"}, &add)
+	call(t, c, "server.login", map[string]any{"ws": add.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x"}, nil)
+	// 托管到新空间
+	var hr struct {
+		Task    string `json:"task"`
+		SpaceID string `json:"space_id"`
+	}
+	call(t, c, "ws.host", map[string]any{"ws": vws, "server_ws": add.WS.ID, "target": map[string]any{"kind": "new_space", "name": "托管库"}}, &hr)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if _, err := c.WaitEvent(ctx, "ws.task", 0, func(p json.RawMessage) bool {
+		var x struct{ Task, Status string }
+		_ = json.Unmarshal(p, &x)
+		return x.Task == hr.Task && (x.Status == "done" || x.Status == "failed")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '本地写的' AND space_id = ?", hr.SpaceID).Scan(&n)
+	if n != 1 {
+		t.Fatalf("托管后服务器的新空间里应有仓库的页面")
+	}
+	if _, err := os.Stat(page); err != nil {
+		t.Fatalf("托管后仓库文件应保留原位：%v", err)
+	}
+	var st struct {
+		State string `json:"state"`
+	}
+	call(t, c, "sync.status", map[string]any{"ws": vws}, &st)
+	if st.State == "local" {
+		t.Fatal("托管后仓库应显示同步状态")
+	}
+	// 取消托管：变回纯本地，文件不动
+	call(t, c, "ws.unhost", map[string]any{"ws": vws}, nil)
+	call(t, c, "sync.status", map[string]any{"ws": vws}, &st)
+	if st.State != "local" {
+		t.Fatalf("取消托管后应是纯本地：%s", st.State)
+	}
+	if _, err := os.Stat(page); err != nil {
+		t.Fatalf("取消托管后仓库文件应保留：%v", err)
+	}
+	var tree json.RawMessage
+	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces/" + spaces.Body.Spaces[0].Space.ID + "/tree"}, &tree)
+	if !strings.Contains(string(tree), "本地写的") {
+		t.Fatalf("取消托管后页面应回到仓库自己的空间：%s", tree)
+	}
+}
+
+func waitFile(t *testing.T, p string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(p); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("文件没有写出：%s", p)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
