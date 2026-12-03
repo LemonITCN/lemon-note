@@ -18,12 +18,6 @@ func newUpdater(c *Core) *updater                 { return &updater{} }
 func (u *updater) startup()                       {}
 func (u *updater) helloFields(out map[string]any) {}
 
-func (c *Core) mVaultSecretSet(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.secret.set")
-}
-func (c *Core) mVaultSecretGet(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.secret.get")
-}
 func (c *Core) mGraphGet(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("graph.get")
 }

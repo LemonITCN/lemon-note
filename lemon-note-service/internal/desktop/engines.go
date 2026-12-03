@@ -116,6 +116,10 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 		return nil, err
 	}
 	s.v, s.a, s.syncer = v, v.App, syncer
+	if svc := v.Services(); svc != nil && svc.Agent != nil {
+		vid := v.Info.VaultID
+		svc.Agent.LocalKey = func(pid string) string { return c.secrets.get("key", vid+"/"+pid) }
+	}
 	s.client = &http.Client{Transport: &inprocTransport{handler: v.Handler()}}
 	if syncer != nil && syncer.HostDone() != nil {
 		go func() {
