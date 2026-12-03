@@ -5,7 +5,7 @@
 ;
 ; 由 lemon-note-desktop/scripts/build-windows.sh --installer 调用：
 ;   ISCC /DAppVersion=0.1.0.42 /DAppVersionNum=0.1.0.42 /DArch=x64|arm64 /DSourceDir=<组装好的程序目录> /DOutputDir=<输出目录> LemonNote.iss
-; 客户端在线升级时静默运行：LemonNote-<版本>-windows-<架构>-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
+; 客户端在线升级时静默运行：LemonNote-Desktop-<版本>-windows-<架构>-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -17,7 +17,7 @@
   #define Arch "x64"
 #endif
 #ifndef SourceDir
-  #define SourceDir "..\dist\LemonNote-" + AppVersion + "-windows-" + Arch
+  #define SourceDir "..\dist\LemonNote-Desktop-" + AppVersion + "-windows-" + Arch
 #endif
 #ifndef OutputDir
   #define OutputDir "..\dist"
@@ -59,7 +59,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Windows 10 1809 起（界面清单里声明的最低版本）
 MinVersion=10.0.17763
 OutputDir={#OutputDir}
-OutputBaseFilename=LemonNote-{#AppVersion}-windows-{#Arch}-setup
+OutputBaseFilename=LemonNote-Desktop-{#AppVersion}-windows-{#Arch}-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern

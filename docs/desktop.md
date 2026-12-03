@@ -1144,7 +1144,7 @@ Selection（偏移一律 UTF-16）：
 - `lemon-note-desktop/windows/LemonNote.csproj`：net48、C# 12（PolySharp 补语言特性）、AnyCPU 一个 exe 跑 x64 与 ARM64；第三方只有 AvalonEdit；PDF 预览用系统自带的 `Windows.Data.Pdf`（经 `Microsoft.Windows.SDK.Contracts` 引用，不带额外 DLL）。清单声明 PerMonitorV2、长路径、Windows 10 1809 起。
 - 文案 `internal/desktop/strings/windows.{zh-CN,en}.json`（`win.*` 键，用词同 desktop.* 与网页版），编译时拷到 `Resources\strings`，核心起不来时启动失败页从这里取。
 - 纯逻辑（JSON、RPC 帧、分数索引、块账本、撤销、文本差异、高度索引、快捷键、模糊匹配、时区）在 `windows.tests`（.NET 8 xunit，链接同一份源码）里测；界面在 macOS 上只做编译检查。
-- `scripts/build-windows.sh`：交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
+- `scripts/build-windows.sh`：产物名 `LemonNote-Desktop-<版本>-windows-<x64|arm64>-setup.exe` / `-portable.zip`（与服务端的 `LemonNote-<版本>-windows-amd64` 系列区分，核心在线升级按这个名字找资产）；交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
 - 自测 `--selftest-ui <目录> [--vault <仓库>] [--rounds 50] [--switches 20]`：用临时数据目录启动真核心，主窗口放屏幕外，遍历页面、同一个大页面开关 50 次、切换工作区 20 次，前后完整 GC 比较私有内存（差 < 10 MB）与资源计数（页面视图、块视图、文本视图、Scene、位图、标签页回到起点），结果写 `report.json`，退出码 0 为通过。
 
 窗口与布局
@@ -1164,6 +1164,9 @@ Selection（偏移一律 UTF-16）：
 - 命令 id 用界面自带的表（`app.*`、`page.*`、`tab.*`、`pane.*`、`nav.*`、`view.*`、`right.*`、`daily.*`、`template.*`、`graph.open`、`agent.toggle`、`sidebar.toggle`、`editor.replace` 等），`cmd.list` 里 id 对得上的用核心的名字与默认快捷键覆盖。
 - `edit.apply` 回 `not_implemented` 时，块级操作（在下面添加、删除、复制、上下移动、移到某处、粘贴纯文本与文件）在界面里做简化处理并照常提交，同时轻提示一次「核心还不支持」；文本内命令不做本地兜底。
 - `render.*`、`mindmap.edit`、`whiteboard.edit / hit`、`code.tokens` 回 `not_implemented` 时：重内容显示源码与「这个构建还不能在本机绘制」占位（可编辑源码），代码块不着色；接上后无需改界面。
+- `install_kind`：程序目录有 `unins*.exe` 报 `installer`；否则核心在旁边且没有 `LemonNote.pdb` 报 `portable`；开发目录不报（不提供在线安装）。
+- `server.state` 单独记在工作区的服务器状态上（按 `seq` 丢旧的），不覆盖引擎状态；`auth_required` 时清掉账号显示登录入口，重新 `connected` 时重新载入；`ws.list` 的 `server` 字段同样处理。
+- 图谱节点标题按核心的 `label_zoom` 显示（缩放 ≥ 它才画，0 总是画）；白板工具与视图图标用 `wb:*`、`view:fit`，另有抓手工具（H）。
 - Scene 指令额外认 `t`（文字）、`k`（字形）与 SVG 路径字符串 `d`；白板编辑操作名按 `whiteboard.edit`：`create / move / resize / rotate / set_style / set_text / delete / duplicate / group / ungroup / layer / align / distribute`。
 - 在线状态偏移按 §15.1 口径从叶子编号与叶子内 UTF-16 偏移换算，行内原子按 U+FFFC 计 1；顶层原子块偏移恒为 0。
 

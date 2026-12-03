@@ -17,6 +17,12 @@ internal sealed class Workspace
     public string Error = "";
     public JObj Sync = new();
     public JObj Raw = new();
+    /// <summary>服务器连接状态（§4.2 server.state / ws.list 的 server 字段）：{state: connected|connecting|offline|auth_required, stage, user, username, error, seq}</summary>
+    public JObj Server = new();
+    public long ServerSeq = -1;
+    public string ServerState => Server.Str("state");
+    /// <summary>服务器要求重新登录（令牌失效或还没登录）</summary>
+    public bool AuthRequired => IsServer && ServerState == "auth_required";
 
     public bool IsVault => Kind == "vault";
     public bool IsServer => Kind == "server";
@@ -46,6 +52,17 @@ internal sealed class Workspace
         Folder = o.Str("folder", Folder);
         if (o.Has("state")) State = o.Str("state");
         if (o.Obj("sync") is { } s) Sync = s;
+        if (o.Obj("server") is { } sv) ApplyServer(sv);
+    }
+
+    /// <summary>更新服务器连接状态；seq 不大于已收到的丢弃（§4.2）。返回是否采用</summary>
+    public bool ApplyServer(JObj sv)
+    {
+        var seq = sv.Has("seq") ? sv.Long("seq") : ServerSeq;
+        if (sv.Has("seq") && seq <= ServerSeq) return false;
+        ServerSeq = seq;
+        Server = sv;
+        return true;
     }
 
     /// <summary>显示名：没有名字时用文件夹名或服务器主机名</summary>
@@ -149,6 +166,24 @@ internal static class Workspaces
         w.Error = p.Str("error");
         Changed.Notify();
         if (w.State == "ready" && was != "ready" && Stores.TryGetValue(w.Id, out var s)) Ui.Run(s.Reload);
+    }
+
+    /// <summary>server.state {ws, seq, state, stage, user, username, error}：只记在 Server 上，不动引擎状态 State</summary>
+    public static void OnServerState(JObj p)
+    {
+        var w = Get(p.Str("ws"));
+        if (w == null)
+        {
+            Ui.Run(Refresh);
+            return;
+        }
+        var was = w.ServerState;
+        if (!w.ApplyServer(p)) return;
+        Changed.Notify();
+        if (!Stores.TryGetValue(w.Id, out var s)) return;
+        // 重新连上（尤其是从需要登录变成已连接）时重新取账号与页面树；变成需要登录时清掉账号，界面显示登录入口
+        if (w.ServerState == "connected" && was != "connected" && (was == "auth_required" || !s.LoggedIn)) Ui.Run(s.Reload);
+        else if (w.ServerState == "auth_required" && was != "auth_required") s.OnAuthRequired();
     }
 
     public static void OnSync(JObj p)
