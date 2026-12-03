@@ -5,7 +5,6 @@ import AppKit
 
 
 
-final class PreferencesWindowController { static func show(page: String) {} }
 enum MindmapFallback { static func edit(_ p: JSON) -> JSON { p["data"] } }
 enum WhiteboardFallback { static func edit(_ p: JSON) -> JSON { ["data": p["data"]] }; static func hit(_ p: JSON) -> JSON { [:] } }
 enum MindmapEditor { static func open(data: JSON, editable: Bool, in w: NSWindow?, _ done: @escaping (JSON) -> Void) {} }

@@ -423,7 +423,7 @@ public enum Dialogs {
 
     /// 输入一行文字。expected 不为空时必须输入完全一致才能确定（危险操作输入对象名确认）。
     public static func prompt(_ title: String, message: String = "", value: String = "", placeholder: String = "", ok: String? = nil,
-                              expected: String? = nil, danger: Bool = false, in window: NSWindow? = nil) async -> String? {
+                              expected: String? = nil, danger: Bool = false, secure: Bool = false, in window: NSWindow? = nil) async -> String? {
         let a = NSAlert()
         a.messageText = title
         a.informativeText = message
@@ -431,7 +431,7 @@ public enum Dialogs {
         let okBtn = a.addButton(withTitle: ok ?? tr("common.ok"))
         if danger, #available(macOS 11.0, *) { okBtn.hasDestructiveAction = true }
         a.addButton(withTitle: tr("common.cancel"))
-        let f = NSTextField.input(value, placeholder: placeholder)
+        let f = NSTextField.input(value, placeholder: placeholder, secure: secure)
         f.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
         a.accessoryView = f
         a.window.initialFirstResponder = f

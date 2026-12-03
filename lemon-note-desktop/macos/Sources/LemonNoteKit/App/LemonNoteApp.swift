@@ -97,12 +97,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         var settings = core.hello["settings"]
         if settings.isNull { settings = (try? await core.call("core.settings.get")) ?? [:] }
         st.load(settings)
-        let lang = st.lang.isEmpty ? (core.hello["lang"].string ?? L10n.systemLang) : st.lang
-        if let s = try? await core.call("core.strings", ["lang": JSON(lang)]), !(s["strings"].isNull && s.keys.isEmpty) {
-            L10n.load(s["strings"].isObject ? s["strings"] : s, lang: lang)
-        } else {
-            L10n.loadFallback(lang: lang)
-        }
+        await reloadStrings()
         if let i = try? await core.call("core.icons") { Icons.load(i) }
         if !Icons.isLoaded, let path = DevBridge.repoFile("lemon-note-console/src/components/icons/icons.ts") { Icons.loadWebSource(path) }
         async let light = try? core.call("core.palette", ["theme": "light", "accent": JSON(st.accent)])
@@ -121,6 +116,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         await CommandRegistry.shared.load()
     }
+
+    /// 按设置的语言（空 = 跟随系统）重新载入界面文案。
+    func reloadStrings() async {
+        let core = Core.shared
+        let st = ClientSettings.shared
+        let lang = st.lang.isEmpty ? (core.hello["lang"].string ?? L10n.systemLang) : st.lang
+        if let s = try? await core.call("core.strings", ["lang": JSON(lang)]), !(s["strings"].isNull && s.keys.isEmpty) {
+            L10n.load(s["strings"].isObject ? s["strings"] : s, lang: lang)
+        } else {
+            L10n.loadFallback(lang: lang)
+        }
+    }
+
+    /// 关闭窗口行为改了：菜单栏图标按需显示 / 移除。
+    func applyCloseAction() { statusItem?.refresh() }
 
     func restartCore() async {
         do {

@@ -5,6 +5,24 @@ public enum Theme {
     /// 外观、强调色、密度、正文字体变了：各视图重新取字体、重新布局。
     public static let changed = Signal<Void>()
 
+    /// 设置里改了外观：true = 字号 / 密度 / 字体变了，要重新排版（标签内容重建）；false 只重画。
+    public static let refresh = Signal<Bool>()
+
+    /// 外观、强调色、密度、正文字体变了：所有窗口重画，必要时重新排版。
+    public static func refreshAll(relayout: Bool) {
+        changed.emit()
+        refresh.emit(relayout)
+        relayoutPending = relayout
+        for w in NSApp.windows { w.contentView.map(markDirty) }
+    }
+
+    private static func markDirty(_ v: NSView) {
+        v.needsDisplay = true
+        if relayoutPending { v.needsLayout = true }
+        v.subviews.forEach(markDirty)
+    }
+    private static var relayoutPending = false
+
     /// 当前是否深色（看应用外观；没设置时跟随系统）。
     public static var isDark: Bool {
         let ap = NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing()

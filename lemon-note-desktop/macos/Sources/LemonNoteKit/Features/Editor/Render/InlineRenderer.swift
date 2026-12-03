@@ -376,6 +376,15 @@ enum Fmt {
         return f.localizedString(for: d, relativeTo: Date())
     }
 
+    /// 日期（按界面语言）
+    static func date(_ ms: Double) -> String {
+        guard ms > 0 else { return "" }
+        let o = DateFormatter()
+        o.locale = Locale(identifier: L10n.lang == "en" ? "en_US" : "zh_CN")
+        o.dateFormat = L10n.lang == "en" ? "MMM d, yyyy" : "yyyy年M月d日"
+        return o.string(from: Date(timeIntervalSince1970: ms / 1000))
+    }
+
     static func time(_ ms: Double) -> String {
         guard ms > 0 else { return "" }
         let f = DateFormatter()

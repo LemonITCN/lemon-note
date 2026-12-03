@@ -143,7 +143,7 @@ final class PageViewController: FlippedView, TabContent, NSTextViewDelegate {
             e.page = self
             e.header = header
             e.sync.onState = { [weak self] st in self?.setSaveState(st) }
-            e.sync.onConflict = { [weak self] in Toast.show(tr("page.conflict"), in: self?.window) }
+            e.sync.onConflict = { [weak self] in Toast.show(tr("page.structConflict"), in: self?.window) }
             editor = e
             applyFlags()
             scroll.documentView = e

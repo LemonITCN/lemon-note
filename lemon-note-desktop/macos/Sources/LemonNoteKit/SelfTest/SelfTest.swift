@@ -83,6 +83,17 @@ enum SelfTest {
                     for t in ["outline", "backlinks", "info", "comments", "graph"] { w.showRightPanel(t); await wait(1.2); png(root, to: "\(outDir)/right-\(t).png") }
                 case "agent": w.toggleAgent(); await wait(1.5); png(root, to: "\(outDir)/agent.png"); w.toggleAgent()
                 case "split": w.workbench.split(.horizontal); await wait(1.5); png(root, to: "\(outDir)/split.png")
+                case "prefs":
+                    // 设置窗口逐页出图（离屏）
+                    let c = PreferencesWindowController(offscreen: true)
+                    PreferencesWindowController.shared = c
+                    await c.setWorkspace(Workspaces.shared.activeID)
+                    for id in c.pageIDs() {
+                        c.select(id)
+                        await wait(1.2)
+                        if let v = c.window?.contentView { png(v, to: "\(outDir)/prefs-\(id).png") }
+                    }
+                    c.close()
                 default: break
                 }
             }

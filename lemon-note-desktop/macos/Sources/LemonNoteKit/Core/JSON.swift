@@ -85,6 +85,8 @@ nonisolated public extension JSON {
         guard let d = double, d.isFinite, abs(d) < 9.0e18 else { return nil }
         return Int(d)
     }
+    /// 数值（没有时 0）
+    var dbl: Double { double ?? 0 }
     var intValue: Int { int ?? 0 }
     var bool: Bool? {
         switch self {

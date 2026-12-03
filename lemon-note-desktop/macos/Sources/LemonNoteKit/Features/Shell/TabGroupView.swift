@@ -146,6 +146,13 @@ final class TabGroupView: FlippedView {
         tabBar.needsDisplay = true
     }
 
+    /// 外观变了：当前标签内容按新的字号 / 密度重建（保留滚动位置与选区，§14.7）
+    func remount() {
+        guard content != nil else { return }
+        unmount()
+        mountActive()
+    }
+
     private func unmount() {
         guard let c = content else { return }
         c.saveState()

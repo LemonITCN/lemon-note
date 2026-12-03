@@ -51,6 +51,15 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
         Workspaces.shared.activated.on(self) { [weak self] in self?.workspaceActivated() }
         Workspaces.shared.task.on(self) { [weak self] p in self?.taskEvent(p) }
         if ClientSettings.shared.ui("agent_open").boolValue { toggleAgent() }
+        Theme.refresh.on(self) { [weak self] relayout in
+            guard let self else { return }
+            self.window?.backgroundColor = Palette.color("bg")
+            if relayout {
+                self.sidebar.reload()
+                self.workbench.groups.forEach { $0.remount() }
+                self.shell.needsLayout = true
+            }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
