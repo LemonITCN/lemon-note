@@ -1,0 +1,787 @@
+# Lemon Note 原生客户端契约
+
+本文是 Lemon Note 原生客户端（macOS / Windows / Linux）、Go 公共核心、服务端同步协议与网页版改动共同遵守的契约。服务端原有接口、数据格式、块模型仍以 `docs/spec.md` 为准；本文新增或修改的内容以本文为准，并在落地时同步回 `docs/spec.md` 相应章节。改协议、文件格式、界面清单之前先改这里。
+
+## 1. 定位与原则
+
+- 一个客户端同时满足两种用法，界面完全相同：
+  1. **本地仓库**（Obsidian 式）：打开本机任意一个文件夹作为笔记库，不需要服务器、不需要登录。笔记以「柠檬增强 Markdown」文件存放，别的编辑器和 git 都能直接读写，外部改动自动读回。
+  2. **云端工作区**（Notion 式）：添加一台 Lemon Note 服务器作为数据源，多台客户端与网页版同时编辑，由服务器协调；字符级实时协同、多人光标可见；断网照常编辑，恢复连接后自动补传，**任何情况下都不丢改动**。
+- 本地仓库可以「托管到服务器」，之后它就是该服务器上一个空间的完整副本；也可以「取消托管」变回纯本地。
+- 三端界面各写一套原生：macOS Swift + AppKit，Windows C# WPF（.NET Framework 4.8，纯代码界面），Linux Rust + GTK4。**不嵌 WebView、不跳浏览器**（唯一例外：用户主动点「在浏览器中打开」或打开外部链接）。
+- **公共部分只写一份，放在 Go 公共核心**：本地引擎（就是服务端同一套内核）、仓库文件投影、同步引擎与 CRDT、Markdown 转换、编辑语义、搜索、反向链接与标签索引、图谱、图表 / Mermaid / Graphviz / 公式 / 思维导图 / 白板的排版与绘制指令、代码着色、文案与图标。三端只做原生控件与原生绘制，不重复实现逻辑。
+- 界面参考 Notion：克制、留白、浅灰侧栏、内容居中；三端外观尽量像素级一致（同一份设计令牌、同一份图标、同一份间距表，§14.3）。
+- 轻量：界面程序 macOS ≤ 8 MB、Windows ≤ 4 MB、Linux ≤ 8 MB；核心约 35 MB（压缩后约 14 MB）。空闲内存目标：界面进程 ≤ 120 MB、核心 ≤ 120 MB（打开一个千页仓库、一个页面时）。**没有内存泄漏，不用的东西及时释放**（§14.8 的规则是硬要求，§17 有检测手段）。
+- 界面专业克制：图标一律用核心下发的 SVG 图标（与网页版同一套），不用 emoji 当图标；不堆说明小字，说明放「i」按钮的弹出气泡；中英双语；浅色 / 深色跟随系统或手动。
+
+## 2. 名词
+
+| 名词 | 含义 |
+|---|---|
+| 核心 | `lemon-note-core`，即服务端同一个 Go 程序的 `desktop` 子命令，与界面进程用标准输入输出通信 |
+| 引擎 | 核心里运行的一份完整 Lemon Note 内核实例（`internal/app` 桌面模式），每个打开的工作区一份 |
+| 工作区（workspace，ws） | 侧栏顶部切换的单位：一个本地仓库，或一个服务器账号 |
+| 本地仓库（vault） | 本机一个文件夹，里面是 Markdown 文件与 `.lemon/` 目录 |
+| 数据源（server） | 一台 Lemon Note 服务器 + 一个账号 |
+| 缓存模式 | 添加数据源时由用户选：完整副本 / 按需缓存（§8.2） |
+| 副本引擎 | 云端工作区在本机的引擎，存服务器数据的副本与离线改动 |
+| 外箱（outbox） | 本机尚未被服务器确认的改动，持久化在引擎数据目录里 |
+
+## 3. 进程模型与目录
+
+### 3.1 两个进程
+
+```
+┌────────────────────────────┐  stdin/stdout NDJSON（§4） ┌──────────────────────────────────────────────┐
+│ 原生界面 LemonNote          │ ─────────────────────────▶ │ 核心 lemon-note-core desktop --rpc stdio        │
+│ (Swift / WPF / GTK4)        │ ◀───────────────────────── │  ├ 工作区管理（§5）                              │
+└────────────────────────────┘                             │  ├ 引擎 × N（本地仓库 / 副本，进程内 http.Handler）│
+                                                            │  ├ 仓库投影：Markdown 文件 ⇄ 引擎（§7）          │
+                                                            │  ├ 同步客户端（§9）+ CRDT（§10）                 │
+                                                            │  ├ 服务器直连代理（HTTPS + WebSocket）            │
+                                                            │  ├ 公共引擎：编辑语义、排版、着色、索引（§11、§12）│
+                                                            │  └ 本机 MCP 监听（只听 127.0.0.1，§7.7）         │
+                                                            └──────────────────────────────────────────────┘
+```
+
+- 进程模型、启动参数、退出顺序、崩溃重启、单实例、日志、标准输出保护等全部照 Lemi（`lemi/docs/desktop.md` §2.1）实现：`lemon-note-core desktop --rpc stdio [--data <目录>] [--lang zh-CN|en]`；核心读到标准输入 EOF 立即正常退出（先刷完所有外箱与投影、写快照）；核心的标准输出只用于协议。
+- 开发时用环境变量 `LEMON_NOTE_CORE` 指定核心路径。
+
+### 3.2 程序位置
+
+| 平台 | 界面 | 核心 |
+|---|---|---|
+| macOS | `LemonNote.app/Contents/MacOS/LemonNote` | `LemonNote.app/Contents/Helpers/lemon-note-core` |
+| Windows | `<安装目录>\LemonNote.exe` | `<安装目录>\lemon-note-core.exe` |
+| Linux | `/opt/lemon-note/LemonNote` 或解压目录 | 同目录 `lemon-note-core` |
+
+显示名一律「Lemon Note」/「柠檬笔记」。
+
+### 3.3 客户端目录
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| 客户端数据目录 | `~/Library/Application Support/LemonNoteDesktop` | `%LOCALAPPDATA%\LemonNoteDesktop` | `$XDG_DATA_HOME/lemon-note-desktop` |
+| 缓存目录 | `~/Library/Caches/LemonNoteDesktop` | `%LOCALAPPDATA%\LemonNoteDesktop\cache` | `$XDG_CACHE_HOME/lemon-note-desktop` |
+
+客户端数据目录：
+
+```
+client.json            客户端设置（§14.7）、窗口与标签布局、最近打开的仓库
+workspaces.json        工作区列表（§5.1）
+secrets/               设备令牌等，用系统钥匙串之外的本机文件存（权限 0600；Windows 用 DPAPI 加密）
+replicas/<ws>/         按需缓存模式的副本引擎数据目录（标准 Lemon Note 数据目录格式）
+logs/                  核心日志（滚动，最多 5 × 5 MB）
+desktop.lock           单实例锁
+```
+
+缓存目录：`engines/<引擎 id>/` 放各引擎的工作库、全文索引、缩略图（可随时删除，从数据目录重建）；`render/` 放绘制指令与位图缓存（LRU，总量上限 256 MB）。
+
+## 4. RPC 协议
+
+### 4.1 帧与线程
+
+**完全照 Lemi**（`lemi/docs/desktop.md` §4.1、§4.2）：一行一条 JSON；请求 `{"id","m","p"}`，响应 `{"id","r"}` 或 `{"id","e":{code,message,status?,extra?}}`，事件 `{"ev","p"}`；`cancel` 取消；核心每个请求一个 goroutine；界面后台线程读、主线程派发，请求一律异步。核心自己的错误码：`core_not_ready`、`ws_unknown`、`ws_closed`、`server_offline`、`auth_required`、`tls_untrusted`、`version_unsupported`、`bad_request`、`canceled`、`io_error`、`timeout`、`not_implemented`、`internal`、`vault_locked`（仓库被另一台机器占用）、`vault_invalid`。
+
+实现时把 Lemi 的 `internal/desktop/rpc.go` 等帧处理代码搬过来（同一个组织的代码，直接复制后改包名），不要重写。
+
+### 4.2 方法总表
+
+| 方法 | 参数 | 返回 / 说明 |
+|---|---|---|
+| `core.hello` | 同 Lemi（ui、ui_version、os_version、lang、theme、metrics、install_kind） | `{version, protocol: 1, data_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, updated?, update_error?}` |
+| `core.strings` / `core.icons` / `core.palette` / `core.set_theme` / `core.logs` / `core.shutdown` / `qr.encode` | 同 Lemi | 同 Lemi |
+| `core.settings.get` / `core.settings.set` | — / 部分字段 | 客户端设置（§14.7） |
+| `ws.list` | `{}` | `{workspaces: [Workspace]}` |
+| `ws.open_vault` | `{path, create?: bool}` | `{ws}`：打开或新建本地仓库；文件夹里有 `.obsidian/` 且没有 `.lemon/` 时回 `e.code = "obsidian_vault"`，界面提示走导入（§7.8） |
+| `ws.add_server` | `{url, cache_mode: "full"\|"ondemand", folder?, cache_limit_mb?}` | `{ws, needs_login: true}`；之后用 `server.*` 登录 |
+| `ws.activate` | `{ws}` | `{}`：切换当前工作区（启动它的引擎） |
+| `ws.update` | `{ws, name?, icon?, cache_mode?, folder?, cache_limit_mb?}` | 改名、换图标、改缓存模式（换模式会在后台迁移副本，不丢外箱） |
+| `ws.remove` | `{ws, delete_files?: false}` | 从列表移除；本地仓库文件默认不删；云端副本有未上传改动时回 `e.code = "pending_changes"`，带 `extra.count` |
+| `ws.host` | `{ws, server_ws, target: {kind: "new_space"\|"space"\|"page", name?, space_id?, page_id?}}` | 托管本地仓库到服务器（§8.4），返回任务 id，进度走 `ws.task` 事件 |
+| `ws.unhost` | `{ws}` | 取消托管，仓库变回纯本地（§8.4） |
+| `ws.reveal` / `ws.open_external` | `{ws, page_id?\|path?}` | 在访达 / 资源管理器 / 文件管理器里显示；用系统默认程序打开 |
+| `server.login` / `server.mfa` / `server.logout` / `server.me` / `server.totp_setup` … | 照 Lemi §6 的远程服务器登录做法 | 设备令牌长期有效、自动续期；服务器信任新证书时走指纹确认 |
+| `api` | `{ws, method, path, query?, body?, files?, via?: "auto"\|"local"\|"server"}` | 调用工作区的 REST 接口（就是 `docs/spec.md` 里网页版用的那一套）。返回 `{status, body, headers?}`。路由见 §4.3 |
+| `api.upload` | `{ws, local_path, page_id?, name?}` | 上传本机文件为附件，返回与 `POST /api/files` 相同的结构；本地仓库直接按附件设置复制进仓库（§6.5） |
+| `api.download` | `{ws, file_id, to?}` | 把附件取到本机（副本里已有就直接给路径），返回 `{path}`；界面用这个路径做原生预览 |
+| `edit.apply` | §11 | 编辑语义（纯函数） |
+| `md.parse` / `md.render` | `{text}` / `{blocks}` | 增强 Markdown 与块 JSON 互转（粘贴、复制为 Markdown） |
+| `render.*` | §12 | 绘制指令 |
+| `code.tokens` | `{lang, text}` | 代码着色 `[[开始, 长度, 类别]]`（UTF-16 偏移，§12.6） |
+| `graph.get` | `{ws, scope: "all"\|"local", page_id?, depth?, filters?}` | 图谱数据与布局（§12.9） |
+| `cmd.list` | `{}` | 命令面板命令与默认快捷键（§13.6） |
+| `sync.status` | `{ws}` | `{state: "online"\|"offline"\|"syncing"\|"error", pending: 外箱条数, last_sync_at, error?, conflicts: n}` |
+| `sync.now` / `sync.pause` / `sync.resume` | `{ws}` | 手动同步、暂停 / 恢复 |
+| `sync.issues` / `sync.resolve` | `{ws}` / `{ws, id, action: "retry"\|"discard_local"\|"save_as_copy"}` | 服务器拒收的改动（例如权限被收回），见 §9.6 |
+| `vault.settings.get` / `vault.settings.set` | `{ws}` / `{ws, …}` | 仓库设置（§6.7），云端工作区的完整副本也有这一组（只影响本机文件投影） |
+| `vault.files` | `{ws, dir?}` | 仓库里非笔记文件（「显示所有文件类型」开启时用于文件树，§6.6） |
+| `import.start` | `{ws, kind: "obsidian"\|"notion_zip"\|"markdown"\|"csv", source_path, parent_id?}` | 导入（本地路径，不走上传），进度走 `ws.task` 事件；`kind=obsidian` 且目标是新仓库时见 §7.8 |
+| `import.obsidian_to_vault` | `{source_path, target_path}` | 把 Obsidian 库转换成一个新的本地仓库（源目录只读不改），返回 `{task}`，完成后自动 `ws.open_vault` |
+| `mcp.status` / `mcp.set` | `{ws}` / `{ws, enabled}` | 本机 MCP（§7.7） |
+| `update.*` | 同 Lemi §11.4 | 在线升级 |
+
+事件：
+
+| 事件 | 内容 |
+|---|---|
+| `ws.state` | `{ws, state: "closed"\|"starting"\|"ready"\|"error", error?}` |
+| `ws.event` | `{ws, msg}`：引擎实时消息，内容与网页版 WebSocket 消息完全相同（`{type:"blocks"…}` 等，见 spec §5.3），另加 `presence`（§9.5）与 `tree`（页面树变化） |
+| `ws.task` | `{ws, task, kind, status, progress, report?}`：导入、托管、迁移等后台任务 |
+| `ws.external_change` | `{ws, pages: [id], files: [path]}`：外部编辑器改了仓库文件，已读回（界面刷新相应页面，提示「已从磁盘重新载入」） |
+| `sync.state` | 同 `sync.status` 的返回，有变化就推 |
+| `server.state` | 照 Lemi |
+| `core.log` / `core.fatal` | 照 Lemi |
+
+### 4.3 `api` 的路由
+
+- 本地仓库：全部交给该仓库的引擎（进程内调用 `http.Handler`，以本机所有者身份免登录，§7.2）。
+- 云端工作区：`via: "auto"` 时按路径前缀分流：
+  - **走副本引擎**（离线可用，写入进外箱）：`/api/spaces/{id}/tree`、`/api/pages*`（除 `sharing`、`export`）、`/api/databases*`、`/api/views*`、`/api/rows*`、`/api/charts/query`、`/api/comment-threads*`、`/api/comments*`、`/api/favorites*`、`/api/files*`、`/api/search`、`/api/recent`、`/api/markdown/parse`、`/api/links*`、`/api/tags*`、`/api/daily*`、`/api/templates*`（后四类见 §13）。
+  - **直连服务器**（需要在线，离线回 `server_offline`）：`/api/auth*`、`/api/me*`、`/api/admin*`、`/api/agent*`、`/api/import*`、`/api/pages/{id}/sharing*`、`/api/pages/{id}/export`、`/api/spaces`（增删改与成员）、`/api/notifications*`、`/api/shared-with-me`、`/api/users`、`/api/unfurl`、`/api/oauth*`。
+  - 副本引擎里没有的页面（按需缓存模式未缓存）：核心先从服务器拉这个页面（§9.3），再交给副本引擎回答；离线又没缓存时回 `e.code = "not_cached"`。
+- 网页版的 `X-Lemon-Conn` 头（区分实时连接）由核心自动填，界面不用管。
+
+## 5. 工作区
+
+### 5.1 `workspaces.json`
+
+```jsonc
+{
+  "active": "w_01…",
+  "items": [
+    {"id": "w_01…", "kind": "vault", "name": "我的笔记", "path": "/Users/x/Notes", "icon": null, "opened_at": 1764…},
+    {"id": "w_02…", "kind": "server", "name": "公司", "url": "https://note.example.com", "user_id": "…",
+     "cache_mode": "full", "folder": "/Users/x/公司笔记", "cache_limit_mb": null, "hosted_from": null}
+  ]
+}
+```
+
+- Workspace（`ws.list` 返回）另带运行时字段：`state`、`sync`（§4.2 `sync.status`）、`spaces`（云端工作区的空间列表摘要）。
+- 侧栏左上角是工作区切换器（同 Notion）：列出全部工作区，底部「打开文件夹作为仓库」「新建仓库」「导入 Obsidian 库」「添加服务器」。
+
+### 5.2 引擎的生命周期（内存要求）
+
+- 当前工作区的引擎常驻。切走的工作区：没有外箱、没有进行中的任务、没开 MCP 时，**5 分钟后关闭引擎**（刷投影、写快照、关数据库、释放全部缓存）；再切回来时重新打开（目标 < 1 秒）。
+- 有外箱的云端工作区：引擎保持打开直到外箱清空；离线时不保持，下次联网由核心在后台短暂打开、推送后再关。
+- 开了本机 MCP 的仓库：MCP 请求到来时按需打开引擎，空闲 5 分钟关闭。
+- 核心退出前按顺序：停止接受请求 → 刷外箱（在线时最多等 5 秒）→ 刷投影 → 关引擎。
+
+## 6. 本地仓库格式
+
+### 6.1 目录布局
+
+```
+<仓库>/
+  .lemon/                      本程序的元数据（别的工具忽略它即可）
+    vault.json                 仓库信息与设置（§6.7）
+    data/                      一个标准 Lemon Note 数据目录（spec §3.2：快照 + 日志 + 不含附件），引擎的真源之一
+  欢迎.md                       页面（文件名 = 标题）
+  项目 A.md                     页面「项目 A」
+  项目 A/                       「项目 A」的子页面放在同名文件夹里（与 .md 同级）
+    需求.md
+    任务看板/                   数据库（文件夹里有 _database.json）
+      _database.json
+      修复登录.md               数据库的行
+      新功能.md
+    _attachments/              附件（位置按设置，§6.5）
+      截图 1.png
+  资料/                         没有同名 .md 的文件夹 = 「文件夹页」（正文为空的页面）
+    合同.pdf                    非笔记文件（§6.6）
+```
+
+- 「子页面 = 同级同名文件夹」。另有仓库设置 `folder_note: "sibling"|"inside"`（默认 sibling）：`inside` 时页面文件放在自己的文件夹里（`项目 A/项目 A.md`，与 Obsidian「文件夹笔记」习惯一致）。读取时两种写法都认。
+- 被排除的路径（§6.7 `excluded` 与固定排除 `.lemon`、`.obsidian`、`.git`、`.trash`、`.DS_Store`、`Thumbs.db`、`~$*`、`*.tmp`）不进页面树。
+- 页面在同级之间的顺序、图标、封面等只在 `.lemon/data` 里记录（不往文件里写排序信息）；外部新建的文件排在末尾。
+
+### 6.2 页面文件
+
+```markdown
+---
+lemon-id: 01JCX…              必有：页面 id（外部改名、移动后靠它认回来）
+title: "项目 A: 二期"          只有标题与文件名不一致时才写（文件名不能含 / \ : * ? " < > | 等字符，§6.4）
+icon: "lucide:rocket"          可选：图标（emoji 字符或 "lucide:<名>" / "file:<相对路径>"）
+cover: "_attachments/封面.jpg" 可选
+tags: [设计, 进行中]           可选：页面属性（§13.1），任意键值都按 Obsidian 属性写法
+full-width: true               可选：页面开关（full_width、small_text、font、locked）
+created: 2026-12-03T10:00:00+08:00
+updated: 2026-12-03T11:20:00+08:00
+---
+
+正文：柠檬增强 Markdown（spec §6），链接按 §6.3 改写成路径形式。
+```
+
+- front matter 字段名固定：`lemon-id`、`title`、`icon`、`cover`、`full-width`、`small-text`、`font`、`locked`、`created`、`updated`、`aliases`（别名，参与链接解析与快速切换），其余键都是页面属性（§13.1）。数据库行的属性也写在 front matter 里（键 = 属性名，值按 §6.4.2）。
+- 正文第一行不写标题（标题就是文件名）；导入时遇到与标题相同的一级标题会去掉。
+- 写文件规则同 spec §3.2：`~$<随机>.tmp` 临时文件 → fsync → 原子改名；不改动内容时不写（比较规范化后的字节）。
+- 编码 UTF-8 无 BOM，换行 `\n`（读入时兼容 CRLF；仓库设置可选 CRLF 写出，默认 LF）。
+
+### 6.3 链接与路径
+
+引擎内部的页面引用一律是页面 id（mention-page、link-to-page、childPage、页面链接 `lemon://page/<id>`、附件 `lemon://file/<id>`）。写文件时按仓库设置转换成路径，读回时再解析成 id：
+
+| 设置 | 取值 | 默认 |
+|---|---|---|
+| `link_style` | `wikilink`（`[[路径\|显示文字]]`）/ `markdown`（`[显示文字](路径.md)`） | `wikilink` |
+| `link_path` | `shortest`（能唯一确定时只写文件名）/ `relative`（相对当前文件）/ `absolute`（相对仓库根，以 `/` 开头） | `shortest` |
+| `update_links_on_rename` | 改名、移动后自动改写引用它的文件 | 开 |
+
+- 对应关系：行内提及页面 `<mention-page id>` ⇄ `[[路径|标题]]`；页面链接块 `<link-to-page>` ⇄ 独占一行的 `[[路径]]` 且前后为空行时加属性尾巴 `{block=link}`；子页面块 `<page>` 不写进文件（子页面由文件夹结构表达，位置记录在 `.lemon`）；内嵌数据库块写 `![[数据库路径]]`；图片 `![[附件路径]]` 或 `![说明](附件路径)`（随 `link_style`），宽度等属性照增强 Markdown 写在后面的 `{width=480}`；其他附件 `<file src="附件路径" name="…"/>`。
+- 标题锚点：`[[路径#标题]]` 链到页面里的标题块（引擎存 `lemon://page/<id>#<块 id>`）。
+- 读回时解析顺序：精确路径 → 相对当前文件 → 最短文件名（同名多个时取路径最短的）→ `aliases`。解析不到的保留为「未解析链接」（引擎里记作 `lemon://unresolved/<原文>`，界面显示为淡色虚线链接，点击可「新建该页面」，同 Obsidian）。
+- 外部链接、`mailto:` 原样保留。
+- 其余语法都是增强 Markdown（spec §6）原样：标注框 `<callout>`、折叠 `<details>`、分栏、公式、Mermaid、颜色、`<mention-user>`、`<mention-date>`、白板 `<whiteboard>`（白板内容存 `.lemon/data`，文件里只是占位）、`<synced-block>` 等。**不用 Obsidian 的 `> [!note]`、`==高亮==` 写法**（导入 Obsidian 库时转换，§7.8）。
+
+### 6.4 文件名、数据库与行
+
+#### 6.4.1 文件名
+
+- 标题里的 `/ \ : * ? " < > |` 与控制字符替换成全角或去掉（`/`→`／`、`:`→`：`、`?`→`？`、`*`→`＊`、`"`→`＂`、`<`→`＜`、`>`→`＞`、`|`→`｜`、`\`→`＼`），首尾空格与结尾的 `.` 去掉，Windows 保留名（CON、NUL…）后加 `_`；超过 120 字节截断。真实标题与文件名不同时写 `title`。
+- 同一文件夹重名加「 (2)」「 (3)」。空标题用「未命名」。
+
+#### 6.4.2 数据库
+
+- 数据库是一个文件夹，里面有 `_database.json`：
+
+```jsonc
+{
+  "lemon-id": "01J…",
+  "title": "任务看板", "icon": "…", "cover": null,
+  "description": "增强 Markdown 文本",
+  "properties": [ {"id":"…","name":"状态","type":"status","options":[…], …} ],   // 与引擎 databases.schema 相同的结构
+  "views": [ {"id":"…","name":"看板","type":"board","config":{…}} ],              // 与 db_views 相同
+  "order": ["行 id", "…"]                                                        // 手动排序
+}
+```
+
+- 每行是同文件夹下一个 `.md`（文件名 = 标题属性），front matter 写属性值：文本 / 数字 / 复选框 / 网址 / 邮箱 / 电话写原值；单选、状态写选项名；多选写选项名数组；日期写 `2026-12-03` 或 `{start, end, time_zone}`；人员写用户名数组（本地仓库里只有「我」）；关联写目标行的 `[[路径]]` 数组；文件属性写附件路径数组；公式、汇总、创建时间等计算属性不写。行可以有自己的子页面（同级同名文件夹）。
+- 改 `_database.json` 或行文件都会读回；属性名改了以 `_database.json` 里的属性 id 对应。
+
+### 6.5 附件
+
+| 设置 `attachment_location` | 含义 | Obsidian 对应 |
+|---|---|---|
+| `root` | 仓库根目录 | 仓库根目录 |
+| `folder` + `attachment_folder` | 指定文件夹（相对仓库根） | 指定的附件文件夹 |
+| `same` | 当前文件所在文件夹 | 当前文件所在文件夹 |
+| `subfolder` + `attachment_subfolder` | 当前文件所在文件夹下的子文件夹，名字可设（默认 `_attachments`） | 当前文件所在文件夹下指定的子文件夹 |
+
+默认 `subfolder` / `_attachments`。另有 `attachment_name`：`original`（保留原文件名，重名加「 1」）/ `timestamp`（`Pasted image 20261203102030.png`，粘贴的图片默认用这个）。
+
+- 引擎的附件存储在仓库模式下换成「仓库附件适配器」：`files` 表照常记录元数据与 sha256，但文件内容就是仓库里那个文件，不再复制到 `.lemon/data/blobs`；按 sha256 → 仓库相对路径建索引。同一内容只存一份文件（第二次引用指向已有文件）。
+- 附件文件被外部删掉：引用它的块显示「文件缺失」；外部改了内容：重新算 sha256，更新元数据。
+
+### 6.6 非笔记文件
+
+- 仓库里的 PDF、图片、Office、压缩包等：开启「显示所有文件类型」（默认开）时在页面树里显示在所在文件夹页下面（文件图标，按扩展名）。
+- 打开方式：图片、PDF、纯文本与代码、音视频用原生预览（macOS QuickLook / PDFKit / AVKit，Windows 内置 PDF 渲染（Windows.Data.Pdf）与 MediaElement，Linux Poppler-GLib / GStreamer，没有时只给「用默认程序打开」）；其他「用默认程序打开」「在访达 / 资源管理器中显示」。
+- 引擎里这些文件记为 `files` 行，`page_id` = 所在文件夹页，标记 `loose = 1`（不被正文引用的散落文件）；托管到服务器后在服务器页面树里同样显示（§13.7）。
+
+### 6.7 仓库设置（`.lemon/vault.json`）
+
+```jsonc
+{
+  "format": 1, "vault_id": "…", "created_at": 1764…,
+  "settings": {
+    "folder_note": "sibling",
+    "link_style": "wikilink", "link_path": "shortest", "update_links_on_rename": true,
+    "attachment_location": "subfolder", "attachment_folder": "attachments", "attachment_subfolder": "_attachments", "attachment_name": "original",
+    "new_note_location": "current",          // root | current（当前页面的子页面，Notion 式）| folder
+    "new_note_folder": "",
+    "delete_to": "system_trash",             // system_trash | vault_trash（仓库根 .trash/）| permanent；引擎回收站照常保留 30 天
+    "excluded": ["归档/**", "*.bak"],        // glob
+    "show_all_files": true,
+    "line_ending": "lf",
+    "auto_write_id": true,                   // 外部新建的文件自动补 lemon-id
+    "file_recovery_minutes": 5,              // 文件恢复：编辑中每 N 分钟存一个历史版本
+    "file_recovery_keep_days": 7,
+    "daily": {"folder": "日记", "format": "YYYY-MM-DD", "template": "模板/日记.md", "open_on_start": false},
+    "templates": {"folder": "模板", "date_format": "YYYY-MM-DD", "time_format": "HH:mm"},
+    "remote": null                           // 托管后：{"server_ws":"…","url":"…","space_id":"…","root_page_id":null}
+  }
+}
+```
+
+- 每项设置都在客户端「设置 → 文件与链接 / 编辑器 / 日记 / 模板」里有原生界面，与 Obsidian 的对应设置一一对应（说明放 i 气泡）。
+- `vault.json` 是这里唯一的可变文件（原子替换写）；它在同步盘上产生冲突副本时以较新的 `written_at` 为准并提示。
+
+## 7. 本地引擎（桌面模式）
+
+### 7.1 组成
+
+- 每个打开的仓库启动一个 `internal/app` 实例，模式 `desktop`：
+  - 数据目录 = `<仓库>/.lemon/data`；缓存目录 = 客户端缓存目录 `engines/<vault_id>/`；不监听端口（`http.Handler` 进程内调用）。
+  - 存储引擎固定 SQLite；占用锁照 spec §3.5（同一仓库另一台机器 5 分钟内有心跳时 `ws.open_vault` 回 `vault_locked`，界面提示占用者主机名并提供「接管」）。
+  - 附件存储换成仓库附件适配器（§6.5）。
+  - 只有一个本机用户「我」（id 固定写在 `vault.json`，显示名取系统用户名，可在设置里改），自动登录；系统角色 admin；一个个人空间 = 仓库根。
+- 仓库没有 `.lemon/data`（新建或打开一个普通 Markdown 文件夹）时自动初始化，然后从文件全量建立页面（§7.3）。`.lemon/data` 损坏或丢失时同样从文件重建（失去的只是评论、历史、白板内容、排序、智能体会话等只在 `.lemon` 里的东西，界面明确提示）。
+
+### 7.2 投影：引擎 → 文件
+
+- 引擎每次提交（外箱写入）后，投影器收到变更的表与行 id，把受影响的页面标记为脏：页面本身（标题、图标、正文块、属性）、它的文件位置（父级变化、改名 → 移动文件 / 文件夹）、引用它的页面（改名且 `update_links_on_rename` 开时）、所在数据库（结构、视图、行顺序 → `_database.json`）。
+- 脏页面合并 300 ms 后写出：渲染增强 Markdown（§6.2、§6.3）→ 与磁盘上内容比较 → 不同才原子写。改名 / 移动用 `rename`，跨卷时复制后删除。
+- 每个写出的文件在引擎本机表 `vault_files(path, page_id, kind, sha256, size, mtime_ns, written_at)` 里记一笔，用来区分「我们写的」与「外部改的」。
+- 页面移进回收站：按 `delete_to` 处理文件。系统回收站：macOS 移进该卷的回收站（`~/.Trash` 或卷根 `.Trashes/<uid>`，重名加序号；核心不用 cgo，也不调用 Finder 自动化）、Windows 用 `SHFileOperationW`（`FOF_ALLOWUNDO`，经 `golang.org/x/sys/windows` 调用）、Linux 按 freedesktop 回收站规范写 `~/.local/share/Trash/{files,info}`。从回收站恢复页面时写回原路径（被占用则加「 (2)」）。
+
+### 7.3 读回：文件 → 引擎
+
+- 文件监视：macOS FSEvents、Windows ReadDirectoryChangesW、Linux inotify（`github.com/fsnotify/fsnotify` 足够，macOS 下它用 kqueue，大仓库改用 FSEvents 的纯 Go 实现或按目录轮询兜底），事件合并 500 ms；另外每次引擎打开和每 10 分钟做一次全量对账（比较 mtime + size，变了再算 sha256），兜底同步盘这类不发事件的改动。
+- 判定外部改动：文件 sha256 ≠ `vault_files` 记录。处理：
+  - 正文：增强 Markdown 解析（§6.3 路径链接解析成 id）→ 与引擎现有块按 spec §6「局部修改」的最长公共子序列对齐（`lnmd` 的 reconcile，块 id、评论标记、颜色无损保留）→ 以操作者 `external` 写入引擎。写入前先存一个历史版本（reason=external）。
+  - front matter：标题、图标、属性等字段级更新。
+  - 新文件：没有 `lemon-id` 或 id 未知 → 新建页面（位置由文件夹决定），`auto_write_id` 开时把生成的 id 写回文件 front matter（只改 front matter，不动正文字节）。
+  - 删除：文件消失且 2 秒内没有同 `lemon-id` 的新文件出现 → 页面移进引擎回收站（不再动文件）；出现了 → 视为改名 / 移动。
+  - `_database.json` 与行文件同理。
+- 冲突：引擎有尚未写出的改动，同一文件又被外部改了 → 以外部文件为准读回（读回前引擎版本存历史 reason=conflict），界面在该页面顶部提示「磁盘上的文件被其他程序修改，已载入；之前的内容在历史版本里」。
+- 同步盘的冲突副本（`笔记 (1).md`、`笔记-主机名.md`、`笔记.conflict.md` 等带重复 `lemon-id` 的文件）：不当新页面，列进「设置 → 仓库 → 同步盘冲突」，可逐个对比后合并或丢弃。
+
+### 7.4 页面历史与文件恢复
+
+- 用引擎现有的 page_versions：编辑中每 `file_recovery_minutes` 自动存一版，保留 `file_recovery_keep_days` 天（覆盖 spec 里 10 分钟的默认值，仅桌面仓库）；外部改动、冲突、智能体检查点照常存。
+- 界面：页面「…」→「历史版本」（同网页版），另有「设置 → 文件恢复」列出最近被删除或覆盖的文件快照。
+
+### 7.5 搜索
+
+- 用引擎现有的全文索引（search.db，trigram），加文件名、别名、标签、属性的索引；`search` 接口加 `mode: "titles"` 走快速切换用的模糊匹配（§13.5）。
+
+### 7.6 智能体
+
+- 本地仓库的智能体在引擎里跑（同服务端 agent loop、同一套工具）。模型供应商在「设置 → 智能体 → 模型」里配置（同网页版管理员的模型页，本机所有者就是管理员）；密钥用仓库 `config/secret.key` 加密存进 `.lemon/data`——**仓库可能在同步盘上，界面在填写密钥处明确提示**，并提供「密钥只存本机」选项（存客户端 `secrets/`，不进仓库）。默认只存本机。
+- 智能体专用工具 `ui_open`、`render_check` 由核心转给界面（`ws.event` 里的 `agent.client_tool` 消息，界面执行后用 `api` 回报，同网页版）。`render_check` 由核心直接用公共引擎排版检查，不需要界面。
+- 云端工作区的智能体直连服务器（用服务器配置的模型，§4.3）。
+
+### 7.7 本机 MCP
+
+- 客户端设置里按工作区开关「本机 MCP」（默认关）。开启后核心在 `127.0.0.1` 上监听一个固定端口（默认 47310，被占用时顺延，记在设置里），路径 `/v/<vault_id>/mcp`，由对应引擎的 MCP 处理器服务（同 spec §9.6，工具完全相同）。
+- 认证：每个仓库一个个人访问令牌（引擎原有 `api_tokens`，权限读写），界面显示一次并给出 Claude Code / Cursor / Codex 的配置片段（复制按钮）；可重置。不支持 OAuth（本机场景用令牌即可）。
+- 只监听回环地址；校验 `Host` 头是 `127.0.0.1:<端口>` 或 `localhost:<端口>`（防 DNS 重绑定）；拒绝带 `Origin` 的浏览器请求。
+- 云端工作区不开本机 MCP（直接用服务器的 MCP）。
+
+### 7.8 导入
+
+- 「导入 Obsidian 库」→ 选源文件夹 → 选新仓库位置（默认源文件夹旁边「<名字>（柠檬笔记）」）→ 核心用服务端 `importer` 的 Obsidian 逻辑（双链、嵌入、附件、属性、标签、Canvas 转白板）把内容建进新仓库的引擎，再由投影器写出文件。**源文件夹只读，不做任何修改。**
+- 需要补充的 Obsidian 转换（服务端导入同样受益）：
+  - `> [!type] 标题` 标注框（含 `+`/`-` 折叠）→ 标注框（type 映射到图标与颜色；带折叠的转「折叠块」里套标注框）；
+  - `==高亮==` → 黄色高亮；`%%注释%%` → 去掉（单独成段的注释写进页面评论）；
+  - front matter → 页面属性（§13.1），`cssclasses` 丢弃；数据库行的属性按数据库结构转换；
+  - `.base`（Obsidian Bases）→ 数据库：`filters` 里 `note["base"] == link("X.base")` 这类按属性归属的条件识别为「哪些笔记是行」，`properties.*.displayName` 为属性名，`views` 转视图（table/cards → 表格/画廊）；无法识别的条件写进导入报告；
+  - `![[笔记]]` 嵌入笔记 → 同步块引用不了外部页面时转「页面链接块」；`![[笔记#标题]]` 同；
+  - 文件夹笔记（`X/X.md`）识别为文件夹 X 对应的页面；
+  - 指向仓库外或不存在文件的链接保留为普通链接 / 未解析链接，写进报告；
+  - 非笔记文件（压缩包、Office、PDF 等）原样复制进新仓库对应位置，作为散落文件（§6.6）。
+- 导入完成后显示报告（页面数、数据库、附件、降级项列表），与服务端导入报告同结构。
+- 也可以把 Obsidian 库、Notion 导出包、Markdown 文件夹、CSV 导入到已打开的工作区的某个页面下（`import.start`，走引擎现有导入任务，本地路径直接读）。
+
+## 8. 服务器数据源
+
+### 8.1 添加与登录
+
+- 「添加服务器」：填地址 → 选缓存模式（§8.2）→ 登录（账号口令 + 两步验证，照 Lemi §6）→ 列出可见空间 → 完成。
+- 设备令牌：服务端新增设备令牌（`api_tokens` 加 `kind = "device"`，名称为「<主机名> 上的 Lemon Note」，权限读写，60 天未用过期，每次使用续期），存客户端 `secrets/`。在网页版「设置 → 登录设备」里可见可撤销；被撤销后客户端提示重新登录，外箱保留。
+
+### 8.2 缓存模式
+
+| 模式 | 本机存什么 | 断网 |
+|---|---|---|
+| `full` 完整副本 | 用户选一个本机文件夹（`folder`），里面是该账号**全部可见空间**的完整内容，按 §6 的仓库格式投影成 Markdown 文件（每个空间一个顶层文件夹，名字 = 空间名）；副本引擎数据目录在 `<folder>/.lemon/data`；附件全部下载 | 全部可看可改 |
+| `ondemand` 按需缓存 | 页面树、数据库结构与视图、用户列表全量；页面正文、数据库行、附件在打开时拉取并缓存；超过 `cache_limit_mb`（默认 2048，可设不限）时按最近使用淘汰正文与附件；副本引擎数据目录在客户端 `replicas/<ws>/` | 缓存过的可看可改；没缓存的显示「离线，未缓存」 |
+
+- 两种模式的**离线改动都进副本引擎的外箱并持久化**（与引擎同一个事务，崩溃也不丢），恢复连接后按顺序补传；有外箱的页面永不被淘汰。
+- 完整副本的文件夹同样可以被外部编辑器修改（§7.3 读回 → 进外箱 → 同步上去）。
+- 换模式：`full` → `ondemand` 时停止投影，文件夹保留（用户可删）；`ondemand` → `full` 时后台下载全部并投影。
+
+### 8.3 界面上的同步状态
+
+- 侧栏工作区名旁边一个状态点：已同步（不显示）/ 同步中（转圈）/ 离线（灰色云朵带斜线，悬停显示「离线，N 项改动待上传」）/ 出错（红点，点开看原因）。
+- 页面顶栏右侧显示协作者头像（在线且打开同一页面的人），点击头像跳到对方光标。
+- 设置 → 工作区 → 同步：上次同步时间、待上传条数、服务器拒收的改动（§9.6）、「立即同步」「暂停同步」。
+
+### 8.4 托管与取消托管
+
+- 托管：本地仓库 → 选服务器工作区（没有就先添加）→ 选目标：新建共享空间（默认，名 = 仓库名）/ 已有空间根 / 某个页面下面 → 上传（§9.4，保留全部页面 id、块、数据库、评论、历史、附件）→ 完成后这个仓库就是该服务器工作区的「完整副本」（`vault.json.settings.remote` 记录绑定，工作区列表里合并成一个条目，仓库文件夹就是副本文件夹）。上传中途断开可续传；完成前本地照常可编辑。
+- 取消托管：解除绑定，仓库变回纯本地（内容保留到最后一次同步的状态加本机外箱）；服务器上的内容不删（提示用户可去服务器删除）。
+
+## 9. 同步协议（服务端新增）
+
+### 9.1 总体
+
+- 状态型复制：每个被同步的行都能独立合并（字段级最后写入者胜 + 块正文 CRDT，§10），合并满足交换律、结合律、幂等，所以推送 / 拉取的顺序、重复、中断都不影响最终结果。
+- 服务器是协调者：客户端只和服务器同步（不点对点）；服务器做权限检查、给每个变化分配全局递增的同步序号 `sseq`。
+- 网页版仍用 spec §5.3 的块操作接口（§9.7 扩展），不需要实现 CRDT。
+
+### 9.2 字段时钟
+
+- 被同步的表（§9.3）加一列 `clk`（TEXT，JSON 对象 `{字段名: HLC}`）。HLC 字符串 = `<13 位毫秒>.<4 位十六进制计数>.<副本 id>`，按字符串比较即按时间比较（副本 id 打破平局）。
+- 每个引擎（服务器、每个客户端副本）有一个副本 id（10 位小写 base32 随机，存本机表 `meta`），一个混合逻辑时钟（收到更大的 HLC 时推进）。
+- `store.Tx.Put` 写行时与旧行逐字段比较，变了的字段把 `clk[字段]` 设为当前 HLC；合并远端行时逐字段取 HLC 大者。删除 = 把 `deleted_at`（新增列，墓碑）设为 HLC 时间并记 `clk._del`；删除与修改并发时**修改胜**（`clk` 任一字段晚于 `_del` 即复活），保证不丢内容。墓碑 90 天后由服务器清理（客户端离线超过 90 天重新整体同步）。
+- `blocks` 的 `data` 字段不按 HLC 合并，而是由 `crdt` 列（§10）合并后重新物化；`position`、`type`、`page_id` 照常按 HLC。
+
+### 9.3 被同步的表与范围
+
+| 表 | 方向 | 范围 |
+|---|---|---|
+| spaces、space_members | 下行 | 用户所在的空间 |
+| pages | 双向 | 可读的空间里的页面 + 分享给我的页面及子孙 |
+| blocks | 双向 | 上述页面的块（按需缓存模式只拉已缓存页面的） |
+| databases、db_views | 双向 | 上述页面里的数据库 |
+| comment_threads、comments | 双向 | 上述页面的评论 |
+| files（元数据） | 双向 | 上述页面引用的附件；内容走 §9.4 的 blobs 接口 |
+| page_versions | 双向（只追加） | 按需拉取（打开历史时），客户端离线时存的版本推上去 |
+| favorites | 双向 | 自己的 |
+| settings | 双向 | 空间级与自己的用户级（日记、模板等 §13 设置） |
+| users（公开字段：id、名字、头像、颜色） | 下行 | 与我同空间的人 |
+| page_shares | 下行 | 我能管理的页面（只用于显示分享状态） |
+
+### 9.4 接口
+
+| 接口 | 说明 |
+|---|---|
+| `POST /api/sync/hello` | `{replica, device_name, protocol: 1}` → `{server_replica, server_hlc, user, protocol, features}`。客户端用 `server_hlc` 推进自己的时钟 |
+| `POST /api/sync/pull` | `{cursor, limit?, pages?: [id]}` → `{changes: [Change], cursor, more, reset?, revoked?: [{kind:"space"\|"page", id}]}`。`cursor` 为 0 或服务器认不出（日志被清）时回 `reset: true` 并从头给全量。`pages` 用于按需缓存模式拉指定页面的全部块与行 |
+| `POST /api/sync/push` | `{changes: [Change]}`（每批最多 2000 条 / 8 MB）→ `{results: [{t, id, ok, code?, message?}], cursor}`。服务器逐条做权限检查后合并；接受的变化分配 `sseq`、写日志、广播 |
+| `GET /api/sync/blobs/{sha256}` / `HEAD` / `PUT` | 附件内容（按内容寻址，可续传：`PUT` 支持 `Content-Range`）；`PUT` 时服务器校验 sha256 |
+| `GET /api/sync/blobs/missing?sha=…&sha=…` | 返回服务器上缺的哈希 |
+| WebSocket 新消息 | `{type:"sync.poke", cursor}`（有新变化，客户端去拉）；`{type:"crdt", page, block, delta}`（低延迟：块的 CRDT 增量直推给打开该页面的客户端）；`presence`（§9.5） |
+
+Change：
+
+```jsonc
+{"t": "pages", "id": "01J…", "row": {字段: 值…}, "clk": {字段: HLC…}, "sseq": 123}          // 行（push 时只带变了的字段）
+{"t": "blocks", "id": "…", "row": {"page_id":…, "position":…, "type":…}, "clk": {…}, "crdt": "<base64 增量>"}
+{"t": "pages", "id": "…", "del": "HLC"}                                                   // 墓碑
+```
+
+- 服务器端实现：新包 `internal/sync`；本机表 `sync_log(sseq, t, id, space_id, page_id)`（不进日志，丢了就让客户端 `reset`）；拉取按 `sseq` 取该用户可见范围内变化过的行的**当前状态**（同一行多次变化只给一次）。
+- 权限：推送的每条变化按「该行所在页面的实际角色」检查（spec §7）：写正文、属性需要 editor 及以上；评论需要 commenter；新建页面需要父页面的 editor；不允许改 `created_by` 等系统字段（服务器覆盖）。
+- 新建行用客户端生成的 ULID；与服务器上别的空间里的 id 冲突时拒收（`code: "id_conflict"`，客户端换 id 重写引用后重推）。
+- 托管上传（§8.4）就是一次大推送：先 `blobs/missing` → 上传附件 → 按父子顺序分批推送全部行 → 最后推根页面的父级改动把整棵树挂到目标位置。
+
+### 9.5 在线状态与光标
+
+- 客户端（核心 / 网页版）打开页面时经 WebSocket 发 `{type:"presence", page, state: {block, anchor, head, color, name}}`，服务器转发给同页面的其他连接（不落库，30 秒无更新视为离开）。`anchor` / `head` 是「块 id + 该块物化文本里的 UTF-16 偏移」；核心收到后用 CRDT 元素 id 换算成本地偏移（对方的改动还没到时按最近元素修正），网页版按偏移直接用。
+- 界面在对方光标处画 2 px 竖线与名字小标签（对方颜色），选区画淡色底；页面顶栏头像列表。
+
+### 9.6 拒收与恢复
+
+- 服务器拒收的变化（权限收回、页面被别人永久删除、id 冲突以外的校验失败）：客户端把它从外箱移到「未能同步」列表（本机表 `sync_issues`，保存原始改动），**不丢弃**。界面在同步状态里提示数量，逐条可：重试 / 另存为本地页面副本（放进「未能同步的内容」页面）/ 丢弃（二次确认）。
+- 空间访问权被收回：拉取时 `revoked` → 副本删除该空间的数据前，先把该空间里外箱未推的改动按上一条另存，再删。
+
+### 9.7 网页版与块操作接口的扩展
+
+- `POST /api/pages/{id}/ops` 的 `put` 操作新增可选字段 `base_seq`（客户端上次拿到的该块 `seq`）；服务器：块有 CRDT 时，把 CRDT 物化到 `base_seq` 时刻的内容作为基准，与提交的 `data` 做差异，生成 CRDT 操作应用到当前状态（§10.5），返回合并后的 `data` 与新 `seq`。**不再有「后写者胜」覆盖**，`conflict` 只在结构性冲突（例如块已被删除又重建）时出现。
+- 没带 `base_seq` 的旧客户端：按「当前内容为基准」处理（等同旧行为，但不会覆盖别人已经合并进来的字）。
+- `GET /api/pages/{id}` 的块带 `seq`；WebSocket `blocks` 消息带合并后的 `data` 与 `seq`。
+- 智能体与 MCP 的整块写入（`ReplaceBlocksTx`）同样走「物化当前 → 差异 → CRDT 操作」，所以用户打字与智能体改同一段时都保留。
+
+## 10. CRDT（`internal/crdt`，服务端与核心共用）
+
+### 10.1 粒度
+
+- 页面的顶层块列表：块的存在、顺序（分数索引 `position`）、类型按 §9.2 字段 HLC 合并。拆块（回车）、合并（退格）是「改旧块文本 + 新建 / 删除块」两个独立变化。
+- 每个顶层块内部是一个「块文档」CRDT：
+  - **序列**：RGA 式序列，元素 id = `(lamport, 副本 id)`，每个元素记左侧来源 `origin`；同一来源的并发插入按 id 从大到小排（同一人连续输入的字永远连在一起，不交错）。元素种类：
+    - `ch` 一个 Unicode 码点；
+    - `inl` 行内节点（mention、mathInline、hardBreak），属性插入后不可变（改 = 删 + 插）；
+    - `mk` 段落标记：每个文本块（paragraph、heading、codeBlock、toggleTitle、表格单元格里的段落、列表项里的段落…）和每个块内原子节点（分栏里的图片、横线等）在序列里以一个标记元素开头，标记带 LWW 寄存器 `{type, attrs, path}`；`path` 是祖先容器 key 的数组。
+  - **容器表**：`containers: {key: {type, attrs(逐键 LWW)}}`，表示 bulletList、listItem、taskItem(checked)、table / tableRow / tableCell(colspan…)、columns / column(width)、callout、blockquote、toggle(open)、toggleBody、syncedBlock 等中间容器。
+  - **根寄存器**：顶层节点的 `type` 与 `attrs`（逐键 LWW）。
+  - **格式操作**（Peritext 式）：`{id, type, attrs|null, start:{elem, side}, end:{elem, side}}`，`null` 表示去掉该格式。每个字符每种格式（评论标记按 `comment:<threadId>` 各算一种）取覆盖它的 id 最大的操作。加粗、斜体、删除线、下划线、行内代码、颜色、高亮、上下标在范围末尾**向后扩展**（在范围末尾继续输入沿用格式）；链接、评论不扩展。
+  - **文本型属性**：codeBlock 正文、mermaid / graphviz 的 `code`、mathBlock 的 `latex` 都是序列文本（字符级合并）。
+  - **结构型数据**：白板 `data` 按元素 id 存 LWW（以 Excalidraw 的 `version`、`versionNonce` 为序，再以 HLC 兜底），`appState` 逐键 LWW，`files` 按 id 合并；思维导图 `data` 按节点 id 存 `{parent, position(分数索引), text, style, note, collapsed}` 逐字段 LWW，物化时组树（父节点被删则子节点挂到根下，不丢）；chart `data` 整体 LWW；其他原子块属性逐键 LWW。
+- 每个元素、格式操作、寄存器写入都带服务器序号 `s`（到达服务器时分配，客户端未上传的为 0），用于 §9.7 的「物化到某个时刻」。删除记录 `del_s`。
+
+### 10.2 物化
+
+- `Materialize(doc) → ProseMirror JSON`（spec §5.2 的节点）：按序列顺序遍历标记与字符，按 `path` 把文本块放进容器，按容器表补全容器属性，最后做**确定性规范化**：listItem 第一个子节点必须是 paragraph（缺则补空段落）；表格每行补齐单元格；空容器删除；根是文本块时只取第一个标记的内容，其余标记的文字并进来（防止并发拆分造成的结构错误）……规则要穷举并有测试。任何输入都必须得到合法文档，**任何字符都不能在物化时被丢掉**。
+- `MaterializeAt(doc, s)`：只看 `s` 及以前的元素与操作（删除也只认 `del_s ≤ s` 的），给 §9.7 用。
+
+### 10.3 本地编辑
+
+- `ApplyText(doc, leafPath, from, to, text, marks)`：在第 N 个文本块的 UTF-16 偏移区间做替换（核心收到原生界面细粒度输入时用，最能保留意图）。
+- `ApplyJSON(doc, newPM)`：把整块新内容与当前物化结果展平成元素签名序列做 Myers 差异，生成插入、删除、格式、寄存器、容器操作（用于编辑命令、粘贴、智能体与网页版的整块提交）。差异必须是最小的：只改了一个字就只产生一个插入。
+- 每次本地编辑产生一个增量（新元素、新删除、新格式、新寄存器值），用于推送与 WebSocket 直推。
+
+### 10.4 编码与合并
+
+- `Merge(a, b)`、`ApplyDelta(doc, delta)` 幂等、可交换。编码：紧凑二进制（变长整数、字符串表、连续字符合并为段），外层 zstd，存 `blocks.crdt`（base64 TEXT）。增量同格式。
+- 块里没有 `crdt` 的旧数据：第一次被编辑时由服务器（或核心）从 `data` 生成初始 CRDT（所有元素归属副本 `0000000000`、`s = 1`）。生成规则确定性，不同节点各自生成的结果完全一致（这样离线的两端都从旧数据起步也能合并）。
+- 墓碑回收：块里墓碑超过 2 万且最早的删除已超过 90 天时，服务器重新生成该块的 CRDT（新纪元），客户端拉到纪元变化时用「物化 → 差异」把本地未推的改动迁移到新纪元上。
+
+### 10.5 测试要求
+
+- 随机并发测试：3–5 个副本对同一块随机做插入、删除、格式、拆分合并、属性修改，随机顺序交换增量，最终物化结果必须一致且合法；每次至少 10 万轮（`go test -run Fuzz` 可选更多）。
+- 意图测试向量（`internal/crdt/testdata/*.json`）：并发在同一位置输入、一方删除段落另一方在里面打字（打的字保留）、一方加粗另一方在末尾输入、列表并发缩进、表格并发加行等，各给出确定的期望结果。
+- 差异最小性测试：随机编辑后 `ApplyJSON` 产生的元素数量 = 真实插入字数。
+- 性能：1 万字的块，单次本地按键 < 0.2 ms；合并 1000 个增量 < 50 ms；编码后大小不超过物化 JSON 的 3 倍（不含墓碑时）。
+
+## 11. 编辑语义（`internal/editcore`，核心提供，三端共用）
+
+原生界面自己处理「在一个文本块里打字、选择、输入法」，其余所有编辑行为由核心的纯函数决定，三端行为因此完全一致：
+
+`edit.apply`：`{blocks: [受影响的顶层块 JSON…], before?: 上一块, after?: 下一块, sel: Selection, cmd, args}` → `{blocks: [结果块…], removed: [id], sel, side_effects?: [{kind:"create_page"|"open_page"|"upload"|…}]}`
+
+- Selection：`{kind:"text", block, leaf, anchor, head}`（leaf = 文本块在该顶层块里的序号，偏移是 UTF-16）或 `{kind:"blocks", ids:[…]}` 或 `{kind:"node", block, leaf}`。
+- 命令（第一期全部实现，带测试向量 `internal/editcore/testdata`）：
+  - 回车拆块（标题末尾回车产生段落；列表项回车产生同级项、空项回车退出列表；代码块里回车是换行；Shift+回车软换行）；
+  - 行首退格（与上一块合并、列表项退格先变段落、空块删除、原子块前退格选中原子块）；行尾 Delete；
+  - Tab / Shift+Tab（列表缩进与取消缩进；非列表块缩进成为上一块的子块，Notion 式）；
+  - Markdown 快捷输入：`# `、`## `、`### `、`- `、`* `、`1. `、`[] `、`> `（引用）、`" `（Notion 式引用）、`>> ` 折叠、```` ``` ````、`---`、`$$`、`**x**` 等行内标记闭合时转格式；
+  - 斜杠菜单的全部插入项（与网页版斜杠菜单同一份清单，由 `edit.slash_items` 返回，带图标、中英文名、关键词、快捷写法）；
+  - 「转换为」（turn into）、颜色、复制块、删除块、上移 / 下移、块选择后的批量操作；
+  - 行内：切换加粗 / 斜体 / 下划线 / 删除线 / 行内代码 / 行内公式、加链接、清除格式；
+  - 粘贴：纯文本、增强 Markdown、HTML（核心转换，复用导入的 HTML 清洗与转换）、图片（`side_effects: upload`）；复制为 Markdown / 纯文本 / HTML；
+  - 拖动块（移动到某块前 / 后 / 某列，拖到页面树节点上 = 移到那个页面）；
+  - `[[` 与 `@` 触发的链接 / 提及选择器的结果插入；`/日期` 等。
+- 原生界面在本地把命令结果应用到视图上，再用 `api` 的块操作接口（`POST /api/pages/{id}/ops`，带 `base_seq`）提交给工作区引擎。普通打字：界面每 150 ms（静止时立即）把变化的块提交；核心若能拿到细粒度输入（界面传 `edit.text` 事件：`{ws, page, block, leaf, from, to, text}`）就直接 `ApplyText`。
+- 远端改动（`ws.event` 的 `blocks`）：没有本地未提交改动的块直接替换；正在编辑的块由核心负责合并（核心持有 CRDT，界面收到的就是合并后的内容与修正后的光标位置 `sel_fix`），界面替换文本时保持光标、滚动位置与输入法状态（输入法组字期间推迟替换，组字结束立即应用）。
+
+## 12. 公共引擎（核心）
+
+### 12.1 来源
+
+把 Lemi 的 `lemi-service/internal/render` 中可复用部分复制到 `lemon-note-service/internal/render`（`scene`、`theme`、`chart`、`mermaid`、`layout`、`icons` 的基础设施、`markdown` 里能用的部分、`golden` 测试工具），改包路径，删掉数据库相关（erd、explain、grid、lang、report）。绘制指令格式（Scene）与 Lemi §8.4 **完全相同**，三端的 Scene 绘制代码也直接从 lemi-desktop 三端复制。
+
+### 12.2 文案、图标、颜色
+
+- 文案：`internal/desktop/strings/{desktop,macos,windows,linux}.{zh-CN,en}.json`，做法同 Lemi §8.1（公共键放 desktop，平台专属放各自文件，生成器检查键齐全）。网页版已有的界面文案（`lemon-note-console/src/i18n`）是用词基准：同一个概念三端与网页版用同一个词。
+- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。
+- 颜色：`core.palette {theme, accent}` 返回 §14.3 的全部令牌（浅 / 深两套 × 7 种强调色）。
+
+### 12.3 方法清单
+
+| 方法 | 参数 | 返回 |
+|---|---|---|
+| `render.mermaid` | `{code, theme, width?}` | Scene（流程图、时序图、类图、状态图、ER、甘特、饼图、旅程、思维导图、时间线、象限、git 图；Lemi 已有的直接用，缺的补齐；无法渲染时返回 `{error: {line, message}}`） |
+| `render.graphviz` | `{code, engine: dot\|neato\|circo\|twopi\|fdp, theme}` | Scene（dot 语言解析 + 分层布局复用 mermaid 的布局器；其余引擎用力导向 / 环形 / 放射布局） |
+| `render.math` | `{latex, display: bool, size, color, theme}` | Scene（§12.5） |
+| `render.chart` | `{data（spec §8.4）, ws?, theme, width, height}` | Scene；数据源是数据库时核心先经引擎 `/api/charts/query` 取数 |
+| `render.mindmap` | `{data, layout: "logical"\|"mind"\|"org"\|"tree", theme, selected?, collapsed?}` | `{scene, nodes: [{id, x, y, w, h, editable_text_rect}], links}`：界面按节点框做命中、原生文本框改字；增删拖拽调用 `mindmap.edit` |
+| `mindmap.edit` | `{data, op: add_child\|add_sibling\|delete\|move\|set_text\|set_style\|toggle_collapse\|set_note, args}` | `{data}` |
+| `render.whiteboard` | `{data, theme, viewport: {x, y, zoom, w, h}, selected?: [id], editing?: id}` | Scene（§12.7） |
+| `whiteboard.edit` / `whiteboard.hit` | §12.7 | |
+| `render.graph` | 见 §12.9 | |
+| `render.icon_bitmap` | `{name, size, color, scale}` | PNG（托盘、Dock 菜单等只能用位图的地方） |
+| `code.tokens` | `{lang, text}` | `{tokens}`（§12.6） |
+| `md.parse` / `md.render` | | §4.2 |
+
+- 所有 `render.*` 结果按输入哈希缓存在核心（LRU 64 MB）与客户端缓存目录 `render/`（LRU 256 MB）；界面收到 Scene 后自己也只保留可见区域的（§14.8）。
+
+### 12.4 绘制指令扩展
+
+在 Lemi Scene 的基础上增加：`{"k":"path", "d":"SVG 路径", "fill", "stroke", "sw", "dash", "rough": {seed, roughness}}`（白板手绘风：核心已把路径抖动好，界面照画，`rough` 只是标记）；`{"k":"image", "src":"file:<附件 id>" | "data:…", x, y, w, h, "clip"?}`；`{"k":"glyph", "font": "math", "cp": 码点, x, y, size}`（公式字形，§12.5）。三端都要支持这三种。
+
+### 12.5 公式
+
+- 核心实现 TeX 数学排版子集（`internal/render/math`）：KaTeX 支持的常用命令——上下标、分式 `\frac` `\dfrac` `\tfrac`、根号、`\sum` `\int` `\prod` `\lim` 等大型运算符与上下限、括号自动伸缩 `\left` `\right`、矩阵与 `cases` `aligned` `array`、希腊字母与常用符号、`\text` `\mathrm` `\mathbf` `\mathbb` `\mathcal`、重音 `\hat` `\bar` `\vec` `\dot`、`\overline` `\underbrace` 等、颜色 `\color`。不认识的命令以红色原文显示，不报错。
+- 字体：内嵌开源数学字体（Latin Modern Math 或 STIX Two Math，OFL 许可）的字形轮廓到核心（`go:embed`，只取用到的字形子集），Scene 里直接输出路径（`k: path`），三端不需要装字体。正文字母用 TeX 斜体轮廓，中文 `\text{}` 用系统字体（输出 `k: text`）。
+- 测试：与 KaTeX 渲染结果对比尺寸（允许 5% 误差）的金样例 ≥ 100 条。
+
+### 12.6 代码着色
+
+- 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别映射到 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，颜色在调色板里（与网页版 hljs 配色一致）。偏移是 UTF-16。语言名别名表与网页版 lowlight 一致。
+
+### 12.7 白板
+
+- 数据就是 spec §8.3 的 Excalidraw 数据。核心负责：渲染（矩形、椭圆、菱形、箭头含绑定与弯折、线、自由绘制、文字、图片、框架；手绘风 roughjs 算法移植到 Go，种子取元素 `seed`，三端结果一致）、命中测试 `whiteboard.hit {data, x, y, tolerance}` → `{id, handle?}`、编辑 `whiteboard.edit {data, op, args}`（新建元素、移动、缩放、旋转、改样式、改文字、连线绑定、对齐分布、层级、编组、删除、复制）→ `{data, changed: [id]}`。
+- 界面负责：画布平移缩放（视口变化只重新请求 Scene，限频 60 fps，核心按视口裁剪）、工具栏（与 Excalidraw 同样的工具集合与快捷键：V 选择、R 矩形、D 菱形、O 椭圆、A 箭头、L 线、P 画笔、T 文字、I 图片、E 橡皮）、拖动时的临时外框用原生绘制即时跟手，松手再提交 `whiteboard.edit`。
+- 白板块在页面里显示为缩略图（Scene），点击进入全屏编辑。
+
+### 12.8 思维导图
+
+- 布局与渲染在核心（逻辑结构图、思维导图（左右分布）、组织结构图、目录树四种，与网页版 simple-mind-map 的四种布局对应），界面负责命中、原生文本框改字、键盘操作（Tab 子节点、回车同级、Delete 删除、方向键移动选中、空格编辑、拖动改父节点）。
+
+### 12.9 图谱
+
+- `graph.get {ws, scope, page_id?, depth?, filters: {tags?, folders?, show_orphans, show_attachments, show_tags, show_unresolved}, size: {w, h}}` → `{nodes: [{id, title, kind: page|tag|file|unresolved, x, y, r, color}], edges: [{a, b}], bounds}`：核心从链接索引（§13.2）取图，力导向布局（Barnes–Hut，节点超过 2000 时先粗化），给出最终坐标与节点大小（按连接数）。
+- 界面原生绘制、平移缩放、悬停高亮邻居、点击打开页面、拖动节点（本地移动，松手后 `graph.get` 带 `pinned: {id: [x, y]}` 重新布局）。全库图谱是一个标签页，局部图谱在右侧面板。
+
+## 13. Obsidian 功能（本地仓库、云端工作区、网页版都有）
+
+### 13.1 页面属性
+
+- 普通页面（非数据库行）也可以有属性：`pages.props` 里存 `{键: {type: text|list|number|checkbox|date|datetime|tags|aliases, value}}`；属性显示在标题下方（同 Obsidian 属性面板 / Notion 页面属性），可增删改、改类型。`tags` 与 `aliases` 是保留键。
+- 仓库文件里写成 front matter（§6.2）；增强 Markdown 渲染给智能体时也写 front matter（spec §6 补充）。
+
+### 13.2 链接索引、反向链接、出链
+
+- 服务端（引擎）新增链接索引（本机表，随时可重建）：每个页面的出链（提及、页面链接块、`lemon://page` 链接、内嵌数据库、未解析链接）、标签（正文里的 `#标签` 与属性 `tags`）、文件引用。块写入时增量更新。
+- 接口：`GET /api/links/{page}` → `{backlinks: [{page, title, path, blocks: [{id, snippet}]}], outgoing: [...], unlinked: [{page, block, snippet}]}`（未链接提及 = 正文里出现了该页面标题或别名但没链接；可一键「链接」）；`GET /api/tags?space=` → 标签树（`a/b` 嵌套）与计数；`GET /api/tags/{tag}/pages`。
+- 正文里的 `#标签` 识别规则同 Obsidian（`#` 后接非空白、非标点开头，可含 `/` `-` `_` 与中日韩文字，纯数字不算），作为普通文字存储，渲染时显示为标签胶囊，点击打开标签搜索。
+
+### 13.3 右侧面板
+
+页面右侧可展开的面板（与智能体面板同一侧栏位，分标签切换）：大纲（标题树，点击跳转，当前位置高亮）/ 反向链接 / 出链 / 标签 / 局部图谱 / 评论（已有）/ 页面信息（字数、字符数、创建修改时间与人，同 Obsidian 字数统计）。
+
+### 13.4 书签
+
+- 收藏（favorites）扩展为书签：可收藏页面、页面里的标题块、搜索条件、图谱视图；可建分组（拖动排序与归组）。表 favorites 加 `kind`、`target`（JSON）、`group_id`、`position`；新增 `bookmark_groups` 表（进日志、同步）。
+- 侧栏「书签」区（原「收藏」改名「书签」，中英文：Bookmarks）。
+
+### 13.5 快速切换与命令面板
+
+- 快速切换（Cmd/Ctrl+O）：模糊匹配标题、别名、路径（拼音首字母也能匹配中文标题），最近打开的排前；回车打开、Cmd/Ctrl+回车新标签打开、Shift+回车不存在则新建。接口 `GET /api/search?mode=titles&q=`。
+- 命令面板（Cmd/Ctrl+P）：全部命令（`cmd.list`：id、中英文名、分类、默认快捷键、是否需要当前页面），模糊搜索，最近用过的排前；快捷键可在「设置 → 快捷键」里改（存客户端设置；冲突检测）。网页版同样有（快捷键用 Mod+Shift+P / Mod+K 避开浏览器占用）。
+
+### 13.6 日记与模板
+
+- 日记：设置文件夹 / 上级页面、日期格式（moment 风格 `YYYY-MM-DD`，核心实现格式化）、模板；命令「打开今天的日记」（侧栏也有按钮）、「上一篇 / 下一篇日记」；启动时可自动打开。云端工作区设置存空间级 `settings`（`daily`），本地仓库存 `vault.json`。接口 `POST /api/daily {space, date?}` → 页面（不存在则按模板建）。
+- 模板：模板文件夹 / 上级页面；命令「插入模板」列出模板页面，插入时替换 `{{title}}`、`{{date}}`、`{{time}}`、`{{date:格式}}`；也可「从模板新建页面」。接口 `GET /api/templates?space=`、`POST /api/templates/apply {page, template}`。
+
+### 13.7 文件树与散落文件
+
+- 页面树显示散落文件（§6.6）的开关在网页版与云端工作区同样生效（服务器 `tree` 接口带 `files=1` 时返回）；点击在网页版里下载或预览。
+
+### 13.8 多标签与分屏（只客户端）
+
+- 主区多标签页（同 Obsidian：Cmd/Ctrl+T 新标签、Cmd/Ctrl+W 关闭、Cmd/Ctrl+Shift+T 恢复、中键关闭、拖动排序、固定标签）；分屏：标签拖到左 / 右 / 上 / 下边缘或命令「向右分屏」「向下分屏」，任意嵌套；按工作区记住布局（客户端设置 `layouts`）。
+- 不可见的标签只保留轻量状态（页面 id、滚动位置、选区），视图与页面数据全部释放（§14.8）。
+
+## 14. 三端界面
+
+### 14.1 技术栈与最低系统
+
+同 Lemi §9.1：
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| 语言 / 框架 | Swift 6 + AppKit | C# 12 + WPF，.NET Framework 4.8，界面全部用代码构建（不用需要编译的 XAML） | Rust + gtk4-rs |
+| 工程 | `lemon-note-desktop/macos`（SwiftPM，产品名 LemonNote） | `lemon-note-desktop/windows`（`LemonNote.csproj`） | `lemon-note-desktop/linux`（Cargo） |
+| 最低系统 | macOS 12 | Windows 10 1809（x64、ARM64） | GTK 4.6（Ubuntu 22.04、Debian 12、Fedora 36 起） |
+| 第三方库 | 无 | 只允许 AvalonEdit（代码块编辑，MIT）；其余都用 WPF 自带控件与自绘 | gtk4、zbus（托盘）、serde_json |
+
+- RPC 客户端、Scene 绘制、图标、托盘 / 菜单栏、在线升级、单实例、核心崩溃重启这些**直接从 lemi-desktop 对应平台复制后改名**。
+
+### 14.2 主窗口布局（参考 Notion，与网页版电脑布局一致）
+
+```
+┌───────┬──────────────┬───────────────────────────────────────────────┬──────────────┐
+│ 竖条  │ 侧栏 240px    │ 标签栏（多标签，§13.8）                          │ 右侧面板      │
+│ 52px  │ 工作区切换器   │ 顶栏：面包屑 · 同步状态 · 协作者头像 · 分享 · … │ 320px 可拖宽   │
+│ 智能体 │ 搜索 / 日记   │                                               │ 大纲/反链/出链│
+│ 图谱  │ 收件箱 / 设置 │          页面（内容宽 708px 居中，全宽可选）       │ 标签/局部图谱 │
+│ …     │ 书签          │                                               │ 评论/页面信息 │
+│       │ 空间与页面树   │                                               │               │
+│       │ 回收站 / 导入  │                                               │               │
+└───────┴──────────────┴───────────────────────────────────────────────┴──────────────┘
+```
+
+- 智能体面板从最左竖条弹出，展开时挤窄右侧主区（同网页版，spec §13），可拖宽。
+- 侧栏可折叠（Cmd/Ctrl+\），宽度可拖（200–480 px）；macOS 用全尺寸内容视图 + 透明标题栏，侧栏顶部留出红绿灯位置；Windows 自绘标题栏（与 Notion Windows 版一致：侧栏延伸到顶部，右上角三个窗口按钮）；Linux 用 GtkHeaderBar 合并进侧栏与主区顶部（客户端装饰）。三端视觉一致，只有窗口按钮按系统习惯。
+- 设置是独立窗口（左侧分类列表 + 右侧内容，同 Notion 设置弹窗的样式，但用原生窗口），分类：我的账号 / 外观 / 编辑器 / 文件与链接 / 日记与模板 / 快捷键 / 智能体 / 工作区与同步 / 本机 MCP / 关于；连服务器且是管理员时另有：成员与用户 / 系统设置 / 模型 / 备份 / 审计 / 运行状态（与网页版设置中心逐项一致）。
+
+### 14.3 设计令牌
+
+三端从 `core.palette` 取颜色；字号、间距、圆角以本表为准（逻辑像素，按系统缩放）：
+
+| 令牌 | 值 |
+|---|---|
+| 界面字体 | macOS：SF Pro + PingFang SC；Windows：Segoe UI + Microsoft YaHei UI；Linux：系统默认无衬线（Cantarell / Noto Sans CJK SC），可在外观里改 |
+| 正文字体 | 默认同界面字体；可选衬线（New York / 宋体 / Noto Serif CJK）与等宽（SF Mono / Cascadia Mono / JetBrains Mono） |
+| 字号 | 界面 14；正文 16（小号 14）；h1 30 / h2 24 / h3 20，字重 650（无 650 时用 600）；行高：正文 1.5，标题 1.3 |
+| 页面标题 | 40，字重 700，上边距 80（有封面时 30），图标 78×78 |
+| 页面内容宽 | 708（全宽时两侧各 96 边距） |
+| 侧栏 | 宽 240，背景 `bg-soft`，行高 28（紧凑 26 / 宽松 30），行内边距 8，缩进每级 12，圆角 5，悬停 `bg-hover` |
+| 块 | 段落上下内边距 3，块间距 2，拖动把手 18×24 在块左侧 −24 处，悬停才显示 |
+| 圆角 | 3 / 4 / 6 / 10 |
+| 弹出层 | `bg-elev`、阴影 `shadow-pop`、圆角 6，菜单项高 28 |
+| 动画 | 120–200 ms，缓动 `cubic-bezier(.2,.8,.2,1)`；系统开启「减少动态效果」时关闭 |
+
+浅色 / 深色与 7 种强调色同网页版 `tokens.css`（§12.2）。
+
+### 14.4 功能清单（必须与网页版逐项一致，外加客户端专属）
+
+以 lemon-note-console 的模块为准，实现时打开对应 Vue 文件对照（接口与行为照搬，界面用原生控件重新做）：
+
+| 模块 | 网页版位置 | 要点 |
+|---|---|---|
+| 登录、首次设置 | `views/LoginView.vue`、`SetupView.vue` | 只用于服务器工作区；本地仓库免登录 |
+| 侧栏与页面树 | `components/layout/*` | 空间切换、页面树懒加载、拖动排序与改父级（也能拖进分屏 / 标签栏）、右键菜单、新建页面 / 数据库、回收站、收件箱、书签、散落文件 |
+| 页面 | `components/page/*` | 封面、图标、标题、属性、面包屑、全宽 / 小字 / 字体 / 锁定、历史版本对比与恢复、分享、导出、评论（段落批注与页面讨论）、复制链接 |
+| 编辑器 | `components/editor/*` | spec §5.2 全部节点；斜杠菜单、块把手与块菜单、浮动格式栏、`@` 提及、`[[` 链接、拖拽上传、粘贴、Markdown 快捷输入、多块选择、查找替换（Cmd/Ctrl+F，客户端专属） |
+| 数据库 | `components/database/*` | 七种视图、筛选排序分组、属性编辑、单元格编辑、行页面、公式、关联、汇总、图表视图 |
+| 重内容 | `components/editor/nodes/*` | 全部原生：公式、Mermaid、Graphviz、图表、思维导图、白板、代码块着色 |
+| 智能体 | `components/agent/*` | 会话列表、流式消息（Markdown 原生渲染）、思考、工具调用卡片、计划卡片、提问卡片、权限模式、停止、撤销本轮、引用（从页面树拖入、选中文字「添加到聊天」） |
+| 设置 | `components/settings/*` | 全部页面（§14.2） |
+| 导入导出 | `components/io/*` | 导入四种来源（本地路径直接选）、导出 Markdown / HTML（保存到本机） |
+| 公开页 / 分享 | `views/PublicView.vue` | 客户端不需要渲染公开页；分享设置照做 |
+| 客户端专属 | — | 工作区切换器、打开 / 新建仓库、导入 Obsidian 库、同步状态与拒收列表、多标签分屏、快速切换、命令面板、图谱、右侧面板、文件预览、本机 MCP、托盘 / 菜单栏、在线升级、Dock / 任务栏跳转列表（最近仓库与页面） |
+
+### 14.5 编辑器实现要求
+
+- 页面是一个虚拟化的纵向块列表：只为可见区域（上下各多一屏）创建原生视图，滚出去的回收复用；块高度先估算后测量并缓存。
+- 每个文本块（含列表项、表格单元格、折叠标题、标注框里的段落）是一个原生文本编辑视图（macOS NSTextView / TextKit 2；Windows 自绘 TextBox 派生或 RichTextBox；GTK4 GtkTextView），支持富文本格式显示、输入法、拼写检查（可关）、系统查词 / 翻译菜单。行内提及、行内公式、标签胶囊用文本附件（NSTextAttachment / InlineUIContainer / GtkTextChildAnchor）显示。
+- 跨块选择：鼠标从一个块拖到另一个块时转为块选择（整块高亮，同 Notion）；Shift+方向键跨块同理；块选择下 Cmd/Ctrl+C 复制为 Markdown + 纯文本 + HTML。
+- 光标在块间移动：上下方向键在块首行 / 末行时移到上 / 下一块的对应水平位置。
+- 撤销 / 重做：按页面维护撤销栈（界面持有，记录块级前后状态与选区），连续输入 500 ms 内合并为一步；撤销结果同样经块操作接口提交（CRDT 下撤销是新的编辑，不会撤掉别人的字）。
+- 所有编辑命令走 `edit.apply`（§11）；界面只负责把结果画出来、提交、管理焦点与选区。
+
+### 14.6 交互规范
+
+- 键盘快捷键与 Notion / Obsidian 一致（macOS 用 Cmd，Windows / Linux 用 Ctrl），全部来自 `cmd.list` 的默认表，用户可改。
+- 右键菜单、拖放（包括从系统拖文件进页面 = 上传附件，从页面拖附件出去 = 导出文件）、悬停预览（按住 Cmd/Ctrl 悬停在页面链接上显示页面预览浮窗，同 Obsidian 页面预览）。
+- 错误与提示：底部居中轻提示（toast），3 秒消失；需要处理的放进页面顶部横条。
+- 关闭窗口行为可选（同 Lemi §9.5）：直接退出 / 最小化到托盘（Windows、Linux）/ 缩到菜单栏（macOS）。默认：macOS 关窗不退出（Dock 图标保留，同一般 Mac 应用），Windows / Linux 直接退出。云端工作区有外箱时退出前提示「还有 N 项改动未上传，下次联网自动上传」（不阻止退出）。
+
+### 14.7 客户端设置（`client.json`）
+
+外观（主题、强调色、界面密度、正文字体、字号、减少动态效果）、编辑器（拼写检查、自动配对括号与 Markdown 符号、智能列表、Tab 缩进、显示块把手、默认全宽）、快捷键、语言、关闭窗口行为、启动时打开（上次的标签 / 日记 / 指定页面）、本机 MCP 端口、在线升级通道、布局（各工作区的标签与分屏）、最近仓库。
+
+### 14.8 内存与资源（硬要求）
+
+- 关闭标签 / 页面滚出可见区：对应的原生视图、Scene、位图、文本存储全部释放；不可见标签只留 `{ws, page, scroll, sel}`。
+- 图片：按显示尺寸解码（不解码原图到内存）；位图缓存 LRU，总量 ≤ 64 MB；离开页面立即释放该页面的位图。
+- Scene：只缓存可见块的；白板与图谱只保留当前视口的。
+- 事件订阅、定时器、通知观察者、闭包捕获：每个视图控制器 / 窗口在释放时必须解除（macOS 用 weak self，Windows 解除事件处理器与 Dispatcher 定时器，GTK 断开信号）。各端写一个调试开关「资源计数」：统计存活的页面视图、块视图、Scene、位图数量，在「关于 → 诊断」里显示，用于自测。
+- 核心：引擎按 §5.2 关闭；同步、投影、渲染的 goroutine 都有退出条件；`render` 缓存有上限；大文件（附件、导入）一律流式处理。
+- 自测（§17）：脚本打开 / 关闭同一个大页面 50 次、切换工作区 20 次，前后内存差 < 10 MB。
+
+## 15. 网页版改动（lemon-note-console）
+
+- 块同步（`components/editor/blockSync.ts`）：提交带 `base_seq`，收到响应用合并后的 `data` 更新已确认状态；编辑中的块收到远端改动：提交本地改动后用服务器合并结果替换（保持光标，用文本差异映射光标位置），保证不丢本地输入。
+- 在线状态与光标：发送 / 接收 `presence`，画协作者光标与头像。
+- Obsidian 功能：页面属性、右侧面板（大纲 / 反向链接 / 出链 / 标签 / 局部图谱 / 页面信息）、书签分组、快速切换、命令面板、日记、模板、标签胶囊与标签页、全库图谱页（网页用 Canvas 2D 照核心同一份布局结果画：服务器新增 `GET /api/graph`，由服务端调用同一个布局函数）、散落文件显示。
+- 设置里「登录设备」列出客户端设备令牌。
+
+## 16. 构建、发布与仓库布局
+
+```
+lemon-note/
+  docs/desktop.md                         本文
+  lemon-note-service/
+    cmd/lemon-note/desktop.go             desktop 子命令
+    internal/desktop/                     RPC、工作区、服务器直连、MCP 监听、在线升级、文案
+    internal/vault/                       仓库格式、投影、读回、文件监视、仓库附件适配器、仓库设置
+    internal/crdt/                        块文档 CRDT
+    internal/sync/                        服务端同步接口 + 客户端同步引擎（client 子包）
+    internal/editcore/                    编辑语义
+    internal/linkindex/                   链接、标签索引、图谱数据
+    internal/render/                      公共引擎（自 Lemi 复制并扩展：math、graphviz、whiteboard、mindmap、graph、code）
+  lemon-note-desktop/
+    macos/  windows/  linux/  scripts/    三端界面与打包脚本（结构同 lemi-desktop）
+  .github/workflows/build.yml             增加三端客户端构建与打包
+```
+
+- 产物：macOS 通用 DMG（arm64 + x86_64）；Windows x64 / ARM64 安装包与免安装 zip；Linux x86_64 / aarch64 的 deb、rpm、tar.gz（AppImage 可选）。核心按平台编译后放进各自安装包。
+- 发布：随服务端同一个 Release（每次推送 main 全部通过即发布，同 spec §15），客户端资产名 `LemonNote-<版本>-<平台>-<架构>.<扩展名>`。
+- 在线升级：照 Lemi §11.4（Ed25519 签名清单、后台下载、替换重启），签名私钥放仓库 Secrets，没配置时关闭在线升级。
+- 签名：macOS 有证书就签名公证，没有就临时签名；Windows 有证书就签。
+
+## 17. 自测与验收
+
+- Go：`go test ./...` 全绿；`internal/crdt` 随机并发测试；`internal/vault` 往返测试（引擎 → 文件 → 引擎无损，外部编辑读回、改名、移动、删除、冲突副本）；`internal/sync` 端到端测试（一个服务器 + 三个客户端副本，随机在线 / 离线编辑同一组页面，最终一致且无字丢失；权限收回、拒收、托管续传）；`internal/editcore` 测试向量；`internal/render` 金样例。
+- 核心自测：`lemon-note-core desktop --selftest`（同 Lemi）跑通 RPC 全部方法的冒烟。
+- 三端：各端有 `--selftest-ui` 开关：自动打开测试仓库、遍历页面、打开 / 关闭标签、切换工作区，输出资源计数与内存，判定 §14.8 的内存要求。
+- **验收用例**：把 `~/Downloads/柠檬笔记验收/我的笔记（副本）`（Obsidian 库，含 Notion 迁移来的 197 个页面、2 个数据库、`.base`、大量附件与压缩包）用「导入 Obsidian 库」转换成新仓库，三端打开后：页面树、标题图标、正文排版、标注框、代码块、图片、附件、数据库视图、链接与反向链接全部正确美观；导入报告里没有未说明的降级。另把该仓库托管到本机起的测试服务器，两个客户端 + 网页版同时编辑同一页面，验证字符级合并与断网补传。
+
+## 18. 分期与分工
+
+不分期交付，全部完成后交给用户。工作按下列模块并行（每个模块的负责者在自己的 git 工作树里开发，按本文接口对接，由总负责人合并与对账）：
+
+| 模块 | 内容 |
+|---|---|
+| A crdt | §10 全部 |
+| B sync | §9 服务端与客户端同步引擎、设备令牌、在线状态、§9.7 块操作扩展、§13 的服务端接口（属性、链接索引、标签、书签、日记、模板、图谱、散落文件） |
+| C core | §3–§8 核心：RPC、工作区、桌面模式引擎、仓库格式与投影读回、导入（含 Obsidian 补充转换）、本机 MCP、`edit.apply`（§11）、文案图标颜色、命令表、在线升级 |
+| D render | §12 公共引擎：从 Lemi 复制、Mermaid 补全、Graphviz、公式、代码着色、白板、思维导图、图谱布局 |
+| E web | §15 网页版 |
+| F macOS / G Windows / H Linux | §14 三端界面 |
