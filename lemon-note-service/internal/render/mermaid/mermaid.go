@@ -84,6 +84,8 @@ func Render(code string, th *theme.Theme, maxWidth float64) (*scene.Scene, *Erro
 		sc, err = renderTimeline(c, lines)
 	case "quadrantchart":
 		sc, err = renderQuadrant(c, lines)
+	case "gitgraph":
+		sc, err = renderGitGraph(c, lines)
 	default:
 		e := &Error{Line: head.no, Message: "不支持的图类型：" + kw}
 		return errorScene(c, e, raw, true), e
