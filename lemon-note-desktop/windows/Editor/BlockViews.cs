@@ -633,6 +633,7 @@ internal sealed class TopBlockView : Grid, ILeafHost, IDisposable
 
     public void LeafKey(ILeaf leaf, KeyEventArgs e) => ed.OnLeafKey(this, leaf, e);
     public void LeafTextInput(ILeaf leaf, string text) => ed.OnLeafTextInput(this, leaf, text);
+    public bool LeafBeforeInput(ILeaf leaf, string text) => ed.BeforeInput(this, leaf, text);
     public void LeafPaste(ILeaf leaf, IDataObject data) => ed.Paste(this, leaf, data);
     public void LeafFocused(ILeaf leaf) => ed.OnLeafFocused(this, leaf);
     public void LeafSelectionChanged(ILeaf leaf) => ed.OnLeafSelection(this, leaf);

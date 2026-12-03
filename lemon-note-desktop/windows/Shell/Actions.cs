@@ -95,14 +95,16 @@ internal static class Daily
 {
     public static Task OpenToday() => Open(DateTime.Today);
 
-    public static async Task Open(DateTime date)
+    public static async Task Open(DateTime date, string direction = "")
     {
         var ws = Workspaces.ActiveId;
         var store = Workspaces.ActiveStore;
         if (store == null || !store.LoggedIn) return;
         try
         {
-            var r = await Api.Post(ws, "/api/daily", Json.O("space", store.CurrentSpaceId, "date", date.ToString("yyyy-MM-dd")));
+            var body = Json.O("space", store.CurrentSpaceId, "date", date.ToString("yyyy-MM-dd"), "tz", TimeZoneInfo.Local.Id);
+            if (direction.Length > 0) body["direction"] = direction;
+            var r = await Api.Post(ws, "/api/daily", body);
             var page = r.Obj("page") ?? r.Obj("meta") ?? r;
             store.Upsert(page);
             MainWindow.Instance?.Workbench.OpenPage(ws, page.Str("id"));
@@ -121,7 +123,8 @@ internal static class Daily
         var m = System.Text.RegularExpressions.Regex.Match(title, @"(\d{4})[-./年](\d{1,2})[-./月](\d{1,2})");
         var d = DateTime.Today;
         if (m.Success && DateTime.TryParse($"{m.Groups[1].Value}-{m.Groups[2].Value}-{m.Groups[3].Value}", out var parsed)) d = parsed;
-        await Open(d.AddDays(delta));
+        // 核心按标题解析日期找最近的一篇（§13.7.1 direction），没有时回 404
+        await Open(d, delta < 0 ? "prev" : "next");
     }
 
     /// <summary>仓库设置 daily.open_on_start（§6.7）开着时，启动后打开今天的日记</summary>
@@ -170,7 +173,7 @@ internal static class Templates
         try
         {
             if (page.Editor != null) await page.Editor.Flush();
-            await Api.Post(page.Ws, "/api/templates/apply", Json.O("page", page.PageId, "template", t.Str("id")));
+            await Api.Post(page.Ws, "/api/templates/apply", Json.O("page", page.PageId, "template", t.Str("id"), "mode", "append", "tz", TimeZoneInfo.Local.Id));
             page.Reload();
         }
         catch (Exception e) { Toast.Error(e); }
@@ -183,8 +186,19 @@ internal static class Templates
         if (t == null || store == null) return;
         try
         {
-            var p = await store.CreatePage(store.CurrentSpaceId, "", "", "", false, t.Str("id"));
-            MainWindow.Instance?.Workbench.OpenPage(store.Ws, p.Id);
+            string id;
+            try
+            {
+                var r = await Api.Post(store.Ws, "/api/templates/apply", Json.O("template", t.Str("id"), "new_page", Json.O("space_id", store.CurrentSpaceId, "parent_id", "", "title", ""), "tz", TimeZoneInfo.Local.Id));
+                id = r.Obj("page")?.Str("id") ?? r.Str("page_id");
+                if (id.Length == 0) throw new CoreError("http_404", "");
+                await store.LoadTree(store.CurrentSpaceId, true);
+            }
+            catch (CoreError e) when (e.Status == 404 || e.Code == "http_404")
+            {
+                id = (await store.CreatePage(store.CurrentSpaceId, "", "", "", false, t.Str("id"))).Id;
+            }
+            MainWindow.Instance?.Workbench.OpenPage(store.Ws, id);
         }
         catch (Exception e) { Toast.Error(e); }
     }
@@ -308,7 +322,7 @@ internal static class QuickSwitcher
             try
             {
                 var r = q.Length == 0 ? await Api.Get(ws, "/api/recent") : await Api.Get(ws, "/api/search", Json.O("mode", "titles", "q", q, "limit", "30"));
-                pages = r.ArrOrEmpty("pages").Objs().Concat(r.ArrOrEmpty("results").Objs()).Select(o => PageMeta.From(o.Obj("page") ?? o)).Where(p => p.Id.Length > 0).ToList();
+                pages = r.ArrOrEmpty("pages").Objs().Concat(r.ArrOrEmpty("results").Objs()).Select(o => PageMeta.From(o.Obj("meta") ?? o.Obj("page") ?? o)).Where(p => p.Id.Length > 0).ToList();
             }
             catch
             {

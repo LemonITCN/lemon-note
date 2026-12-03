@@ -273,15 +273,16 @@ internal sealed class Sidebar : Border
     {
         var kind = item.Str("kind", "page");
         var target = item.Obj("target") ?? new JObj();
-        var pageId = item.Str("page_id", target.Str("page_id", item.Str("target")));
+        var pageId = target.Str("page", target.Str("page_id", item.Str("page_id", item.Str("target"))));
         string icon, title;
         Action open;
         switch (kind)
         {
+            case "block":
             case "heading":
                 icon = "h2";
                 title = item.Str("title", target.Str("title"));
-                open = () => main.Workbench.OpenPage(s.Ws, pageId, Keyboard.Modifiers.HasFlag(ModifierKeys.Control), target.Str("block_id"));
+                open = () => main.Workbench.OpenPage(s.Ws, pageId, Keyboard.Modifiers.HasFlag(ModifierKeys.Control), target.Str("block", target.Str("block_id")));
                 break;
             case "search":
                 icon = "search";
@@ -291,7 +292,7 @@ internal sealed class Sidebar : Border
             case "graph":
                 icon = "graph";
                 title = item.Str("title", L.T("win.graph.title"));
-                open = () => main.Workbench.Open(new TabState { Kind = "graph", Target = Json.Stringify(target), Title = title }, true);
+                open = () => main.Workbench.Open(new TabState { Kind = "graph", Target = Json.Stringify(Json.O("query", target.Str("query"))), Title = title }, true);
                 break;
             default:
                 var p = s.Page(pageId) ?? (item.Obj("page") is { } po ? PageMeta.From(po) : null);

@@ -27,6 +27,7 @@ internal interface ILeafHost
     void LeafChanged(ILeaf leaf);
     void LeafKey(ILeaf leaf, KeyEventArgs e);
     void LeafTextInput(ILeaf leaf, string text);
+    bool LeafBeforeInput(ILeaf leaf, string text);
     void LeafPaste(ILeaf leaf, IDataObject data);
     void LeafFocused(ILeaf leaf);
     void LeafSelectionChanged(ILeaf leaf);
@@ -518,6 +519,12 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
         // 输入法提交（或普通输入）：组字结束
         var wasComposing = composing;
         composing = false;
+        if (!IsReadOnly && e.Text.Length > 0 && host.LeafBeforeInput(this, e.Text))
+        {
+            e.Handled = true;
+            if (wasComposing) host.LeafChanged(this);
+            return;
+        }
         base.OnPreviewTextInput(e);
         if (e.Handled) return;
         if (!IsReadOnly && e.Text.Length > 0) Ui.Post(() =>

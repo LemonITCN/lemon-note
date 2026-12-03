@@ -317,7 +317,7 @@ internal sealed class WsStore : IDisposable
         return PageMeta.From(meta);
     }
 
-    public bool IsFavorite(string id) => Favorites.Any(f => f.Id == id) || BookmarkItems.Any(b => b.Str("kind", "page") == "page" && (b.Str("page_id") == id || b.Obj("target")?.Str("page_id") == id || b.Str("target") == id));
+    public bool IsFavorite(string id) => Favorites.Any(f => f.Id == id) || BookmarkItems.Any(b => b.Str("kind", "page") == "page" && (b.Str("page_id") == id || b.Obj("target")?.Str("page") == id || b.Obj("target")?.Str("page_id") == id));
 
     public async Task SetFavorite(string id, bool on)
     {
@@ -419,6 +419,9 @@ internal sealed class WsStore : IDisposable
                     await LoadSide();
                     await LoadSpaces();
                 });
+                break;
+            case "favorites":
+                Ui.Run(LoadSide);
                 break;
             case "notifications":
                 Ui.Run(LoadInbox);

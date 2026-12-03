@@ -227,7 +227,7 @@ internal sealed class RightPanel : Border
 
     private UIElement LinkItem(PageView p, JObj item)
     {
-        var pageId = item.Str("page", item.Str("page_id", item.Str("id")));
+        var pageId = item.Str("page", item.Str("target", item.Str("id")));
         var kind = item.Str("kind", "page");
         var title = item.Str("title", L.T("common.untitled"));
         var head = new Btn { Child = K.Row(6, K.Icon(kind == "unresolved" ? "page-empty" : kind == "file" ? "paperclip" : "page", 15, TK.Text2), K.Grow(K.Text(title, 13.5, kind == "unresolved" ? TK.Text3 : TK.Text, FontWeights.Medium))), Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(4) };

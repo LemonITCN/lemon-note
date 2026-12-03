@@ -309,7 +309,11 @@ internal sealed class GraphTab : Border, ITabView
     public GraphTab(Workbench wb, TabState t)
     {
         canvas = new GraphCanvas(t.Ws, "all", "");
-        if (t.Target.Length > 0 && Json.TryParse(t.Target, out var parsed) && parsed is JObj saved && saved.Obj("filters") is { } fl) canvas.Filters = fl;
+        if (t.Target.Length > 0 && Json.TryParse(t.Target, out var parsed) && parsed is JObj saved)
+        {
+            if (saved.Obj("filters") is { } fl) canvas.Filters = fl;
+            else if (saved.Str("query").Length > 0 && Json.TryParse(saved.Str("query"), out var q) && q is JObj qf) canvas.Filters = qf;
+        }
         canvas.StatusChanged += OnStatus;
         var filters = new Border { Child = GraphFilters.Build(canvas, false), Padding = new Thickness(12), Width = 220, Visibility = Visibility.Collapsed, BorderThickness = new Thickness(1, 0, 0, 0) };
         filters.SetResourceReference(Border.BorderBrushProperty, TK.Border);
@@ -320,7 +324,7 @@ internal sealed class GraphTab : Border, ITabView
             {
                 try
                 {
-                    await Api.Post(t.Ws, "/api/favorites", Json.O("kind", "graph", "target", Json.O("filters", canvas.Filters), "title", L.T("win.graph.title")));
+                    await Api.Post(t.Ws, "/api/favorites", Json.O("kind", "graph", "target", Json.O("query", Json.Stringify(canvas.Filters)), "title", L.T("win.graph.title")));
                     await Workspaces.Store(t.Ws).LoadSide();
                     Toast.Success(L.T("win.bookmark.added"));
                 }

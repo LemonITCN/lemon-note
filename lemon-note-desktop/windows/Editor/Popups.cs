@@ -248,6 +248,17 @@ internal static class Popups
         };
     }
 
+    /// <summary>核心的斜杠项（§11.4：name_zh / name_en、group_zh / group_en、keywords 可能是数组）统一成 label / group</summary>
+    private static JObj Normalize(JObj it)
+    {
+        if (it.Has("label")) return it;
+        var o = it.Clone();
+        o["label"] = L.IsZh ? it.Str("name_zh", it.Str("name_en", it.Str("key"))) : it.Str("name_en", it.Str("key"));
+        o["group"] = L.IsZh ? it.Str("group_zh", it.Str("group")) : it.Str("group_en", it.Str("group"));
+        if (it["keywords"] is JArr kw) o["keywords"] = string.Join(" ", kw.Strs());
+        return o;
+    }
+
     private static void RenderSlash()
     {
         if (list == null) return;
@@ -255,7 +266,7 @@ internal static class Popups
         rows.Clear();
         index = 0;
         var q = Query().ToLowerInvariant();
-        var items = (slashItems ?? BuiltinSlash()).Where(it => q.Length == 0 || it.Str("label").ToLowerInvariant().Contains(q) || it.Str("keywords").Contains(q) || it.Str("key").Contains(q) || it.Str("shortcut").Contains(q)).Take(40).ToList();
+        var items = (slashItems ?? BuiltinSlash()).Select(Normalize).Where(it => q.Length == 0 || it.Str("label").ToLowerInvariant().Contains(q) || it.Str("name_en").ToLowerInvariant().Contains(q) || it.Str("keywords").ToLowerInvariant().Contains(q) || it.Str("key").Contains(q) || it.Str("shortcut").Contains(q)).Take(40).ToList();
         if (items.Count == 0)
         {
             list.Children.Add(K.Margin(K.Faint(L.T("editor.noResults")), 10, 6, 10, 6));
@@ -304,7 +315,7 @@ internal static class Popups
             Ui.Run(Templates.InsertIntoActive);
             return;
         }
-        e.Exec(v, "slash", Json.O("key", key, "from", from, "to", head), l);
+        e.Exec(v, "slash", Json.O("key", key), l);
     }
 
     // ================= @ 提及、[[ 链接 =================
@@ -340,7 +351,7 @@ internal static class Popups
         {
             // 快速切换同一个接口（§13.5，模糊匹配标题、别名、拼音首字母）
             var r = await Api.Get(ed.Ws, "/api/search", Json.O("mode", "titles", "q", q, "limit", "10"));
-            pages = r.ArrOrEmpty("pages").Objs().Concat(r.ArrOrEmpty("results").Objs()).Select(o => PageMeta.From(o.Obj("page") ?? o)).Where(p => p.Id.Length > 0).ToList();
+            pages = r.ArrOrEmpty("pages").Objs().Concat(r.ArrOrEmpty("results").Objs()).Select(o => PageMeta.From(o.Obj("meta") ?? o.Obj("page") ?? o)).Where(p => p.Id.Length > 0).ToList();
         }
         catch
         {
@@ -406,7 +417,8 @@ internal static class Popups
                     return;
                 }
             }
-            e.Exec(v, "insert_mention", Json.O("kind", it.Str("kind"), "id", it.Str("id"), "label", it.Str("label"), "date", it.Str("date"), "from", from, "to", to, "wikilink", wiki), l);
+            if (to > head) l.Select(head, head);
+            e.Exec(v, "pick", Json.O("kind", it.Str("kind"), "id", it.Str("id"), "title", it.Str("label"), "date", it.Str("date")), l);
         });
     }
 
@@ -421,7 +433,7 @@ internal static class Popups
             var b = K.IconButton(icon, tip, act, 16, 28, fg: TK.Text);
             return b;
         }
-        void M(string mark, JObj? attrs = null) => e.Exec(v, "toggle_mark", attrs == null ? Json.O("mark", mark) : Json.O("mark", mark, "attrs", attrs), l);
+        void M(string mark) => e.Exec(v, mark == "mathInline" ? "inline_math" : "toggle_mark", Json.O("mark", mark), l);
         Btn? turn = null;
         turn = new Btn { Child = K.Row(4, K.Text(L.T("editor.turnInto"), 13), K.Icon("chevron-down", 12, TK.Text3)), Height = 28, Padding = new Thickness(8, 0, 6, 0), CornerRadius = new CornerRadius(4) };
         turn.Click += () => K.ShowMenuBelow(turn!, TurnIntoMenu(e, v));
@@ -474,23 +486,19 @@ internal static class Popups
         formatLeaf = null;
     }
 
+    /// <summary>转换为（§11.2 turn_into 的类型名）</summary>
     public static List<MenuSpec?> TurnIntoMenu(PageEditor e, TopBlockView v)
     {
-        MenuSpec T(string label, string icon, JObj target) => new(L.T(label), () => e.Exec(v, "turn_into", target), icon);
+        MenuSpec T(string label, string icon, string type) => new(L.T(label), () => e.Exec(v, "turn_into", Json.O("type", type)), icon);
         return new List<MenuSpec?>
         {
-            T("editor.text", "text", Json.O("type", "paragraph")),
-            T("editor.h1", "h1", Json.O("type", "heading", "attrs", Json.O("level", 1))),
-            T("editor.h2", "h2", Json.O("type", "heading", "attrs", Json.O("level", 2))),
-            T("editor.h3", "h3", Json.O("type", "heading", "attrs", Json.O("level", 3))),
-            T("editor.bullet", "list-bullet", Json.O("type", "bulletList")),
-            T("editor.numbered", "list-number", Json.O("type", "orderedList")),
-            T("editor.todo", "list-check", Json.O("type", "taskList")),
-            T("editor.toggle", "toggle", Json.O("type", "toggle")),
-            T("editor.quote", "quote", Json.O("type", "blockquote")),
-            T("editor.callout", "callout", Json.O("type", "callout")),
-            T("editor.code", "code", Json.O("type", "codeBlock")),
-            T("editor.page", "page", Json.O("type", "childPage")),
+            T("editor.text", "text", "text"), T("editor.h1", "h1", "h1"), T("editor.h2", "h2", "h2"), T("editor.h3", "h3", "h3"),
+            T("editor.bullet", "list-bullet", "bullet"), T("editor.numbered", "list-number", "numbered"), T("editor.todo", "list-check", "todo"),
+            T("editor.toggle", "toggle", "toggle"), new(L.T("win.editor.toggleHeading"), null, "toggle", Sub: new List<MenuSpec>
+            {
+                T("editor.h1", "h1", "toggle_h1"), T("editor.h2", "h2", "toggle_h2"), T("editor.h3", "h3", "toggle_h3"),
+            }),
+            T("editor.quote", "quote", "quote"), T("editor.callout", "callout", "callout"), T("editor.code", "code", "code"),
         };
     }
 
@@ -499,8 +507,8 @@ internal static class Popups
         var items = new List<MenuSpec?> { MenuSpec.Head(L.T("editor.textColor")) };
         void Apply(string? c, bool bg)
         {
-            if (inline && l != null) e.Exec(v, "toggle_mark", Json.O("mark", bg ? "highlight" : "textColor", "attrs", c == null ? null : Json.O("color", c), "force", c != null), l);
-            else e.Exec(v, "color", Json.O("color", c == null ? null : bg ? c + "_background" : c));
+            if (inline && l != null) e.Exec(v, "set_mark", Json.O("mark", bg ? "highlight" : "textColor", "attrs", c == null ? null : Json.O("color", c)), l);
+            else e.Exec(v, "set_color", Json.O("color", c == null ? "" : bg ? c + "_background" : c));
         }
         items.Add(new MenuSpec(L.T("colors.default"), () => Apply(null, false), "font"));
         foreach (var c in Theme.ColorNames) items.Add(new MenuSpec(L.T("colors." + c), () => Apply(c, false), "font"));
@@ -525,7 +533,7 @@ internal static class Popups
             l.Select(a, h);
             if (url.Length == 0)
             {
-                e.Exec(v, "toggle_mark", Json.O("mark", "link", "attrs", null, "force", false), l);
+                e.Exec(v, "set_link", Json.O("href", ""), l);
                 return;
             }
             if (!System.Text.RegularExpressions.Regex.IsMatch(url, "^[a-z]+:", System.Text.RegularExpressions.RegexOptions.IgnoreCase) && !url.StartsWith("/", StringComparison.Ordinal)) url = "https://" + url;
@@ -611,7 +619,7 @@ internal static class Popups
     {
         try
         {
-            await Api.Post(e.Ws, "/api/favorites", Json.O("kind", "heading", "target", Json.O("page_id", e.PageId, "block_id", v.Id, "title", Leaves.ReadableText(v.Node))));
+            await Api.Post(e.Ws, "/api/favorites", Json.O("kind", "block", "target", Json.O("page", e.PageId, "block", v.Id), "title", Leaves.ReadableText(v.Node)));
             await Workspaces.Store(e.Ws).LoadSide();
             Toast.Success(L.T("win.bookmark.added"));
         }

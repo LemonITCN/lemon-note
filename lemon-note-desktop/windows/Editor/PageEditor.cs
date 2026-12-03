@@ -86,6 +86,8 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         var store = Workspaces.Store(ws);
         subs.Add(store.On("blocks", OnRemoteBlocks));
         subs.Add(store.On("presence", OnPresence));
+        subs.Add(store.On("presence.list", OnPresence));
+        Heartbeat();
         Settings.Changed.Watch(this, () => { foreach (var v in Panel.Realized.OfType<TopBlockView>()) v.Rebuild(v.Node); Panel.Reset(this); });
         Theme.Changed.Watch(this, () => { foreach (var v in Panel.Realized.OfType<TopBlockView>()) v.Rebuild(v.Node); });
         SetResourceReference(BackgroundProperty, TK.Bg);
@@ -338,7 +340,14 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         {
             var id = op.Str("id");
             var i = IndexOf(id);
-            if (i >= 0 && ledger.IsDirty(Blocks[i])) continue; // 本地有未提交的改动：保留本地，提交后由服务器合并
+            // 不比已确认的新：丢弃（§15.1）
+            if (op.Num("seq") > 0 && ledger.Known.TryGetValue(id, out var kn) && kn.Seq > 0 && op.Num("seq") <= kn.Seq) continue;
+            if (i >= 0 && (ledger.IsDirty(Blocks[i]) || inflight))
+            {
+                // 编辑中 / 提交中的块：不直接替换，立即提交本地，用服务器合并结果替换（带 base_data，不丢别人的字）
+                flushSoon = true;
+                continue;
+            }
             if (op.Str("op") == "del")
             {
                 if (i >= 0)
@@ -379,7 +388,14 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         if (structural) Panel.Reset(this);
         Ui.Coalesce(OutlineChanged, OutlineChanged.Notify);
         if (d.Obj("sel_fix") is { } fix) ApplySelection(fix);
+        if (flushSoon)
+        {
+            flushSoon = false;
+            Ui.Run(Flush);
+        }
     }
+
+    private bool flushSoon;
 
     private int InsertIndexFor(string position, string id)
     {
@@ -395,7 +411,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
 
     public JObj SelJson(TopBlockView v, ILeaf? leaf)
     {
-        if (leaf == null) return Json.O("kind", "node", "block", v.Id, "leaf", 0);
+        if (leaf == null) return Json.O("kind", "node", "block", v.Id, "path", new JArr());
         var (a, h) = leaf.Selection;
         return Json.O("kind", "text", "block", v.Id, "leaf", v.LeafIndexOf(leaf), "anchor", a, "head", h);
     }
@@ -475,17 +491,27 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
 
     public List<string> SelectedIds => selectedIds.ToList();
 
-    // ================= 编辑命令（edit.apply） =================
+    // ================= 编辑命令（edit.apply，§11.1） =================
 
-    /// <summary>对一个块执行编辑命令；leaf 为 null 时用块选择或当前焦点</summary>
-    public void Exec(TopBlockView? v, string cmd, JObj args, ILeaf? leaf = null) => Ui.Run(() => ExecAsync(v, cmd, args, leaf));
+    /// <summary>对选区执行编辑命令；leaf 为 null 时用块选择或当前焦点。核心不支持时执行 fallback（块级列表操作的本地实现）</summary>
+    public void Exec(TopBlockView? v, string cmd, JObj args, ILeaf? leaf = null, Action? fallback = null) => Ui.Run(() => ExecAsync(v, cmd, args, leaf, fallback));
 
-    public async Task<JObj?> ExecAsync(TopBlockView? v, string cmd, JObj args, ILeaf? leaf = null)
+    /// <summary>正在等 input 命令的结果：期间打的字先存起来，结果回来后再插入（不丢字）</summary>
+    private bool inputBusy;
+    private readonly System.Text.StringBuilder inputBuffer = new();
+
+    public async Task<JObj?> ExecAsync(TopBlockView? v, string cmd, JObj args, ILeaf? leaf = null, Action? fallback = null, JObj? selOverride = null)
     {
-        if (!editable && cmd != "copy") return null;
+        if (!editable) return null;
         List<string> ids;
         JObj sel;
-        if (selectedIds.Count > 0 && (v == null || selectedIds.Contains(v.Id)))
+        if (selOverride != null)
+        {
+            var bid = selOverride.Str("block", selOverride.Strs("ids").FirstOrDefault() ?? "");
+            ids = selOverride.Str("kind") == "blocks" ? Blocks.Select(BlockLedger.IdOf).Where(selOverride.Strs("ids").Contains).ToList() : new List<string> { bid };
+            sel = selOverride;
+        }
+        else if (selectedIds.Count > 0 && (v == null || selectedIds.Contains(v.Id)))
         {
             ids = Blocks.Select(BlockLedger.IdOf).Where(selectedIds.Contains).ToList();
             sel = Json.O("kind", "blocks", "ids", Json.A(ids));
@@ -496,21 +522,23 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
             if (v == null) return null;
             leaf ??= v.LeafViews.FirstOrDefault(l => l.HasFocus) ?? (ReferenceEquals(v, FocusBlock) ? FocusLeaf : null);
             ids = new List<string> { v.Id };
-            sel = leaf != null ? SelJson(v, leaf) : Json.O("kind", "node", "block", v.Id, "leaf", 0);
+            sel = leaf != null ? SelJson(v, leaf) : Json.O("kind", "node", "block", v.Id, "path", new JArr());
         }
+        if (ids.Count == 0) return null;
         var first = IndexOf(ids[0]);
         var last = IndexOf(ids[ids.Count - 1]);
-        if (first < 0) return null;
-        // 提交前把正在输入的内容写回（输入法刚上屏的字也算）
-        var req = Json.O("blocks", Json.A(ids.Select(id => Blocks[IndexOf(id)])), "sel", sel, "cmd", cmd, "args", args);
-        if (first > 0) req["before"] = Blocks[first - 1];
-        if (last >= 0 && last + 1 < Blocks.Count) req["after"] = Blocks[last + 1];
-        req["ctx"] = Json.O("ws", Ws, "page", PageId, "space", SpaceId, "lang", L.Lang, "smart_lists", Settings.SmartLists, "auto_pair", Settings.AutoPair);
+        if (first < 0 || last < 0) return null;
+        var req = Json.O("blocks", new JArr(Blocks.Skip(first).Take(last - first + 1).Cast<object?>()), "sel", sel, "cmd", cmd, "args", args, "lang", L.Lang);
+        var winStart = first;
+        if (first > 0) { req["before"] = Blocks[first - 1]; winStart = first - 1; }
+        var winEnd = last;
+        if (last + 1 < Blocks.Count) { req["after"] = Blocks[last + 1]; winEnd = last + 1; }
         JObj r;
         try { r = await Core.Obj("edit.apply", req); }
         catch (CoreError e) when (e.Code == "not_implemented")
         {
-            NotifyMissing("edit.apply");
+            if (fallback != null) fallback();
+            else NotifyMissing("edit.apply");
             return null;
         }
         catch (Exception e)
@@ -518,8 +546,8 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
             Toast.Error(e);
             return null;
         }
-        if (cmd == "copy") return r;
-        ApplyResult(r, first, cmd);
+        if (r.Bool("noop")) return r;
+        ApplyResult(r, winStart, winEnd - winStart + 1, cmd);
         return r;
     }
 
@@ -531,66 +559,47 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
     }
 
     /// <summary>
-    /// 应用 edit.apply 的结果：结果块里已有 id 的替换、新的插到前一个结果块后面；removed 删除；进撤销栈；排队提交；按 sel 放光标；处理副作用
+    /// 应用 edit.apply 的结果（§11.1）：结果 blocks 整体替换窗口 before + blocks + after；changed / removed 进撤销栈（§11.6）；
+    /// 排队提交（只为变了的块发操作，顺序变化由 LIS 得出）；按 sel 放光标；处理副作用（§11.3）
     /// </summary>
-    public void ApplyResult(JObj r, int firstIndex, string cmd)
+    public void ApplyResult(JObj r, int winStart, int winCount, string cmd)
     {
-        var resBlocks = r.ArrOrEmpty("blocks").Objs().ToList();
-        var removed = r.Strs("removed");
-        if (resBlocks.Count == 0 && removed.Count == 0)
+        var res = r.ArrOrEmpty("blocks").Objs().ToList();
+        if (res.Count == 0 && r.Strs("removed").Count == 0)
         {
             if (r.Obj("sel") is { } s0) ApplySelection(s0);
             HandleSideEffects(r.ArrOrEmpty("side_effects"));
             return;
         }
-        var affected = new HashSet<string>(resBlocks.Select(BlockLedger.IdOf).Concat(removed), StringComparer.Ordinal);
-        var beforeIdx = affected.ToDictionary(id => id, IndexOf);
-        var structural = removed.Count > 0;
-        var insertAt = firstIndex;
-        var changed = new List<string>();
-        foreach (var rb in resBlocks)
-        {
-            var id = BlockLedger.IdOf(rb);
-            if (id.Length == 0)
-            {
-                rb["attrs"] = (rb.Obj("attrs") ?? new JObj()).Set("id", NewId());
-                id = BlockLedger.IdOf(rb);
-            }
-            var ei = IndexOf(id);
-            if (ei >= 0)
-            {
-                Blocks[ei] = rb;
-                insertAt = ei + 1;
-                changed.Add(id);
-            }
-            else
-            {
-                Blocks.Insert(Math.Min(insertAt, Blocks.Count), rb);
-                insertAt++;
-                structural = true;
-            }
-        }
-        foreach (var id in removed)
-        {
-            var i = IndexOf(id);
-            if (i >= 0 && !resBlocks.Any(b => BlockLedger.IdOf(b) == id)) Blocks.RemoveAt(i);
-        }
+        var selBefore = CurrentSel();
+        var oldWindow = Blocks.Skip(winStart).Take(winCount).ToList();
+        var oldIds = oldWindow.Select(BlockLedger.IdOf).ToList();
+        var oldIndex = oldIds.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => winStart + x.i);
+        foreach (var b in res)
+            if (BlockLedger.IdOf(b).Length == 0) b["attrs"] = (b.Obj("attrs") ?? new JObj()).Set("id", NewId());
+        Blocks.RemoveRange(winStart, winCount);
+        Blocks.InsertRange(winStart, res);
         if (Blocks.Count == 0) Blocks.Add(NewParagraph());
-        // 撤销
-        var step = new UndoStep { Kind = cmd, SelBefore = CurrentSel(), SelAfter = r.Obj("sel") };
-        foreach (var id in affected.Concat(Blocks.Select(BlockLedger.IdOf).Where(x => !baseline.ContainsKey(x))).Distinct())
+        var newIds = res.Select(BlockLedger.IdOf).ToList();
+        var changed = new HashSet<string>(r.Strs("changed"), StringComparer.Ordinal);
+        // 核心没给 changed 时按内容比较
+        if (!r.Has("changed")) foreach (var b in res) if (!baseline.TryGetValue(BlockLedger.IdOf(b), out var bl) || Json.Canonical(bl) != Json.Canonical(b)) changed.Add(BlockLedger.IdOf(b));
+        var removed = new HashSet<string>(r.Strs("removed").Concat(oldIds.Where(id => !newIds.Contains(id))), StringComparer.Ordinal);
+        var step = new UndoStep { Kind = cmd == "input" && !r.Has("rule") ? "typing" : cmd, SelBefore = selBefore, SelAfter = r.Obj("sel") };
+        foreach (var id in changed.Concat(removed).Concat(newIds.Where(id => !oldIds.Contains(id))).Distinct())
         {
-            var now = IndexOf(id);
             baseline.TryGetValue(id, out var before);
+            var now = IndexOf(id);
             var after = now >= 0 ? Blocks[now].Clone() : null;
             if (before == null && after == null) continue;
-            step.Changes.Add(new BlockChange { Id = id, Before = before, After = after, IndexBefore = beforeIdx.TryGetValue(id, out var bi) ? bi : -1, IndexAfter = now });
+            step.Changes.Add(new BlockChange { Id = id, Before = before, After = after, IndexBefore = oldIndex.TryGetValue(id, out var bi) ? bi : -1, IndexAfter = now });
             if (after != null) baseline[id] = after;
             else baseline.Remove(id);
         }
         undo.Push(step, Environment.TickCount);
+        var structural = !oldIds.SequenceEqual(newIds);
         if (structural) Panel.Reset(this);
-        foreach (var id in changed) if (ViewOf(id) is { } v) v.Rebuild(Blocks[IndexOf(id)]);
+        foreach (var id in changed) if (ViewOf(id) is { } v && IndexOf(id) is var ix && ix >= 0) v.Rebuild(Blocks[ix]);
         Panel.UpdateLayout();
         if (r.Obj("sel") is { } sel) ApplySelection(sel);
         MarkDirty();
@@ -599,61 +608,147 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         Page?.OnContentChanged();
     }
 
-    /// <summary>
-    /// 副作用（§11）：create_page / create_database（新建后把 id 填进对应块）、open_page、upload（选文件上传后填进块）、comment、add_to_chat
-    /// </summary>
+    /// <summary>副作用指向的节点选区（block + path / leaf）</summary>
+    private static JObj NodeSel(JObj e) =>
+        e.Has("leaf") && e.Int("leaf", -1) >= 0 && !e.Has("path")
+            ? Json.O("kind", "text", "block", e.Str("block"), "leaf", e.Int("leaf"), "anchor", 0, "head", 0)
+            : Json.O("kind", "node", "block", e.Str("block"), "path", e.Arr("path") ?? new JArr());
+
+    /// <summary>对某个节点改属性（上传完成写回 src、子页面 pageId……，§11.2 set_attrs）</summary>
+    private async Task SetAttrsAt(JObj e, JObj attrs)
+    {
+        var r = await ExecAsync(null, "set_attrs", Json.O("attrs", attrs), null, null, NodeSel(e));
+        if (r == null && Core.NotImplemented.Contains("edit.apply")) SetBlockAttr(e.Str("block"), attrs.SelectMany(kv => new[] { (object?)kv.Key, kv.Value }).ToArray());
+    }
+
+    /// <summary>副作用（§11.3）</summary>
     private void HandleSideEffects(JArr effects)
     {
         foreach (var e in effects.Objs())
         {
-            var blockId = e.Str("block", e.Str("block_id"));
             switch (e.Str("kind"))
             {
-                case "create_page":
+                case "choose_file":
                     Ui.Run(async () =>
                     {
-                        try
+                        var accept = e.Str("accept");
+                        var filter = accept switch
                         {
-                            var p = await Workspaces.Store(Ws).CreatePage(SpaceId, PageId, e.Str("title"));
-                            SetBlockAttr(blockId, "pageId", p.Id);
-                            await Flush();
-                            if (e.Bool("open", true)) MainWindow.Instance?.Workbench.OpenPage(Ws, p.Id);
-                        }
-                        catch (Exception ex) { Toast.Error(ex); }
+                            "image" => L.T("win.file.images") + "|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.svg",
+                            "video" => "*.mp4;*.mov;*.wmv;*.avi;*.webm|*.mp4;*.mov;*.wmv;*.avi;*.webm",
+                            "audio" => "*.mp3;*.wav;*.m4a;*.aac;*.wma;*.flac|*.mp3;*.wav;*.m4a;*.aac;*.wma;*.flac",
+                            _ => "*.*|*.*",
+                        };
+                        var f = await AtomViews.PickAndUpload(new BlockContext { Ws = Ws, PageId = PageId }, filter);
+                        if (f != null) await SetAttrsAt(e, UploadedAttrs(f));
                     });
                     break;
+                case "upload":
+                    Ui.Run(async () =>
+                    {
+                        var path = e.Obj("file")?.Str("path") ?? "";
+                        if (path.Length == 0 && e.Str("data").StartsWith("data:", StringComparison.Ordinal)) path = DataUrl.SaveTemp(e.Str("data")) ?? "";
+                        if (path.Length == 0) return;
+                        var f = await AtomViews.Upload(Ws, PageId, path);
+                        if (f != null) await SetAttrsAt(e, UploadedAttrs(f));
+                    });
+                    break;
+                case "open_slash":
+                {
+                    var v = EnsureView(e.Str("block"));
+                    var leaf = v?.LeafAt(e.Int("leaf"));
+                    if (v != null && leaf != null)
+                    {
+                        var from = e.Obj("range")?.Int("from", -1) ?? -1;
+                        Popups.OpenSlash(this, v, leaf, from >= 0 ? from : Math.Max(0, leaf.Selection.Head - 1));
+                    }
+                    break;
+                }
+                case "open_picker":
+                {
+                    var v = EnsureView(e.Str("block"));
+                    var leaf = v?.LeafAt(e.Int("leaf"));
+                    if (e.Str("picker") == "link_to_page")
+                    {
+                        var id = PagePicker.Pick(Ws, L.T("editor.linkToPage"), allowRoot: false);
+                        if (id is { Length: > 0 }) Exec(v, "pick", Json.O("kind", "link_to_page", "id", id), leaf);
+                    }
+                    else if (v != null && leaf != null) Popups.OpenMention(this, v, leaf, Math.Max(0, leaf.Selection.Head - 1), false);
+                    break;
+                }
+                case "edit_node":
+                    Page?.Editor?.Reveal(e.Str("block"));
+                    break;
+                case "create_page":
                 case "create_database":
                     Ui.Run(async () =>
                     {
                         try
                         {
-                            var r = await Workspaces.Store(Ws).CreateDatabase(SpaceId, PageId, true);
-                            SetBlockAttr(blockId, "pageId", r.Obj("page")?.Str("id") ?? "", "viewId", r.ArrOrEmpty("views").Objs().FirstOrDefault()?.Str("id") ?? "");
+                            string id, viewId = "";
+                            if (e.Str("kind") == "create_page") id = (await Workspaces.Store(Ws).CreatePage(SpaceId, PageId, e.Str("title"))).Id;
+                            else
+                            {
+                                var r = await Workspaces.Store(Ws).CreateDatabase(SpaceId, PageId, true);
+                                id = r.Obj("page")?.Str("id") ?? "";
+                                viewId = r.ArrOrEmpty("views").Objs().FirstOrDefault()?.Str("id") ?? "";
+                            }
+                            var then = e["then"] is JObj tj ? tj.Str("cmd", tj.Str("kind")) : e.Str("then", "insert_block");
+                            var sel = e.Str("block").Length > 0 ? NodeSel(e) : CurrentSel();
+                            if (then == "pick") await ExecAsync(null, "pick", Json.O("kind", "page", "id", id, "title", e.Str("title")), null, null, sel);
+                            else
+                            {
+                                var node = e.Str("kind") == "create_page" ? Json.O("type", "childPage", "attrs", Json.O("pageId", id)) : Json.O("type", "childDatabase", "attrs", Json.O("pageId", id, "viewId", viewId));
+                                var r2 = await ExecAsync(null, "insert_block", Json.O("node", node), null, null, sel);
+                                if (r2 == null && e.Str("block").Length > 0) SetBlockAttr(e.Str("block"), "pageId", id, "viewId", viewId);
+                            }
+                            await Flush();
+                            if (e.Str("kind") == "create_page" && e.Bool("open", true)) MainWindow.Instance?.Workbench.OpenPage(Ws, id);
                         }
                         catch (Exception ex) { Toast.Error(ex); }
                     });
                     break;
+                case "duplicate_page":
+                    Ui.Run(async () =>
+                    {
+                        try
+                        {
+                            var m = await Workspaces.Store(Ws).DuplicatePage(e.Str("page_id"));
+                            await SetAttrsAt(e, Json.O("pageId", m.Id));
+                        }
+                        catch (Exception ex) { Toast.Error(ex); }
+                    });
+                    break;
+                case "move_to_page":
+                    Ui.Run(() => AppendToPage(e.Str("page_id"), e.ArrOrEmpty("blocks").Objs().ToList()));
+                    break;
                 case "open_page":
                     MainWindow.Instance?.Workbench.OpenPage(Ws, e.Str("page_id", e.Str("id")), e.Bool("new_tab"));
                     break;
-                case "upload":
-                    Ui.Run(async () =>
-                    {
-                        var f = await AtomViews.PickAndUpload(new BlockContext { Ws = Ws, PageId = PageId }, e.Str("accept") == "image" ? L.T("win.file.images") + "|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.svg" : "*.*|*.*");
-                        if (f != null) SetBlockAttr(blockId, "src", "lemon://file/" + f.Str("id"), "name", f.Str("name"), "alt", f.Str("name"), "size", f.Num("size"), "mime", f.Str("mime"));
-                    });
-                    break;
-                case "comment":
-                    Page?.StartComment(e);
-                    break;
-                case "add_to_chat":
-                    MainWindow.Instance?.Agent.AddRef(e.Obj("ref") ?? e);
-                    break;
-                case "toast":
-                    Toast.Info(e.Str("message"));
-                    break;
             }
         }
+    }
+
+    private static JObj UploadedAttrs(JObj f) => Json.O("src", "lemon://file/" + f.Str("id"), "name", f.Str("name"), "alt", f.Str("name"), "size", f.Num("size"), "mime", f.Str("mime"));
+
+    /// <summary>move_to_page：把块追加到别的页面末尾（块操作接口，§11.3）</summary>
+    private async Task AppendToPage(string pageId, List<JObj> blocks)
+    {
+        if (pageId.Length == 0 || blocks.Count == 0) return;
+        try
+        {
+            var target = await Api.Get(Ws, $"/api/pages/{pageId}");
+            string? last = target.ArrOrEmpty("blocks").Objs().Select(b => b.Str("position")).Where(p => p.Length > 0).OrderBy(p => p, StringComparer.Ordinal).LastOrDefault();
+            var ops = new JArr();
+            foreach (var b in blocks)
+            {
+                last = FracIdx.Between(last, null);
+                ops.Add(Json.O("op", "put", "id", BlockLedger.IdOf(b), "type", b.Str("type"), "data", b, "position", last, "base_version", 0));
+            }
+            await Api.Post(Ws, $"/api/pages/{pageId}/ops", Json.O("ops", ops));
+            Toast.Success(L.T("win.dlg.moved"));
+        }
+        catch (Exception e) { Toast.Error(e); }
     }
 
     /// <summary>改块（或块里第一个该类型节点）的属性并提交</summary>
@@ -690,14 +785,58 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         Page?.OnContentChanged();
     }
 
-    // ================= 撤销 =================
+    // ================= 撤销（§11.6） =================
 
-    public void Undo() => ApplyUndo(undo.Undo());
-    public void Redo() => ApplyUndo(undo.Redo());
+    public void Undo() => Ui.Run(() => ApplyUndo(undo.Undo()));
+    public void Redo() => Ui.Run(() => ApplyUndo(undo.Redo()));
 
-    private void ApplyUndo(UndoStep? step)
+    /// <summary>
+    /// 撤销一步：块现在的内容与这一步的「之后」相同就直接换回；不同（期间合并进了别人的改动）就 edit.merge3 三方合并，合不干净的块放弃撤销（保留别人的字）
+    /// </summary>
+    private async Task ApplyUndo(UndoStep? step)
     {
         if (step == null || !editable) return;
+        var partial = false;
+        // step 已经是「要应用的」方向：Before = 当前应有的状态（撤销前的之后），After = 目标
+        foreach (var c in step.Changes.ToList())
+        {
+            var i = IndexOf(c.Id);
+            var cur = i >= 0 ? Blocks[i] : null;
+            if (c.Before == null)
+            {
+                // 要新建的块：照插
+                continue;
+            }
+            if (cur == null)
+            {
+                if (c.After != null) continue;
+                step.Changes.Remove(c);
+                continue;
+            }
+            if (Json.Canonical(cur) == Json.Canonical(c.Before)) continue;
+            if (c.After == null)
+            {
+                // 要删的块被别人改过：保留
+                step.Changes.Remove(c);
+                partial = true;
+                continue;
+            }
+            try
+            {
+                var m = await Core.Obj("edit.merge3", Json.O("base", c.Before, "ours", c.After, "theirs", cur));
+                if (m.Bool("clean") && m.Obj("block") is { } merged) c.After = merged;
+                else
+                {
+                    step.Changes.Remove(c);
+                    partial = true;
+                }
+            }
+            catch
+            {
+                step.Changes.Remove(c);
+                partial = true;
+            }
+        }
         var before = Blocks.Select(BlockLedger.IdOf).ToList();
         UndoStack.Apply(Blocks, step);
         if (Blocks.Count == 0) Blocks.Add(NewParagraph());
@@ -713,11 +852,74 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         if (step.SelAfter is { } sel) ApplySelection(sel);
         MarkDirty();
         Ui.Coalesce(OutlineChanged, OutlineChanged.Notify);
+        if (partial) Toast.Info(L.T("win.editor.undoPartial"));
     }
 
-    // ================= 块级列表操作（本地） =================
+    // ================= 块级操作：走 edit.apply，核心不支持时本地做 =================
 
     public void AddBelow(TopBlockView v)
+    {
+        ClearBlockSelection();
+        Exec(v, "add_below", new JObj(), null, () => AddBelowLocal(v));
+    }
+
+    public void DeleteBlocks(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0) return;
+        var list = ids.ToList();
+        Ui.Run(() => ExecAsync(null, "delete_blocks", new JObj(), null, () => DeleteBlocksLocal(list), Json.O("kind", "blocks", "ids", Json.A(list))));
+        ClearBlockSelection();
+    }
+
+    public void DuplicateBlocks(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0) return;
+        var list = ids.ToList();
+        var sel = selectedIds.Count > 0 || FocusBlock == null || list.Count > 1 || FocusBlock.Id != list[0] || FocusLeaf == null ? Json.O("kind", "blocks", "ids", Json.A(list)) : SelJson(FocusBlock, FocusLeaf);
+        Ui.Run(() => ExecAsync(null, "duplicate", new JObj(), null, () => DuplicateBlocksLocal(list), sel));
+    }
+
+    public void MoveBlocks(IReadOnlyCollection<string> ids, int delta)
+    {
+        if (ids.Count == 0) return;
+        var list = ids.ToList();
+        var sel = selectedIds.Count == 0 && FocusBlock != null && FocusLeaf != null && list.Count == 1 && FocusBlock.Id == list[0] ? SelJson(FocusBlock, FocusLeaf) : Json.O("kind", "blocks", "ids", Json.A(list));
+        Ui.Run(() => ExecAsync(null, delta < 0 ? "move_up" : "move_down", new JObj(), null, () => MoveBlocksLocal(list, delta), sel));
+    }
+
+    /// <summary>拖动：放在目标块之前 / 之后（§11.2 move_to；窗口取源到目标的整段）</summary>
+    public void MoveBlocksTo(IReadOnlyCollection<string> ids, int index)
+    {
+        var list = ids.ToList();
+        if (list.Count == 0 || Blocks.Count == 0) return;
+        var after = index >= Blocks.Count;
+        var target = IdAt(Math.Max(0, Math.Min(Blocks.Count - 1, after ? Blocks.Count - 1 : index)));
+        if (list.Contains(target)) return;
+        var src = list.Select(IndexOf).Where(i => i >= 0).ToList();
+        var ti = IndexOf(target);
+        var lo = Math.Min(src.Min(), ti);
+        var hi = Math.Max(src.Max(), ti);
+        Ui.Run(async () =>
+        {
+            var req = Json.O("blocks", new JArr(Blocks.Skip(lo).Take(hi - lo + 1).Cast<object?>()), "sel", Json.O("kind", "blocks", "ids", Json.A(list)), "cmd", "move_to",
+                "args", Json.O("target", target, "side", after ? "after" : "before"), "lang", L.Lang);
+            var ws = lo;
+            if (lo > 0) { req["before"] = Blocks[lo - 1]; ws = lo - 1; }
+            var we = hi;
+            if (hi + 1 < Blocks.Count) { req["after"] = Blocks[hi + 1]; we = hi + 1; }
+            try
+            {
+                var r = await Core.Obj("edit.apply", req);
+                if (!r.Bool("noop")) ApplyResult(r, ws, we - ws + 1, "move_to");
+            }
+            catch (CoreError e) when (e.Code == "not_implemented") { MoveBlocksToLocal(list, index); }
+            catch (Exception e) { Toast.Error(e); }
+        });
+    }
+
+    // ================= 块级列表操作（核心不支持 edit.apply 时的本地实现） =================
+
+    private void AddBelowLocal(TopBlockView v)
     {
         var i = IndexOf(v.Id);
         if (i < 0) return;
@@ -753,7 +955,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         Page?.OnContentChanged();
     }
 
-    public void DeleteBlocks(IReadOnlyCollection<string> ids)
+    private void DeleteBlocksLocal(IReadOnlyCollection<string> ids)
     {
         if (!editable || ids.Count == 0) return;
         var before = Blocks.ToList();
@@ -769,7 +971,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         if (EnsureView(IdAt(focus)) is { } v && v.VisibleLeaves().LastOrDefault() is { } leaf) leaf.FocusAt(leaf.PlainText.Length);
     }
 
-    public void DuplicateBlocks(IReadOnlyCollection<string> ids)
+    private void DuplicateBlocksLocal(IReadOnlyCollection<string> ids)
     {
         if (!editable || ids.Count == 0) return;
         var src = Blocks.Where(b => ids.Contains(BlockLedger.IdOf(b))).ToList();
@@ -787,7 +989,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         return n;
     }
 
-    public void MoveBlocks(IReadOnlyCollection<string> ids, int delta)
+    private void MoveBlocksLocal(IReadOnlyCollection<string> ids, int delta)
     {
         if (!editable || ids.Count == 0) return;
         var idx = ids.Select(IndexOf).Where(i => i >= 0).OrderBy(i => i).ToList();
@@ -817,7 +1019,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
     }
 
     /// <summary>把块移到 index 之前（拖动排序）</summary>
-    public void MoveBlocksTo(IReadOnlyCollection<string> ids, int index)
+    private void MoveBlocksToLocal(IReadOnlyCollection<string> ids, int index)
     {
         var moving = Blocks.Where(b => ids.Contains(BlockLedger.IdOf(b))).ToList();
         if (moving.Count == 0) return;
@@ -856,7 +1058,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
                 Do(shift ? "soft_break" : "split");
                 return;
             case Key.Enter when ctrl:
-                Do(leaf.NodeType == "codeBlock" ? "exit_code" : "toggle_check");
+                Do("toggle_task");
                 return;
             case Key.Back when collapsed && head == 0 && !ctrl:
                 if (editable) Do("backspace");
@@ -864,8 +1066,8 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
             case Key.Delete when collapsed && head == len && !ctrl:
                 if (editable) Do("delete");
                 return;
-            case Key.Tab when Settings.TabIndent && leaf.NodeType != "codeBlock":
-                Do(shift ? "outdent" : "indent");
+            case Key.Tab when Settings.TabIndent || leaf.NodeType == "codeBlock":
+                Do(shift ? "outdent" : "indent", leaf.NodeType == "codeBlock" ? Json.O("unit", "  ") : null);
                 return;
             case Key.Up when !ctrl && !alt && leaf.CaretOnFirstLine:
                 if (shift) { e.Handled = true; SelectBlocks(new[] { v.Id }); return; }
@@ -894,16 +1096,12 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
                 SelectBlocks(new[] { v.Id });
                 return;
             case Key.A when ctrl && !shift:
-                if (anchor == 0 && head == len || Math.Min(anchor, head) == 0 && Math.Max(anchor, head) == len)
+                e.Handled = true;
+                Exec(v, "select_all", new JObj(), leaf, () =>
                 {
-                    e.Handled = true;
-                    SelectBlocks(Blocks.Select(BlockLedger.IdOf));
-                }
-                else if (leaf is LeafEditor)
-                {
-                    e.Handled = true;
-                    leaf.Select(0, len);
-                }
+                    if (Math.Min(anchor, head) == 0 && Math.Max(anchor, head) == len) SelectBlocks(Blocks.Select(BlockLedger.IdOf));
+                    else leaf.Select(0, len);
+                });
                 return;
             case Key.Z when ctrl && !shift:
                 e.Handled = true;
@@ -923,8 +1121,11 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
             case Key.U when ctrl && !shift: Do("toggle_mark", Json.O("mark", "underline")); return;
             case Key.S when ctrl && shift: Do("toggle_mark", Json.O("mark", "strike")); return;
             case Key.E when ctrl && !shift: Do("toggle_mark", Json.O("mark", "code")); return;
-            case Key.E when ctrl && shift: Do("toggle_mark", Json.O("mark", "mathInline")); return;
-            case Key.H when ctrl && shift: Do("toggle_mark", Json.O("mark", "highlight", "attrs", Json.O("color", "yellow"))); return;
+            case Key.E when ctrl && shift: Do("inline_math"); return;
+            case Key.H when ctrl && shift: Do("set_mark", Json.O("mark", "highlight", "attrs", Json.O("color", "yellow"))); return;
+            case Key.OemComma when ctrl && shift: Do("toggle_mark", Json.O("mark", "subscript")); return;
+            case Key.OemPeriod when ctrl && shift: Do("toggle_mark", Json.O("mark", "superscript")); return;
+            case Key.Space when ctrl: Do("clear_format"); return;
             case Key.K when ctrl:
                 e.Handled = true;
                 Popups.ShowLinkEditor(this, v, leaf);
@@ -950,17 +1151,17 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
             e.Handled = true;
     }
 
-    /// <summary>Ctrl+Alt+数字转换为（同 Notion）：0 正文、1–3 标题、4 待办、5 无序、6 有序、7 折叠、8 代码、9 子页面</summary>
+    /// <summary>Ctrl+Alt+数字转换为（同 Notion）：0 正文、1–3 标题、4 待办、5 无序、6 有序、7 折叠、8 代码、9 引用（§11.2 turn_into 的类型名）</summary>
     private static JObj? TurnIntoByDigit(int d) => d switch
     {
-        0 => Json.O("type", "paragraph"),
-        1 or 2 or 3 => Json.O("type", "heading", "attrs", Json.O("level", d)),
-        4 => Json.O("type", "taskList"),
-        5 => Json.O("type", "bulletList"),
-        6 => Json.O("type", "orderedList"),
+        0 => Json.O("type", "text"),
+        1 or 2 or 3 => Json.O("type", "h" + d),
+        4 => Json.O("type", "todo"),
+        5 => Json.O("type", "bullet"),
+        6 => Json.O("type", "numbered"),
         7 => Json.O("type", "toggle"),
-        8 => Json.O("type", "codeBlock"),
-        9 => Json.O("type", "childPage"),
+        8 => Json.O("type", "code"),
+        9 => Json.O("type", "quote"),
         _ => null,
     };
 
@@ -1013,8 +1214,65 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
                 return;
         }
         Popups.OnTextInput(this, v, leaf);
-        if (Settings.AutoPair && AutoPair(leaf, text, head)) return;
-        if (InputRules.MayTrigger(before, text)) Exec(v, "input_rule", Json.O("text", text), leaf);
+        if (Settings.AutoPair) AutoPair(leaf, text, head);
+    }
+
+    private static HashSet<string>? inputTriggers;
+
+    /// <summary>edit.config 的 input_triggers（空格、* _ ~ ` $ -、不换行空格）：输入这些字符时走 input 命令（快捷输入），其余字符本地直接输入</summary>
+    private static async Task LoadTriggers()
+    {
+        if (inputTriggers != null) return;
+        inputTriggers = new HashSet<string> { " ", "*", "_", "~", "`", "$", "-", "\u00a0" };
+        try
+        {
+            var r = await Core.Obj("edit.config", new JObj());
+            var list = r.ArrOrEmpty("input_triggers").Strs();
+            if (list.Count > 0) inputTriggers = new HashSet<string>(list);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// 输入一个字符之前（输入法提交的文字也在这里）：快捷输入的触发字符交给核心 input 命令（§11.2，结果里已含这个字符）；
+    /// 等结果期间再打的字先存着，结果回来后插入，不丢字。返回 true 表示已接管（系统不再插入）。
+    /// </summary>
+    public bool BeforeInput(TopBlockView v, ILeaf leaf, string text)
+    {
+        if (!editable || leaf.NodeType == "codeBlock" || leaf is not LeafEditor) return false;
+        if (inputBusy)
+        {
+            inputBuffer.Append(text);
+            return true;
+        }
+        if (inputTriggers == null)
+        {
+            Ui.Run(LoadTriggers);
+            return false;
+        }
+        if (text.Length != 1 || !inputTriggers.Contains(text)) return false;
+        if (Core.NotImplemented.Contains("edit.apply")) return false;
+        inputBusy = true;
+        Ui.Run(async () =>
+        {
+            JObj? r = null;
+            try { r = await ExecAsync(v, "input", Json.O("text", text, "rules", true), leaf); }
+            finally
+            {
+                var pending = (r == null || r.Bool("noop") ? text : "") + inputBuffer;
+                inputBuffer.Clear();
+                inputBusy = false;
+                if (pending.Length > 0 && (FocusLeaf ?? leaf) is LeafEditor le) InsertNative(le, pending);
+            }
+        });
+        return true;
+    }
+
+    private static void InsertNative(LeafEditor le, string text)
+    {
+        var sel = ((System.Windows.Controls.RichTextBox)le).Selection;
+        sel.Text = text;
+        le.CaretPosition = sel.End;
     }
 
     /// <summary>自动配对括号与引号（客户端设置 auto_pair）：在光标后补上配对的右半边</summary>
@@ -1076,36 +1334,46 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
 
     // ================= 复制、粘贴 =================
 
-    /// <summary>块选择下复制：Markdown（同时放进纯文本）+ HTML（§14.5）；剪切再删掉</summary>
+    /// <summary>块选择下复制（edit.copy，§11.5）：增强 Markdown（同时放进纯文本）+ HTML + 内部块 JSON（粘回本程序无损）；剪切走 cut 命令</summary>
     public async Task CopyBlocks(List<string> ids, bool cut)
     {
-        var blocks = Blocks.Where(b => ids.Contains(BlockLedger.IdOf(b))).ToList();
-        string md = "", html = "", text = "";
-        try
+        var sel = Json.O("kind", "blocks", "ids", Json.A(ids));
+        JObj? clip = null;
+        if (cut)
         {
-            var r = await ExecAsync(ViewOf(ids[0]), "copy", Json.O("format", "all"));
-            if (r != null)
-            {
-                md = r.Str("markdown");
-                html = r.Str("html");
-                text = r.Str("text");
-            }
+            var r = await ExecAsync(null, "cut", new JObj(), null, null, sel);
+            clip = r?.Obj("clipboard");
+            if (r == null) { await CopyBlocks(ids, false); DeleteBlocksLocal(ids); return; }
         }
-        catch { }
+        else
+        {
+            var first = IndexOf(ids[0]);
+            var last = IndexOf(ids[ids.Count - 1]);
+            var req = Json.O("blocks", new JArr(Blocks.Skip(first).Take(last - first + 1).Cast<object?>()), "sel", sel);
+            if (first > 0) req["before"] = Blocks[first - 1];
+            if (last + 1 < Blocks.Count) req["after"] = Blocks[last + 1];
+            try { clip = await Core.Obj("edit.copy", req); }
+            catch { }
+        }
+        var blocks = Blocks.Where(b => ids.Contains(BlockLedger.IdOf(b))).ToList();
+        string md = clip?.Str("markdown") ?? "", html = clip?.Str("html") ?? "", text = clip?.Str("text") ?? "";
         if (md.Length == 0)
         {
             try { md = (await Core.Obj("md.render", Json.O("blocks", Json.A(blocks)))).Str("markdown"); }
             catch { md = string.Join("\n\n", blocks.Select(Leaves.ReadableText)); }
         }
-        if (text.Length == 0) text = md;
+        SetClipboard(md, text.Length > 0 ? text : md, html, clip?.Arr("blocks") ?? Json.A(blocks));
+    }
+
+    private static void SetClipboard(string md, string text, string html, JArr blocks)
+    {
         var d = new DataObject();
         d.SetText(md.Length > 0 ? md : text, TextDataFormat.UnicodeText);
         d.SetData("text/markdown", md);
-        d.SetData("LemonNote.Blocks", Json.Stringify(Json.A(blocks)));
+        d.SetData("LemonNote.Blocks", Json.Stringify(blocks));
         if (html.Length > 0) d.SetData(DataFormats.Html, ClipboardHtml.Wrap(html));
         try { Clipboard.SetDataObject(d, true); }
         catch (Exception e) { Log.Error("写剪贴板失败：" + e.Message); }
-        if (cut) DeleteBlocks(ids);
     }
 
     private void PasteIntoBlocks(List<string> ids)
@@ -1117,74 +1385,76 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
     }
 
     /// <summary>
-    /// 粘贴（§11）：本应用复制的块原样插入（换新 id）；文件与图片先上传；其余交给 edit.apply paste（纯文本 / 增强 Markdown / HTML 由核心转换）。
-    /// 单行纯文本直接在文本视图里插入（与打字相同）。
+    /// 粘贴（§11.5 paste）：本程序复制的块（blocks）、文件（files：核心插占位块并给 upload 副作用）、HTML、纯文本 / 增强 Markdown 都交给核心；
+    /// 剪贴板里的截图先存成临时 PNG 当文件。核心不支持时：块原样插入、文件上传后插图片 / 附件块、文字直接插入。
     /// </summary>
     public void Paste(TopBlockView v, ILeaf? leaf, IDataObject data)
     {
         if (!editable) return;
-        if (data.GetDataPresent("LemonNote.Blocks") && data.GetData("LemonNote.Blocks") is string js && Json.TryParse(js, out var parsed) && parsed is JArr arr && arr.Count > 0)
-        {
-            var nodes = arr.Objs().Select(n => WithNewIds(n.Clone())).ToList();
-            var i = IndexOf(v.Id);
-            var emptyHere = leaf != null && leaf.PlainText.Length == 0 && v.LeafViews.Count == 1 && v.Node.Str("type") == "paragraph";
-            if (emptyHere) Blocks.RemoveAt(i);
-            InsertBlocks(emptyHere ? i : i + 1, nodes, "paste");
-            return;
-        }
-        if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
-        {
-            Ui.Run(() => PasteFiles(v, leaf, files));
-            return;
-        }
-        if (data.GetDataPresent(DataFormats.Bitmap) && !data.GetDataPresent(DataFormats.UnicodeText))
-        {
-            Ui.Run(async () =>
-            {
-                var path = ClipboardImage.SaveTemp(data);
-                if (path != null) await PasteFiles(v, leaf, new[] { path }, timestampName: true);
-            });
-            return;
-        }
+        var args = new JObj();
+        JArr? ownBlocks = null;
+        if (data.GetDataPresent("LemonNote.Blocks") && data.GetData("LemonNote.Blocks") is string js && Json.TryParse(js, out var parsed) && parsed is JArr arr && arr.Count > 0) ownBlocks = arr;
+        string[] files = data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] f ? f : Array.Empty<string>();
+        if (files.Length == 0 && data.GetDataPresent(DataFormats.Bitmap) && !data.GetDataPresent(DataFormats.UnicodeText) && ClipboardImage.SaveTemp(data) is { } img) files = new[] { img };
         var text = data.GetDataPresent(DataFormats.UnicodeText) ? data.GetData(DataFormats.UnicodeText) as string ?? "" : "";
         var html = data.GetDataPresent(DataFormats.Html) ? ClipboardHtml.Fragment(data.GetData(DataFormats.Html) as string ?? "") : "";
-        if (leaf != null && html.Length == 0 && !text.Contains('\n') && !InputRules.LooksLikeMarkdown(text) && leaf is LeafEditor le)
+        if (ownBlocks != null) args["blocks"] = ownBlocks;
+        if (files.Length > 0) args["files"] = new JArr(files.Where(System.IO.File.Exists).Select(p => (object?)FileArg(p)));
+        if (text.Length > 0) args["text"] = text;
+        if (html.Length > 0) args["html"] = html;
+        Ui.Run(async () =>
         {
-            var rs = ((System.Windows.Controls.RichTextBox)le).Selection;
-            rs.Text = text;
-            le.CaretPosition = rs.End;
-            return;
-        }
-        if (leaf?.NodeType == "codeBlock" && leaf is CodeLeaf)
-        {
-            return;
-        }
-        Exec(v, "paste", Json.O("text", text, "html", html), leaf);
+            var r = await ExecAsync(v, "paste", args, leaf, () => PasteLocal(v, leaf, ownBlocks, files, text));
+            if (r != null && r.Bool("noop")) PasteLocal(v, leaf, ownBlocks, files, text);
+        });
     }
 
-    private async Task PasteFiles(TopBlockView v, ILeaf? leaf, string[] paths, bool timestampName = false)
+    private static JObj FileArg(string path)
     {
-        var list = new JArr();
+        var fi = new System.IO.FileInfo(path);
+        return Json.O("name", fi.Name, "size", (double)fi.Length, "mime", MimeOf(fi.Extension), "path", path);
+    }
+
+    private static string MimeOf(string ext) => ext.ToLowerInvariant() switch
+    {
+        ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", ".bmp" => "image/bmp", ".svg" => "image/svg+xml",
+        ".mp4" => "video/mp4", ".mov" => "video/quicktime", ".webm" => "video/webm", ".mp3" => "audio/mpeg", ".wav" => "audio/wav", ".m4a" => "audio/mp4",
+        ".pdf" => "application/pdf", ".zip" => "application/zip", ".txt" => "text/plain", ".md" => "text/markdown",
+        _ => "application/octet-stream",
+    };
+
+    private void PasteLocal(TopBlockView v, ILeaf? leaf, JArr? ownBlocks, string[] files, string text)
+    {
+        if (ownBlocks != null)
+        {
+            var nodes = ownBlocks.Objs().Select(n => WithNewIds(n.Clone())).ToList();
+            InsertBlocks(IndexOf(v.Id) + 1, nodes, "paste");
+            return;
+        }
+        if (files.Length > 0)
+        {
+            Ui.Run(() => PasteFilesLocal(v, files));
+            return;
+        }
+        if (leaf is LeafEditor le && text.Length > 0) InsertNative(le, text.Replace("\r\n", "\n"));
+    }
+
+    private async Task PasteFilesLocal(TopBlockView v, string[] paths)
+    {
+        var nodes = new List<JObj>();
         foreach (var p in paths)
         {
             if (!System.IO.File.Exists(p)) continue;
             var f = await AtomViews.Upload(Ws, PageId, p);
             if (f == null) continue;
-            var mime = f.Str("mime");
-            list.Add(Json.O("src", "lemon://file/" + f.Str("id"), "id", f.Str("id"), "name", f.Str("name", IOPath.GetFileName(p)), "size", f.Num("size"), "mime", mime,
-                "kind", mime.StartsWith("image/", StringComparison.Ordinal) || FileIcons.For(p) == "image" ? "image" : mime.StartsWith("video/", StringComparison.Ordinal) ? "video" : mime.StartsWith("audio/", StringComparison.Ordinal) ? "audio" : "file"));
+            var src = "lemon://file/" + f.Str("id");
+            var mime = f.Str("mime", MimeOf(IOPath.GetExtension(p)));
+            nodes.Add(mime.StartsWith("image/", StringComparison.Ordinal) ? Json.O("type", "image", "attrs", Json.O("id", NewId(), "src", src, "alt", f.Str("name")))
+                : mime.StartsWith("video/", StringComparison.Ordinal) ? Json.O("type", "video", "attrs", Json.O("id", NewId(), "src", src, "title", f.Str("name")))
+                : mime.StartsWith("audio/", StringComparison.Ordinal) ? Json.O("type", "audio", "attrs", Json.O("id", NewId(), "src", src, "title", f.Str("name")))
+                : Json.O("type", "fileBlock", "attrs", Json.O("id", NewId(), "src", src, "name", f.Str("name"), "size", f.Num("size"), "mime", mime)));
         }
-        if (list.Count == 0) return;
-        var r = await ExecAsync(v, "paste", Json.O("files", list), leaf);
-        if (r != null) return;
-        // 核心不支持时：在当前块后面插入图片 / 文件块（块 JSON 是固定格式，不涉及编辑语义）
-        var nodes = list.Objs().Select(f => f.Str("kind") switch
-        {
-            "image" => Json.O("type", "image", "attrs", Json.O("id", NewId(), "src", f.Str("src"), "alt", f.Str("name"))),
-            "video" or "audio" => Json.O("type", f.Str("kind"), "attrs", Json.O("id", NewId(), "src", f.Str("src"), "title", f.Str("name"))),
-            _ => Json.O("type", "fileBlock", "attrs", Json.O("id", NewId(), "src", f.Str("src"), "name", f.Str("name"), "size", f.Num("size"), "mime", f.Str("mime"))),
-        }).ToList();
-        InsertBlocks(IndexOf(v.Id) + 1, nodes, "paste");
+        if (nodes.Count > 0) InsertBlocks(IndexOf(v.Id) + 1, nodes, "paste");
     }
 
     // ================= 鼠标：跨块选择、点空白处 =================
@@ -1321,11 +1591,16 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
         {
             var target = Blocks.Count == 0 ? null : EnsureView(IdAt(Math.Max(0, Math.Min(Blocks.Count - 1, idx - 1))));
-            if (target != null) Ui.Run(() => PasteFiles(target, null, files));
+            if (target != null) Paste(target, null, e.Data);
             return;
         }
         if (e.Data.GetData(TabDrag.PageFormat) is string pageId)
-            InsertBlocks(idx, new[] { Json.O("type", "linkToPage", "attrs", Json.O("id", NewId(), "pageId", pageId)) }, "insert");
+        {
+            var node = Json.O("type", "linkToPage", "attrs", Json.O("id", NewId(), "pageId", pageId));
+            var at = Blocks.Count == 0 ? null : EnsureView(IdAt(Math.Max(0, Math.Min(Blocks.Count - 1, idx - 1))));
+            if (at != null) Exec(at, "insert_block", Json.O("node", node), null, () => InsertBlocks(idx, new[] { node }, "insert"));
+            else InsertBlocks(idx, new[] { node }, "insert");
+        }
     }
 
     private void ShowDropLine(int index)
@@ -1426,7 +1701,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         var v = EnsureView(draft.Str("block"));
         if (v?.LeafAt(draft.Int("leaf")) is not { } leaf) return;
         leaf.Select(draft.Int("from"), draft.Int("to"));
-        Exec(v, "toggle_mark", Json.O("mark", "comment", "attrs", Json.O("threadId", threadId), "force", true), leaf);
+        Exec(v, "set_mark", Json.O("mark", "comment", "attrs", Json.O("threadId", threadId)), leaf);
     }
 
     // ================= 大纲、查找 =================
@@ -1541,13 +1816,25 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
 
     private void OnPresence(JObj d)
     {
+        // 服务器给的当前在线列表
+        if (d.Arr("list") is { } all)
+        {
+            foreach (var x in all.Objs()) OnPresence(x);
+            return;
+        }
         if (d.Str("page") != PageId) return;
+        var isNew = !peers.ContainsKey(d.Str("user", d.Str("user_id", d.Str("conn"))));
         var user = d.Str("user", d.Str("user_id", d.Str("conn")));
         if (user.Length == 0 || user == Workspaces.Store(Ws).UserId) return;
         var state = d.Obj("state") ?? new JObj();
         state["user"] = user;
-        if (d.Bool("leave") || state.Count <= 1) peers.Remove(user);
-        else peers[user] = (state, DateTime.UtcNow);
+        if (d.Bool("leave") || d["state"] == null || state.Count <= 1) peers.Remove(user);
+        else
+        {
+            peers[user] = (state, DateTime.UtcNow);
+            // 陌生连接上线：立即回发一次自己的状态（不必等心跳）
+            if (isNew && lastPresenceState != null) Workspaces.Store(Ws).Send("presence", Json.O("page", PageId, "state", lastPresenceState));
+        }
         PeersChanged.Notify();
         DrawPeers();
     }
@@ -1559,18 +1846,45 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
     {
         if (FocusBlock == null || FocusLeaf == null || (DateTime.UtcNow - lastPresence).TotalMilliseconds < 300) return;
         lastPresence = DateTime.UtcNow;
+        lastPresenceState = PresenceState();
+        if (lastPresenceState != null) Workspaces.Store(Ws).Send("presence", Json.O("page", PageId, "state", lastPresenceState));
+    }
+
+    private JObj? lastPresenceState;
+    private DispatcherTimerLite? heartbeat;
+
+    private JObj? PresenceState()
+    {
+        if (FocusBlock == null || FocusLeaf == null) return null;
         var baseOff = LeafBase(FocusBlock.Node, FocusBlock.LeafIndexOf(FocusLeaf));
         var (a, h) = FocusLeaf.Selection;
         var me = Workspaces.Store(Ws).Me;
-        Workspaces.Store(Ws).Send("presence", Json.O("page", PageId, "state", Json.O("block", FocusBlock.Id, "anchor", baseOff + a, "head", baseOff + h, "name", me?.Str("display_name") ?? "", "color", me?.Str("color") ?? "")));
+        return Json.O("block", FocusBlock.Id, "anchor", baseOff + a, "head", baseOff + h, "name", me?.Str("display_name") ?? Environment.UserName, "color", me?.Str("color") ?? "");
     }
 
+    /// <summary>每 10 秒重发一次当心跳（§15.1）</summary>
+    private void Heartbeat()
+    {
+        heartbeat?.Cancel();
+        if (disposed) return;
+        heartbeat = DispatcherTimerLite.After(10000, () =>
+        {
+            if (disposed) return;
+            if (lastPresenceState != null) Workspaces.Store(Ws).Send("presence", Json.O("page", PageId, "state", lastPresenceState));
+            Heartbeat();
+        });
+    }
+
+    /// <summary>
+    /// 块内偏移口径（§15.1，与 CRDT 序列一致）：每个文本块开头计 1（段落标记），每个 UTF-16 码元、每个行内节点计 1；
+    /// 第 leaf 个文本块里偏移 0 = 它前面所有文本块（1 + 长度）之和 + 1。块内原子节点（分栏里的图片等）不在文本视图里，这里不计
+    /// </summary>
     private static int LeafBase(JObj block, int leaf)
     {
         var leaves = Leaves.Enumerate(block);
         var off = 0;
         for (var i = 0; i < leaf && i < leaves.Count; i++) off += Leaves.PlainText(leaves[i].Node).Length + 1;
-        return off;
+        return off + 1;
     }
 
     private (int Leaf, int Offset) FromBlockOffset(JObj block, int off)
@@ -1578,9 +1892,10 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         var leaves = Leaves.Enumerate(block);
         for (var i = 0; i < leaves.Count; i++)
         {
+            off -= 1;
             var len = Leaves.PlainText(leaves[i].Node).Length;
-            if (off <= len) return (i, off);
-            off -= len + 1;
+            if (off <= len) return (i, Math.Max(0, off));
+            off -= len;
         }
         return (Math.Max(0, leaves.Count - 1), leaves.Count > 0 ? Leaves.PlainText(leaves[leaves.Count - 1].Node).Length : 0);
     }
@@ -1664,6 +1979,9 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         flushingOnDispose = true;
         if (ledger.ComputeOps(Blocks).Count > 0) _ = Flush();
         disposed = true;
+        heartbeat?.Cancel();
+        // 离开页面：state null
+        Workspaces.Store(Ws).Send("presence", Json.O("page", PageId, "state", null));
         commitTimer?.Cancel();
         retryTimer?.Cancel();
         Popups.CloseAll();
@@ -1774,6 +2092,31 @@ internal static class ClipboardImage
         catch (Exception e)
         {
             Log.Error("保存剪贴板图片失败：" + e.Message);
+            return null;
+        }
+    }
+}
+
+/// <summary>HTML 里的 data: 图片（粘贴时核心给 upload 副作用的 data）存成临时文件再上传</summary>
+internal static class DataUrl
+{
+    public static string? SaveTemp(string url)
+    {
+        try
+        {
+            var comma = url.IndexOf(',');
+            if (comma < 0 || !url.Substring(0, comma).Contains(";base64")) return null;
+            var mime = url.Substring(5, url.IndexOf(';') - 5);
+            var ext = mime switch { "image/png" => ".png", "image/jpeg" => ".jpg", "image/gif" => ".gif", "image/webp" => ".webp", "image/svg+xml" => ".svg", _ => ".bin" };
+            var dir = IOPath.Combine(IOPath.GetTempPath(), "LemonNote");
+            System.IO.Directory.CreateDirectory(dir);
+            var path = IOPath.Combine(dir, "Pasted image " + DateTime.Now.ToString("yyyyMMddHHmmssfff") + ext);
+            System.IO.File.WriteAllBytes(path, Convert.FromBase64String(url.Substring(comma + 1)));
+            return path;
+        }
+        catch (Exception e)
+        {
+            Log.Error("保存粘贴的图片失败：" + e.Message);
             return null;
         }
     }
