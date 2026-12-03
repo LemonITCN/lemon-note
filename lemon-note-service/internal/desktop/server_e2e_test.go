@@ -182,9 +182,17 @@ func TestServerWorkspaceLoginAndSync(t *testing.T) {
 }
 
 func TestHostAndUnhostVault(t *testing.T) {
+	for _, kind := range []string{"new_space", "space", "page"} {
+		t.Run(kind, func(t *testing.T) { testHostUnhost(t, kind) })
+	}
+}
+
+func testHostUnhost(t *testing.T, kind string) {
 	srv := newTestServer(t)
+	var serverPage string
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT id FROM pages WHERE title = '服务器上的页面'").Scan(&serverPage)
 	c, dir := startCore(t)
-	// 本地仓库，一个页面
+	// 本地仓库：一个页面带一个子页面
 	vaultDir := filepath.Join(dir, "我的库")
 	var ov struct {
 		WS struct {
@@ -203,10 +211,20 @@ func TestHostAndUnhostVault(t *testing.T) {
 		} `json:"body"`
 	}
 	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces"}, &spaces)
-	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": spaces.Body.Spaces[0].Space.ID, "title": "本地写的"}}, nil)
-	// 等投影写出
+	localSpace := spaces.Body.Spaces[0].Space.ID
+	var top struct {
+		Body struct {
+			Page struct {
+				ID string `json:"id"`
+			} `json:"page"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": localSpace, "title": "本地写的"}}, &top)
+	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"parent_id": top.Body.Page.ID, "title": "子页"}}, nil)
 	page := filepath.Join(vaultDir, "本地写的.md")
+	child := filepath.Join(vaultDir, "本地写的", "子页.md")
 	waitFile(t, page)
+	waitFile(t, child)
 	// 服务器工作区并登录
 	var add struct {
 		WS struct {
@@ -215,29 +233,74 @@ func TestHostAndUnhostVault(t *testing.T) {
 	}
 	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "ondemand"}, &add)
 	call(t, c, "server.login", map[string]any{"ws": add.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x"}, nil)
-	// 托管到新空间
+	target := map[string]any{"kind": kind}
+	switch kind {
+	case "new_space":
+		target["name"] = "托管库"
+	case "space":
+		target["space_id"] = srv.space
+	case "page":
+		target["page_id"] = serverPage
+	}
 	var hr struct {
 		Task    string `json:"task"`
 		SpaceID string `json:"space_id"`
 	}
-	call(t, c, "ws.host", map[string]any{"ws": vws, "server_ws": add.WS.ID, "target": map[string]any{"kind": "new_space", "name": "托管库"}}, &hr)
+	call(t, c, "ws.host", map[string]any{"ws": vws, "server_ws": add.WS.ID, "target": target}, &hr)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if _, err := c.WaitEvent(ctx, "ws.task", 0, func(p json.RawMessage) bool {
+	ev, err := c.WaitEvent(ctx, "ws.task", 0, func(p json.RawMessage) bool {
 		var x struct{ Task, Status string }
 		_ = json.Unmarshal(p, &x)
 		return x.Task == hr.Task && (x.Status == "done" || x.Status == "failed")
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(string(ev.P), `"done"`) {
+		t.Fatalf("托管失败：%s", ev.P)
+	}
+	if kind == "space" && hr.SpaceID != srv.space {
+		t.Fatalf("目标空间不对：%s", hr.SpaceID)
+	}
+	var parent *string
 	var n int
 	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '本地写的' AND space_id = ?", hr.SpaceID).Scan(&n)
 	if n != 1 {
-		t.Fatalf("托管后服务器的新空间里应有仓库的页面")
+		t.Fatalf("托管后服务器目标空间里应有仓库的页面")
 	}
-	if _, err := os.Stat(page); err != nil {
-		t.Fatalf("托管后仓库文件应保留原位：%v", err)
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT parent_id FROM pages WHERE title = '本地写的'").Scan(&parent)
+	switch kind {
+	case "page":
+		if parent == nil || *parent != serverPage {
+			t.Fatalf("托管到页面下：仓库的顶层页面应挂在目标页面下，实际 %v", parent)
+		}
+	default:
+		if parent != nil {
+			t.Fatalf("托管到空间：仓库的顶层页面应在空间根，实际 %v", *parent)
+		}
 	}
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '子页' AND parent_id = ?", top.Body.Page.ID).Scan(&n)
+	if n != 1 {
+		t.Fatal("子页面应一起上传并保持父子关系")
+	}
+	for _, f := range []string{page, child} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("托管后仓库文件应保留原位：%v", err)
+		}
+	}
+	// 目标页面本身与空间里别的页面不写进仓库
+	if _, err := os.Stat(filepath.Join(vaultDir, "服务器上的页面.md")); err == nil && kind == "page" {
+		t.Fatal("目标页面本身不应写进仓库")
+	}
+	// 托管后在仓库里改：推到服务器
+	call(t, c, "api", map[string]any{"ws": vws, "method": "POST", "path": "/api/pages", "body": map[string]any{"parent_id": top.Body.Page.ID, "title": "托管后新建"}}, nil)
+	call(t, c, "sync.now", map[string]any{"ws": vws}, nil)
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '托管后新建'").Scan(&n)
+	if n != 1 {
+		t.Fatal("托管后在仓库里新建的页面应推到服务器")
+	}
+	waitFile(t, filepath.Join(vaultDir, "本地写的", "托管后新建.md"))
 	var st struct {
 		State string `json:"state"`
 	}
@@ -251,11 +314,13 @@ func TestHostAndUnhostVault(t *testing.T) {
 	if st.State != "local" {
 		t.Fatalf("取消托管后应是纯本地：%s", st.State)
 	}
-	if _, err := os.Stat(page); err != nil {
-		t.Fatalf("取消托管后仓库文件应保留：%v", err)
+	for _, f := range []string{page, child, filepath.Join(vaultDir, "本地写的", "托管后新建.md")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Fatalf("取消托管后仓库文件应保留：%v", err)
+		}
 	}
 	var tree json.RawMessage
-	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces/" + spaces.Body.Spaces[0].Space.ID + "/tree"}, &tree)
+	call(t, c, "api", map[string]any{"ws": vws, "path": "/api/spaces/" + localSpace + "/tree"}, &tree)
 	if !strings.Contains(string(tree), "本地写的") {
 		t.Fatalf("取消托管后页面应回到仓库自己的空间：%s", tree)
 	}
