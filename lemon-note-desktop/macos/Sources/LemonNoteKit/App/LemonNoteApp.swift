@@ -65,7 +65,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 a.runModal()
                 NSApp.terminate(nil)
             }
-            try await Core.shared.start(dataDir: nil, lang: lang)
+            try await Core.shared.start(dataDir: ProcessInfo.processInfo.environment["LEMON_NOTE_DATA_DIR"], lang: lang)
         } catch {
             if isHeadless { SelfTest.fail("core: \(errorText(error))"); return }
             await showFatal(errorText(error))

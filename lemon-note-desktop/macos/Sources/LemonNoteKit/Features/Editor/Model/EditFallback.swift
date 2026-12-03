@@ -20,6 +20,93 @@ enum EditFallback {
         ["kind": "text", "block": JSON(block), "leaf": JSON(leaf), "anchor": JSON(a), "head": JSON(h ?? a)]
     }
 
+    /// 契约 §11 的命令名 → 兜底实现；结果按 §11.1 补成整个窗口（before + blocks + after）。
+    static func applyContract(_ p0: JSON) -> JSON {
+        var p = p0
+        let args = p["args"]
+        let sel = p["sel"]
+        switch p["cmd"].str {
+        case "backspace":
+            if sel["kind"].str == "blocks" || sel["kind"].str == "node" { p["cmd"] = "delete_blocks_sel" } else if sel["anchor"].intValue != sel["head"].intValue || sel["head"].intValue > 0 {
+                p["cmd"] = "insert_text"; p["args"] = ["text": ""]
+                if sel["anchor"].intValue == sel["head"].intValue { var s2 = sel; s2["anchor"] = JSON(sel["head"].intValue - 1); p["sel"] = s2 }
+            } else { p["cmd"] = "join_backward" }
+        case "delete": p["cmd"] = "join_forward"
+        case "input":
+            // 先插入文字，再看有没有快捷输入规则
+            var q = p
+            q["cmd"] = "insert_text"
+            let r1 = apply(q)
+            guard let b = r1["blocks"].arrayValue.first else { return window(p0, r1) }
+            var p2 = p
+            p2["blocks"] = .array([b] + p["blocks"].arrayValue.dropFirst())
+            p2["sel"] = r1["sel"]
+            p2["cmd"] = "input_rule"
+            let r2 = apply(p2)
+            return window(p0, r2["noop"].boolValue ? r1 : r2)
+        case "replace_text":
+            p["cmd"] = "insert_text"
+            if !args["from"].isNull { var s2 = sel; s2["anchor"] = args["from"]; s2["head"] = args["to"]; p["sel"] = s2 }
+        case "slash":
+            p["args"] = ["item": args["key"], "query_len": JSON(args["range"]["to"].int.map { $0 - args["range"]["from"].intValue } ?? 1)]
+        case "pick":
+            p["cmd"] = args["kind"].str == "link_to_page" ? "insert_blocks" : "insert_mention"
+            if args["kind"].str == "link_to_page" { p["args"] = ["blocks": [PM.withID(PM.node("linkToPage", attrs: ["pageId": args["id"]]), ULID.make())]] } else {
+                var a: JSON = ["kind": args["kind"], "id": args["id"], "label": args["title"], "date": args["date"], "endDate": args["end"]]
+                if let f = args["range"]["from"].int { a["from"] = JSON(f) }
+                p["args"] = a
+            }
+        case "insert_block": p["cmd"] = "insert_blocks"; p["args"] = ["blocks": args["nodes"].isArray ? args["nodes"] : [args["node"]]]
+        case "insert_date":
+            p["cmd"] = "insert_mention"
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+            p["args"] = ["kind": "date", "date": JSON(args["date"].string ?? f.string(from: Date()))]
+        case "set_mark":
+            p["cmd"] = args["mark"].str == "highlight" ? "set_highlight" : (args["mark"].str == "textColor" ? "set_text_color" : "toggle_mark")
+            p["args"] = ["color": JSON(args["attrs"]["color"].str), "mark": args["mark"]]
+        case "turn_into":
+            let m: [String: JSON] = ["text": ["type": "paragraph"], "h1": ["type": "heading", "attrs": ["level": 1]], "h2": ["type": "heading", "attrs": ["level": 2]],
+                                     "h3": ["type": "heading", "attrs": ["level": 3]], "bullet": ["type": "bulletList"], "numbered": ["type": "orderedList"], "todo": ["type": "taskList"],
+                                     "toggle": ["type": "toggle"], "toggle_h1": ["type": "toggle", "attrs": ["level": 1]], "toggle_h2": ["type": "toggle", "attrs": ["level": 2]],
+                                     "toggle_h3": ["type": "toggle", "attrs": ["level": 3]], "quote": ["type": "blockquote"], "callout": ["type": "callout"], "code": ["type": "codeBlock"]]
+            p["args"] = m[args["type"].str] ?? args
+        case "toggle_task": p["cmd"] = "toggle_check"
+        case "delete_blocks": p["cmd"] = "delete"
+        case "paste":
+            if args["blocks"].isArray { p["cmd"] = "insert_blocks"; p["args"] = ["blocks": args["blocks"]] } else { p["cmd"] = "insert_text"; p["args"] = ["text": args["text"]] }
+        case "add_below":
+            let nid = ULID.make()
+            var out = p["blocks"].arrayValue
+            out.append(PM.paragraph([PM.text("/")], id: nid))
+            return window(p0, ["blocks": .array(out), "removed": [], "sel": textSel(nid, 0, 1), "side_effects": [["kind": "open_slash", "block": JSON(nid), "leaf": 0, "range": ["from": 0, "to": 1]]]])
+        case "move_up", "move_down":
+            let blocks = p["blocks"].arrayValue
+            var w = (p["before"].isNull ? [] : [p["before"]]) + blocks + (p["after"].isNull ? [] : [p["after"]])
+            let up = p["cmd"].str == "move_up"
+            if up, !p["before"].isNull { let b = w.removeFirst(); w.insert(b, at: blocks.count) } else if !up, !p["after"].isNull { let a = w.removeLast(); w.insert(a, at: p["before"].isNull ? 0 : 1) } else { return ["noop": true] }
+            return ["blocks": .array(w), "changed": [], "removed": [], "sel": sel]
+        default: break
+        }
+        if p["cmd"].str == "delete_blocks_sel" {
+            p["cmd"] = "delete"
+        }
+        return window(p0, apply(p))
+    }
+
+    /// 兜底结果补成整个窗口：没提到的 before / after 原样放回首尾。
+    private static func window(_ req: JSON, _ r: JSON) -> JSON {
+        if r["noop"].boolValue { return r }
+        var out = r["blocks"].arrayValue
+        let removed = Set(r["removed"].stringArray)
+        let ids = Set(out.map(PM.id))
+        if !req["before"].isNull, !ids.contains(PM.id(req["before"])), !removed.contains(PM.id(req["before"])) { out.insert(req["before"], at: 0) }
+        if !req["after"].isNull, !ids.contains(PM.id(req["after"])), !removed.contains(PM.id(req["after"])) { out.append(req["after"]) }
+        var j = r
+        j["blocks"] = .array(out)
+        j["changed"] = JSON(r["blocks"].arrayValue.map(PM.id))
+        return j
+    }
+
     static func apply(_ p: JSON) -> JSON {
         let blocks = p["blocks"].arrayValue
         let sel = p["sel"]

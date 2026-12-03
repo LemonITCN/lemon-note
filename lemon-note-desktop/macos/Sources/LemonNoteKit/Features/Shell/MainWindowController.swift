@@ -140,14 +140,16 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
     func toggleRightPanel(tab: String? = nil) {
         if let tab, shell.rightOpen, rightPanel.current != tab { rightPanel.select(tab); return }
         shell.rightOpen.toggle()
-        if shell.rightOpen { rightPanel.select(tab ?? rightPanel.current) }
+        rightPanel.select(tab ?? rightPanel.current)
         shell.animateLayout()
         saveLayout()
     }
 
     func showRightPanel(_ tab: String) {
+        let wasOpen = shell.rightOpen
+        shell.rightOpen = true
         rightPanel.select(tab)
-        if !shell.rightOpen { shell.rightOpen = true; shell.animateLayout(); saveLayout() }
+        if !wasOpen { shell.animateLayout(); saveLayout() }
     }
 
     func toggleAgent() {

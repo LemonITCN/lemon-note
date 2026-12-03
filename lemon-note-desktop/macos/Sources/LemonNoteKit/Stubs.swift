@@ -2,15 +2,6 @@ import AppKit
 
 // 临时占位：逐个替换成真实实现。
 
-final class GraphTabView: FlippedView, TabContent {
-    let tab: TabItem
-    init(tab: TabItem) { self.tab = tab; super.init(frame: .zero) }
-    required init?(coder: NSCoder) { fatalError() }
-    func saveState() {}
-    func teardown() {}
-    func focusContent() {}
-}
-
 final class FilePreviewView: FlippedView, TabContent {
     let tab: TabItem
     init(tab: TabItem) { self.tab = tab; super.init(frame: .zero) }
@@ -27,18 +18,6 @@ final class WelcomeView: FlippedView, TabContent {
     func saveState() {}
     func teardown() {}
     func focusContent() {}
-}
-
-final class RightPanel: ColorView {
-    weak var main: MainWindowController?
-    var current = "outline"
-    func reset() {}
-    func select(_ t: String) { current = t }
-    func follow(page: String) {}
-    func pageLoaded(_ p: PageViewController) {}
-    func contentChanged(_ p: PageViewController) {}
-    func scrolled(_ p: PageViewController) {}
-    func startComment(page: String, quote: String, block: String, _ done: @escaping (String) -> Void) {}
 }
 
 final class AgentPanel: ColorView {

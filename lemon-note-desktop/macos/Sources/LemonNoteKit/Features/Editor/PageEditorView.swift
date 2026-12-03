@@ -357,51 +357,47 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
         busy = true
         defer { busy = false; replayKeys() }
         let r: JSON
-        do { r = try await Core.shared.call("edit.apply", p) } catch {
+        do { r = try await Core.shared.call(cmd == "paste" ? "edit.paste" : "edit.apply", p) } catch {
             Toast.error(error, in: window)
             return false
         }
         if r["noop"].boolValue { return false }
         // 输入规则是异步问的：等结果期间用户又打了字，结果作废
-        if cmd == "input_rule", let v = window?.firstResponder as? LeafTextView, v.string != sentLeafText { return false }
+        if cmd == "input", let v = window?.firstResponder as? LeafTextView, v.string != sentLeafText { return false }
         applyResult(r, replacing: list.map { blocks[$0].id }, before: first > 0 ? blocks[first - 1].id : nil, after: last + 1 < blocks.count ? blocks[last + 1].id : nil, undoKind: cmd)
         return true
     }
 
-    /// 结果应用规则（§14.9）：输出块替换输入块所在区间；id 等于 before / after 的就地更新；removed 里的删除。
+    /// 结果应用规则（§11.1）：返回的 blocks 整体替换窗口 before + blocks + after（按新顺序）；removed 里的删除。
     private func applyResult(_ r: JSON, replacing ids: [String], before: String?, after: String?, undoKind: String) {
-        recordUndo(undoKind == "input_rule" ? "typing" : "struct")
+        recordUndo(undoKind == "input" ? "typing" : "struct")
         let out = r["blocks"].arrayValue.map(PM.ensureID)
         let removed = Set(r["removed"].stringArray)
-        let oldIDs = Set(ids)
-        let insertAt = ids.compactMap { index[$0] }.min() ?? blocks.count
-        var inRange: [JSON] = []
-        for b in out {
-            let id = PM.id(b)
-            if id == before || id == after || (index[id] != nil && !oldIDs.contains(id)) {
-                setBlock(id, json: b)
-                views[id]?.update(b)
-            } else { inRange.append(b) }
-        }
-        let newDocs = inRange.map { b -> BlockDoc in
+        var windowIDs = ids
+        if let b = before { windowIDs.insert(b, at: 0) }
+        if let a = after { windowIDs.append(a) }
+        let windowSet = Set(windowIDs)
+        let insertAt = windowIDs.compactMap { index[$0] }.min() ?? blocks.count
+        let newDocs = out.map { b -> BlockDoc in
             let id = PM.id(b)
             if let old = index[id] { var d = blocks[old]; d.json = b; return d }
             return BlockDoc(id: id, json: b, position: "", version: 0, seq: 0)
         }
-        // 插入点：原区间之前还剩下的块数
-        let keptBefore = blocks[..<min(insertAt, blocks.count)].filter { !oldIDs.contains($0.id) && !removed.contains($0.id) }.count
-        blocks.removeAll { oldIDs.contains($0.id) || removed.contains($0.id) }
+        let outIDs = Set(newDocs.map { $0.id })
+        let keptBefore = blocks[..<min(insertAt, blocks.count)].filter { !windowSet.contains($0.id) && !removed.contains($0.id) && !outIDs.contains($0.id) }.count
+        blocks.removeAll { windowSet.contains($0.id) || removed.contains($0.id) || outIDs.contains($0.id) }
         blocks.insert(contentsOf: newDocs, at: min(keptBefore, blocks.count))
         if blocks.isEmpty {
             let id = ULID.make()
             blocks = [BlockDoc(id: id, json: PM.paragraph([], id: id), position: "", version: 0, seq: 0)]
         }
         reindex()
-        for id in oldIDs.union(removed) where index[id] == nil {
+        for id in windowSet.union(removed) where index[id] == nil {
             if let v = views.removeValue(forKey: id) { v.releaseAll(); v.removeFromSuperview() }
             heights[id] = nil
         }
-        for b in newDocs { heights[b.id] = nil; views[b.id]?.update(b.json) }
+        let changed = Set(r["changed"].array.map { $0.map { $0.str } } ?? newDocs.map { $0.id })
+        for b in newDocs where changed.contains(b.id) || views[b.id]?.node != b.json { heights[b.id] = nil; views[b.id]?.update(b.json) }
         layoutDirty = true
         refreshLayout()
         sync.schedule(immediate: true)
@@ -431,41 +427,88 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
         }
     }
 
-    // MARK: 副作用（§11 side_effects）
+    // MARK: 副作用（§11.3 side_effects）
+
+    private func nodeSel(_ e: JSON) -> JSON { ["kind": "node", "block": e["block"], "path": e["path"].isNull ? [] : e["path"]] }
 
     private func sideEffect(_ e: JSON) {
         let blockID = e["block"].str
         switch e["kind"].str {
-        case "create_page":
+        case "choose_file", "upload":
+            let sel = e["leaf"].isNull ? nodeSel(e) : ["kind": "text", "block": e["block"], "leaf": e["leaf"], "anchor": 0, "head": 0]
+            var path = e["file"]["path"].str
+            if path.isEmpty {
+                let p = NSOpenPanel()
+                switch e["accept"].str {
+                case "image": p.allow(extensions: ["png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "bmp", "tiff"])
+                case "video": p.allow(extensions: ["mp4", "mov", "m4v", "webm"])
+                case "audio": p.allow(extensions: ["mp3", "m4a", "wav", "aac", "flac", "ogg"])
+                default: break
+                }
+                guard p.runModal() == .OK, let u = p.url else { return }
+                path = u.path
+            }
+            Task {
+                do {
+                    let f = try await API.upload(path, page: pageID)
+                    var attrs: JSON = ["src": JSON("lemon://file/" + f["id"].str)]
+                    let t = PM.type(PM.get(json(of: blockID) ?? .null, e["path"].arrayValue.map { $0.intValue }))
+                    if t == "fileBlock" { attrs["name"] = f["name"]; attrs["size"] = f["size"]; attrs["mime"] = f["mime"] } else if t == "image" { attrs["alt"] = f["name"] } else { attrs["title"] = f["name"] }
+                    await apply("set_attrs", args: ["attrs": attrs], blockIDs: [blockID], sel: sel)
+                } catch { Toast.error(error, in: window) }
+            }
+        case "edit_node":
+            if !e["range"].isNull, let v = (ensureView(blockID)?.leaves[safe: e["leaf"].intValue]) { editInlineMath(v, at: e["range"]["from"].intValue); return }
+            if let bv = ensureView(blockID), let a = (bv.atoms.first { $0.path == e["path"].arrayValue.map { $0.intValue } } ?? bv.atoms.first)?.view as? AtomBase { a.openEditor() }
+        case "open_slash":
+            if let bv = ensureView(blockID), let v = bv.leaves[safe: e["leaf"].intValue] { leafTrigger(v, "/", at: e["range"]["from"].intValue) }
+        case "open_picker":
+            if e["picker"].str == "mention", let v = window?.firstResponder as? LeafTextView { showMentionPicker(v, trigger: "@", at: v.selectedRange().location); return }
+            let sel = currentSelection()
+            PagePicker.show(from: self, rect: rectForBlock(blockID.isEmpty ? (sel["block"].str) : blockID)) { [weak self] id in
+                guard let self, let id else { return }
+                Task { await self.apply("pick", args: ["kind": "link_to_page", "id": JSON(id), "title": JSON(Workspaces.shared.session?.meta(id)?.title ?? "")], sel: sel) }
+            }
+        case "create_page", "create_database":
+            let sel = currentSelection()
+            let then = e["then"]
             Task {
                 guard let s = Workspaces.shared.session else { return }
                 do {
-                    let m = try await s.createPage(space: page?.spaceID, parent: pageID)
-                    updateAtomAttrs(blockID, ["pageId": JSON(m.id)])
-                    await sync.flush()
-                    LemonNoteApp.delegate?.main?.workbench.openPage(m.id, focusTitle: true)
+                    if e["kind"].str == "create_page" {
+                        let m = try await s.createPage(space: page?.spaceID, parent: pageID, title: e["title"].str)
+                        let thenCmd = then.string ?? then["cmd"].string ?? "insert_block"
+                        if thenCmd == "pick" { await apply("pick", args: ["kind": "page", "id": JSON(m.id), "title": JSON(m.title)], sel: sel) } else {
+                            await apply("insert_block", args: ["node": PM.withID(PM.node("childPage", attrs: ["pageId": JSON(m.id)]), ULID.make())], sel: sel)
+                            await sync.flush()
+                            LemonNoteApp.delegate?.main?.workbench.openPage(m.id, focusTitle: true)
+                        }
+                    } else {
+                        let r = try await s.createDatabase(space: page?.spaceID, parent: pageID, inline: true)
+                        await apply("insert_block", args: ["node": PM.withID(PM.node("childDatabase", attrs: ["pageId": r["page"]["id"], "viewId": r["views"][0]["id"]]), ULID.make())], sel: sel)
+                    }
                 } catch { Toast.error(error, in: window) }
             }
-        case "create_database":
+        case "duplicate_page":
             Task {
-                guard let s = Workspaces.shared.session else { return }
-                do {
-                    let r = try await s.createDatabase(space: page?.spaceID, parent: pageID, inline: true)
-                    updateAtomAttrs(blockID, ["pageId": JSON(r["page"]["id"].str), "viewId": JSON(r["views"][0]["id"].str)])
-                } catch { Toast.error(error, in: window) }
+                guard let s = Workspaces.shared.session, let m = try? await s.duplicate(e["page_id"].str) else { return }
+                await apply("set_attrs", args: ["attrs": ["pageId": JSON(m.id)]], blockIDs: [blockID], sel: nodeSel(e))
             }
-        case "pick_page":
-            PagePicker.show(from: self, rect: rectForBlock(blockID)) { [weak self] id in
-                guard let self else { return }
-                if let id { self.updateAtomAttrs(blockID, ["pageId": JSON(id)]) } else { self.deleteBlocks([blockID]) }
+        case "move_to_page":
+            let target = e["page_id"].str
+            let moved = e["blocks"].arrayValue
+            Task {
+                // 追加到目标页面末尾（块操作接口）
+                guard let r = try? await API.get("/api/pages/\(target)") else { return }
+                var last = r["blocks"].arrayValue.last?["position"].string
+                var ops: [JSON] = []
+                for b in moved {
+                    let pos = FracIdx.between(last, nil)
+                    last = pos
+                    ops.append(["op": "put", "id": JSON(PM.id(b)), "type": JSON(PM.type(b)), "data": b, "position": JSON(pos), "base_version": 0])
+                }
+                do { try await API.post("/api/pages/\(target)/ops", ["ops": .array(ops)]) } catch { Toast.error(error, in: window) }
             }
-        case "upload", "open_whiteboard", "edit_atom":
-            if let bv = ensureView(blockID), let a = bv.atoms.first?.view as? AtomBase { a.openEditor() }
-        case "open_mention":
-            if let v = window?.firstResponder as? LeafTextView { showMentionPicker(v, trigger: "@", at: e["at"].intValue) }
-        case "edit_inline_math":
-            if let v = window?.firstResponder as? LeafTextView { editInlineMath(v, at: e["offset"].intValue) }
-        case "open_page": if !e["page"].str.isEmpty { openPage(e["page"].str, newTab: false) }
         default: break
         }
     }
@@ -500,28 +543,30 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
             editLink(v)
             return true
         case "inline_math":
-            let r = v.selectedRange()
-            let latex = (v.string as NSString).substring(with: r)
-            v.insertText(InlineRenderer.atom(["type": "mathInline", "attrs": ["latex": JSON(latex)]], style: v.style), replacementRange: r)
-            editInlineMath(v, at: r.location)
+            Task { await apply("inline_math") }
             return true
         case "turn_into_key":
-            if let a = BlockMenu.turnIntoArgs[args["key"].str] { Task { await apply("turn_into", args: a) } }
+            Task { await apply("turn_into", args: ["type": args["key"]]) }
             return true
-        case "toggle_mark", "clear_format", "set_link", "set_text_color", "set_highlight":
+        case "set_text_color", "set_highlight":
+            guard v.selectedRange().length > 0 else { return true }
+            let c = args["color"].str
+            Task { await apply("set_mark", args: ["mark": JSON(cmd == "set_highlight" ? "highlight" : "textColor"), "attrs": c.isEmpty ? .null : ["color": JSON(c)]]) }
+            return true
+        case "toggle_mark", "clear_format", "set_link":
             guard v.selectedRange().length > 0 else { return true }
             Task { await apply(cmd, args: args) }
             return true
         default:
             if cmd == "split", let p = popup { p.pick(); return true }
-            if cmd == "join_backward", let i = blockIndex(v), i == 0, v.path.isEmpty, PM.type(blocks[i].json) == "paragraph" {
+            if cmd == "backspace", let i = blockIndex(v), i == 0, v.path.isEmpty, PM.type(blocks[i].json) == "paragraph" {
                 // 第一块行首退格：回到标题
                 page?.focusTitle(atEnd: true)
                 return true
             }
             Task {
                 let ok = await apply(cmd, args: args)
-                if !ok && cmd == "join_backward" { _ = self.leafMove(v, direction: .left, extend: false, x: 0) }
+                if !ok && cmd == "backspace" { _ = self.leafMove(v, direction: .left, extend: false, x: 0) }
             }
             return true
         }
@@ -819,6 +864,8 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
     @objc func moveBlockUp(_ s: Any?) { moveBlocks(currentBlockIDs(), by: -1) }
     @objc func moveBlockDown(_ s: Any?) { moveBlocks(currentBlockIDs(), by: 1) }
 
+    func moveBlocksViaCore(_ ids: [String], up: Bool) { Task { await apply(up ? "move_up" : "move_down", blockIDs: ids, sel: ["kind": "blocks", "ids": JSON(ids)]) } }
+
     @objc func duplicateBlocks(_ s: Any?) {
         let ids = currentBlockIDs()
         guard editable, !ids.isEmpty else { return }
@@ -857,7 +904,7 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
         Task {
             let list = await clipboardBlocks()
             guard !list.isEmpty else { return }
-            await apply("insert_blocks", args: ["blocks": .array(list)], blockIDs: [id], sel: ["kind": "node", "block": JSON(id), "leaf": 0])
+            await apply("paste", args: ["blocks": .array(list)], blockIDs: [id], sel: ["kind": "blocks", "ids": [JSON(id)]])
         }
     }
 
@@ -902,11 +949,7 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
         let sel = currentSelection()
         Task {
             let list = await clipboardBlocks()
-            if list.count == 1, PM.type(list[0]) == "paragraph" {
-                await apply("insert_text", args: ["text": JSON(Inline.flatText(PM.content(list[0])))], sel: sel)
-            } else if !list.isEmpty {
-                await apply("insert_blocks", args: ["blocks": .array(list)], sel: sel)
-            }
+            if !list.isEmpty { await apply("paste", args: ["blocks": .array(list)], sel: sel) }
         }
         return true
     }
@@ -927,7 +970,7 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
                     nodes.append(Self.fileNode(f, ext: u.pathExtension))
                 } catch { Toast.error(error, in: window) }
             }
-            if !nodes.isEmpty { await apply("insert_blocks", args: ["blocks": .array(nodes)], sel: sel) }
+            if !nodes.isEmpty { await apply("insert_block", args: ["nodes": .array(nodes)], sel: sel) }
         }
         return true
     }
@@ -1351,10 +1394,9 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
 
     override func mouseExited(with event: NSEvent) { if !handle.menuOpen { handle.isHidden = true } }
 
-    /// 「+」：在下面插一个段落并打开斜杠菜单。
+    /// 「+」：在下面插一个「/」段落并打开斜杠菜单（edit.apply add_below）。
     func addBelow(_ id: String) {
-        insertParagraph(after: id, text: "/")
-        if let v = window?.firstResponder as? LeafTextView { leafTrigger(v, "/", at: 0) }
+        Task { await apply("add_below", blockIDs: [id], sel: ["kind": "blocks", "ids": [JSON(id)]]) }
     }
 
     func blockMenu(_ id: String, from view: NSView) {
@@ -1408,7 +1450,7 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
         if let pid = pb.string(forType: SidebarView.pageType), !pid.hasPrefix("file:"), let over = blockAt(y: p.y) {
             // 从页面树拖进来：插入页面链接块
             let node = PM.withID(PM.node("linkToPage", attrs: ["pageId": JSON(pid)]), ULID.make())
-            Task { await apply("insert_blocks", args: ["blocks": [node]], blockIDs: [over], sel: ["kind": "node", "block": JSON(over), "leaf": 0]) }
+            Task { await apply("insert_block", args: ["node": node], blockIDs: [over], sel: ["kind": "blocks", "ids": [JSON(over)]]) }
             return true
         }
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty,

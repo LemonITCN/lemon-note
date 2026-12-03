@@ -186,14 +186,12 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
             } else if r == "[", affectedCharRange.location > 0, (string as NSString).substring(with: NSRange(location: affectedCharRange.location - 1, length: 1)) == "[" {
                 let loc = affectedCharRange.location - 1
                 DispatchQueue.main.async { [weak self] in guard let self else { return }; self.host?.leafTrigger(self, "[[", at: loc) }
-            } else if r == " " || r == "*" || r == "`" || r == "~" || r == "$" || r == "-" {
-                // Markdown 快捷输入（§11）：只在可能命中时才问编辑语义
+            } else if Self.inputTriggers.contains(r) && affectedCharRange.length == 0 {
+                // 快捷输入触发字符（§11.5 edit.config input_triggers）：走 input 命令；只在可能命中规则时才问核心，其余本地直接输入
                 let before = (string as NSString).substring(to: affectedCharRange.location) + r
                 if Self.mightBeInputRule(before, leafType: leafType) {
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self else { return }
-                        _ = self.host?.leafCommand(self, "input_rule", args: [:])
-                    }
+                    _ = host?.leafCommand(self, "input", args: ["text": JSON(r)])
+                    return false
                 }
             }
         }
@@ -208,15 +206,19 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
         return true
     }
 
+    static var inputTriggers: Set<String> = [" ", "*", "_", "~", "`", "$", "-", "\u{00A0}"]
+
     static let pairs: [String: String] = ["(": ")", "[": "]", "{": "}", "\"": "\"", "“": "”", "‘": "’", "「": "」", "《": "》", "（": "）", "`": "`", "*": "*", "~": "~", "$": "$"]
 
     static func mightBeInputRule(_ before: String, leafType: String) -> Bool {
-        guard leafType == "paragraph" else { return false }
+        guard leafType == "paragraph" || leafType == "heading" else { return false }
         let prefixes = ["# ", "## ", "### ", "- ", "* ", "+ ", "[] ", "[ ] ", "[x] ", "> ", "\" ", ">> ", "```", "---", "$$"]
         if prefixes.contains(before) { return true }
         if before.hasSuffix(". "), Int(before.dropLast(2)) != nil, before.count <= 6 { return true }
         if before.hasPrefix("```"), before.hasSuffix(" "), !before.contains("\n") { return true }
-        for d in ["**", "~~", "`", "*", "$"] where before.hasSuffix(d) && before.dropLast(d.count).contains(d) { return true }
+        for d in ["**", "__", "~~", "~", "`", "*", "_", "$"] where before.hasSuffix(d) && before.dropLast(d.count).contains(d) { return true }
+        if before.hasSuffix(" "), let w = before.dropLast().split(separator: " ").last, w.hasPrefix("http") { return true }
+        if ["___", "***"].contains(before.trimmingCharacters(in: .whitespaces)) { return true }
         return false
     }
 
@@ -250,7 +252,7 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
     override func deleteBackward(_ sender: Any?) {
         let sel = selectedRange()
         if sel.length == 0 && sel.location == 0 && !hasMarkedText() {
-            if host?.leafCommand(self, "join_backward", args: [:]) == true { return }
+            if host?.leafCommand(self, "backspace", args: [:]) == true { return }
             return
         }
         super.deleteBackward(sender)
@@ -259,7 +261,7 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
     override func deleteForward(_ sender: Any?) {
         let sel = selectedRange()
         if sel.length == 0 && sel.location == length && !hasMarkedText() {
-            _ = host?.leafCommand(self, "join_forward", args: [:])
+            _ = host?.leafCommand(self, "delete", args: [:])
             return
         }
         super.deleteForward(sender)

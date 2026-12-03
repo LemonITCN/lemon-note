@@ -5,7 +5,7 @@ import Foundation
 enum UIFallback {
     static func call(_ m: String, _ p: JSON) async throws -> JSON? {
         switch m {
-        case "edit.apply": return EditFallback.apply(p)
+        case "edit.apply", "edit.paste": return EditFallback.applyContract(p)
         case "edit.slash_items": return ["items": .array(slashItems)]
         case "cmd.list": return ["commands": .array(commands)]
         case "code.tokens": return ["tokens": .array(CodeTokenizer.tokens(p["text"].str, lang: p["lang"].str).map { JSON([JSON($0.0), JSON($0.1), JSON($0.2)]) })]

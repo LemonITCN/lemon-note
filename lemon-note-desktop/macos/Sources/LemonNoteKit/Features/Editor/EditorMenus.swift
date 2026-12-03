@@ -112,20 +112,21 @@ final class SlashMenu: EditorPopup {
         let all = Self.cache.isEmpty ? UIFallback.slashItems : Self.cache
         let q = query.lowercased()
         let groups = ["basic": tr("editor.basic"), "media": tr("editor.media"), "diagrams": tr("editor.diagrams"), "advanced": tr("editor.advanced")]
+        func label(_ it: JSON) -> String { it[L10n.lang == "en" ? "name_en" : "name_zh"].string ?? it["label"].str }
         let list = all.filter { it in
-            q.isEmpty || it["label"].str.lowercased().contains(q) || it["keywords"].str.contains(q) || it["id"].str.contains(q)
+            q.isEmpty || label(it).lowercased().contains(q) || it["keywords"].str.contains(q) || (it["key"].string ?? it["id"].str).contains(q)
         }.prefix(40).map { it in
-            PickItem(id: it["id"].str, title: it["label"].str, icon: it["icon"].str, group: q.isEmpty ? (groups[it["group"].str] ?? it["group"].str) : "", shortcut: it["shortcut"].str)
+            PickItem(id: it["key"].string ?? it["id"].str, title: label(it), icon: it["icon"].str, group: q.isEmpty ? (groups[it["group"].str] ?? it["group"].str) : "", shortcut: it["shortcut"].str)
         }
         setItems(Array(list), empty: tr("editor.noResults"))
     }
 
     override func choose(_ it: PickItem) {
         guard let e = editor, let l = leaf else { return }
-        let qlen = (query as NSString).length + 1
         let r = l.selectedRange()
+        let range: JSON = ["from": JSON(start), "to": JSON(r.location)]
         close()
-        Task { await e.apply("slash", args: ["item": JSON(it.id), "query_len": JSON(qlen)], sel: EditFallback.textSel(l.blockID, l.leafIndex, r.location, r.location)) }
+        Task { await e.apply("slash", args: ["key": JSON(it.id), "range": range], sel: EditFallback.textSel(l.blockID, l.leafIndex, r.location, r.location)) }
     }
 }
 
@@ -192,17 +193,17 @@ final class MentionMenu: EditorPopup {
         close()
         let parts = it.id.split(separator: ":", maxSplits: 1).map(String.init)
         Task {
-            var args: JSON = ["from": JSON(from)]
+            var args: JSON = ["range": ["from": JSON(from), "to": JSON(r.location)]]
             switch parts[0] {
-            case "page": args["kind"] = "page"; args["id"] = JSON(parts[1]); args["label"] = JSON(it.title)
-            case "user": args["kind"] = "user"; args["id"] = JSON(parts[1]); args["label"] = JSON(it.title)
+            case "page": args["kind"] = "page"; args["id"] = JSON(parts[1]); args["title"] = JSON(it.title)
+            case "user": args["kind"] = "user"; args["id"] = JSON(parts[1]); args["title"] = JSON(it.title)
             case "date": args["kind"] = "date"; args["date"] = JSON(parts[1])
             default:
                 // 新建页面（作为当前页面的子页面）再提及它
                 guard let s = Workspaces.shared.session, let m = try? await s.createPage(space: e.page?.spaceID, parent: e.pageID, title: parts[1]) else { return }
-                args["kind"] = "page"; args["id"] = JSON(m.id); args["label"] = JSON(m.title)
+                args["kind"] = "page"; args["id"] = JSON(m.id); args["title"] = JSON(m.title)
             }
-            await e.apply("insert_mention", args: args, sel: sel)
+            await e.apply("pick", args: args, sel: sel)
         }
     }
 }
@@ -400,8 +401,8 @@ enum BlockMenu {
     static func turnIntoItems(editor: PageEditorView, ids: [String]) -> [NSMenuItem] {
         turnOrder.map { k, icon in
             menuItem(tr("editor." + k), icon: icon) { [weak editor] in
-                guard let e = editor, let a = turnIntoArgs[k] else { return }
-                Task { await e.apply("turn_into", args: a, blockIDs: ids, sel: ["kind": "blocks", "ids": JSON(ids)]) }
+                guard let e = editor else { return }
+                Task { await e.apply("turn_into", args: ["type": JSON(k)], blockIDs: ids, sel: ["kind": "blocks", "ids": JSON(ids)]) }
             }
         }
     }
@@ -417,8 +418,8 @@ enum BlockMenu {
         m.addItem(submenuItem(tr("editor.color"), icon: "palette", colors))
         m.addItem(.separator())
         m.addItem(menuItem(tr("editor.duplicateBlock"), icon: "duplicate", key: "d") { Task { await e.apply("duplicate", blockIDs: ids, sel: sel) } })
-        m.addItem(menuItem(tr("mac.editor.moveUp"), icon: "arrow-up") { e.moveBlocks(ids, by: -1) })
-        m.addItem(menuItem(tr("mac.editor.moveDown"), icon: "arrow-down") { e.moveBlocks(ids, by: 1) })
+        m.addItem(menuItem(tr("mac.editor.moveUp"), icon: "arrow-up") { e.moveBlocksViaCore(ids, up: true) })
+        m.addItem(menuItem(tr("mac.editor.moveDown"), icon: "arrow-down") { e.moveBlocksViaCore(ids, up: false) })
         m.addItem(menuItem(tr("mac.menu.copyMarkdown"), icon: "markdown") { e.copyBlocks(ids, cut: false) })
         if ids.count == 1 {
             m.addItem(menuItem(tr("editor.copyBlockLink"), icon: "link") {

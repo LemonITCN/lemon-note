@@ -100,6 +100,12 @@ final class PageTopBar: ColorView {
             (status as NSString).draw(at: NSPoint(x: right, y: (h - ss.height) / 2), withAttributes: ra)
         }
         let maxX = right - 8
+        // 放不下时折叠中间的层级（同 Notion：第一层 … 最后两层）
+        let ca: [NSAttributedString.Key: Any] = [.font: Theme.font(13.5)]
+        func width(_ t: String) -> CGFloat { min(180, (t as NSString).size(withAttributes: ca).width) + 26 + 12 }
+        while items.count > 3 && 76 + items.reduce(0, { $0 + width($1.1) }) > maxX {
+            if items[1].0 == "…" { items.remove(at: 2) } else { items[1] = ("…", "…", "more") }
+        }
         for (i, (id, title, icon)) in items.enumerated() {
             let last = i == items.count - 1
             let a: [NSAttributedString.Key: Any] = [.font: Theme.font(13.5), .foregroundColor: last ? Palette.color("text") : Palette.color("text-2"), .paragraphStyle: truncating]
@@ -108,8 +114,12 @@ final class PageTopBar: ColorView {
             if x + w > maxX { break }
             let r = NSRect(x: x, y: (h - 26) / 2, width: w, height: 26)
             if hoverCrumb == id && !last { Palette.color("bg-hover").setFill(); NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill() }
-            PageIconView.drawIcon(icon.isEmpty ? "page" : icon, in: NSRect(x: x + 5, y: h / 2 - 8, width: 16, height: 16), color: Palette.color("text-2"), ctx: ctx)
-            (title as NSString).draw(in: NSRect(x: x + 24, y: (h - 17) / 2, width: tw, height: 18), withAttributes: a)
+            if id == "…" {
+                (title as NSString).draw(in: NSRect(x: x + 6, y: (h - 17) / 2, width: tw, height: 18), withAttributes: a)
+            } else {
+                PageIconView.drawIcon(icon.isEmpty ? "page" : icon, in: NSRect(x: x + 5, y: h / 2 - 8, width: 16, height: 16), color: Palette.color("text-2"), ctx: ctx)
+                (title as NSString).draw(in: NSRect(x: x + 24, y: (h - 17) / 2, width: tw, height: 18), withAttributes: a)
+            }
             crumbs.append((r, id))
             x += w
             if !last {
@@ -135,6 +145,13 @@ final class PageTopBar: ColorView {
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
+        if let c = crumbs.first(where: { $0.0.contains(p) }), c.1 == "…", let pg = page {
+            // 折叠的中间层级：弹菜单
+            let mid = pg.data["breadcrumbs"].arrayValue
+            NSMenu(items: mid.map { b in menuItem(b["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? tr("common.untitled"), icon: "page") { LemonNoteApp.delegate?.main?.workbench.openPage(b["id"].str) } })
+                .popUp(positioning: nil, at: NSPoint(x: c.0.minX, y: c.0.maxY), in: self)
+            return
+        }
         if let c = crumbs.first(where: { $0.0.contains(p) }), c.1 != page?.pageID {
             LemonNoteApp.delegate?.main?.workbench.openPage(c.1, newTab: event.modifierFlags.contains(.command))
             return

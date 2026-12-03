@@ -183,6 +183,8 @@ final class BlockView: FlippedView {
     func height(forWidth w: CGFloat) -> CGFloat {
         if abs(w - measuredWidth) < 0.5 { return measuredHeight }
         deco.removeAll()
+        // 收起的折叠块里的文本块照样建了视图（叶子编号要连续），没摆放的隐藏
+        leaves.forEach { $0.isHidden = true }
         var h = place(node, path: [], x: 0, y: 0, w: w, depth: 0, listIndex: 0)
         let t = PM.type(node)
         // 标题上方的留白（第一个块不加）
@@ -214,6 +216,7 @@ final class BlockView: FlippedView {
         let t = PM.type(n)
         if PM.textBlocks.contains(t) {
             guard let v = leaf(at: path) else { return 0 }
+            v.isHidden = false
             var lx = x, lw = w
             var bg: NSColor?
             if let c = n["attrs"]["color"].string, c.hasSuffix("_background"), path.isEmpty { bg = Palette.named(c); lx += 6; lw -= 12 }
