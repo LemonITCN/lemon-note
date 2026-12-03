@@ -12,7 +12,7 @@ struct BlockDoc {
 /// 编辑器与工作区引擎之间的块级同步（同网页版 blockSync.ts，§11 / §9.7）：
 /// 本地改动 150 ms 后（静止时立即）按块 id 与上次确认的状态比对，得出 put / del 操作提交（带 base_version 与 base_seq）。
 final class BlockSync {
-    struct Known { var version: Int; var seq: Int; var position: String; var json: String }
+    struct Known { var version: Int; var seq: Int; var position: String; var json: String; var data: JSON }
     private(set) var known: [String: Known] = [:]
     private let pageID: String
     private var timer: Task<Void, Never>?
@@ -28,7 +28,7 @@ final class BlockSync {
 
     init(pageID: String, initial: [BlockDoc]) {
         self.pageID = pageID
-        for b in initial { known[b.id] = Known(version: b.version, seq: b.seq, position: b.position, json: b.json.canonical()) }
+        for b in initial { known[b.id] = Known(version: b.version, seq: b.seq, position: b.position, json: b.json.canonical(), data: b.json) }
     }
 
     var dirty: Bool { pending || inflight }
@@ -48,7 +48,7 @@ final class BlockSync {
 
     /// 远端改动应用后同步已确认状态（不再当本地改动提交）。
     func acknowledge(_ id: String, json: JSON, position: String, version: Int, seq: Int) {
-        known[id] = Known(version: version, seq: seq, position: position, json: json.canonical())
+        known[id] = Known(version: version, seq: seq, position: position, json: json.canonical(), data: json)
     }
 
     func forget(_ id: String) { known[id] = nil }
@@ -95,6 +95,8 @@ final class BlockSync {
             let k = known[n.id]
             if let k, k.json == cj, k.position == positions[i] { continue }
             var op: JSON = ["op": "put", "id": JSON(n.id), "type": JSON(PM.type(n.json)), "data": n.json, "position": JSON(positions[i]), "base_version": JSON(k?.version ?? 0)]
+            // 合并基准（§9.7，防丢字）：上次确认的该块内容优先，其次 base_seq
+            if let k { op["base_data"] = k.data }
             if let s = k?.seq, s > 0 { op["base_seq"] = JSON(s) }
             ops.append(op)
             canon[n.id] = cj
@@ -130,12 +132,14 @@ final class BlockSync {
                 if res["conflict"].boolValue { conflict = true }
                 if op["op"].str == "del" || res["deleted"].boolValue { known[id] = nil; continue }
                 var cj = canon[id] ?? op["data"].canonical()
+                var data = op["data"]
                 // 服务器做了字符级合并（§9.7）：以合并后的 data 为准
                 if res["data"].isObject {
                     cj = res["data"].canonical()
+                    data = res["data"]
                     if cj != canon[id] { merged[id] = res["data"] }
                 }
-                known[id] = Known(version: res["version"].int ?? (known[id]?.version ?? 0) + 1, seq: res["seq"].int ?? known[id]?.seq ?? 0, position: positions[id] ?? "", json: cj)
+                known[id] = Known(version: res["version"].int ?? (known[id]?.version ?? 0) + 1, seq: res["seq"].int ?? known[id]?.seq ?? 0, position: positions[id] ?? "", json: cj, data: data)
             }
             if !merged.isEmpty { onMerged?(merged) }
             if conflict { onConflict?() }
