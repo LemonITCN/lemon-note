@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -16,8 +17,8 @@ import (
 
 // §17：一个服务器 + 三个副本，随机在线 / 离线编辑同一组页面，最终一致且无字丢失。
 func TestRandomOfflineEditing(t *testing.T) {
-	for seed := uint64(1); seed <= 3; seed++ {
-		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) { randomEditing(t, seed, 80) })
+	for seed := uint64(1); seed <= 5; seed++ {
+		t.Run(fmt.Sprintf("seed%d", seed), func(t *testing.T) { randomEditing(t, seed, 150) })
 	}
 }
 
@@ -81,12 +82,16 @@ func randomEditing(t *testing.T, seed uint64, steps int) {
 		case k <= 5:
 			// 在已有块末尾追加一个词
 			id := editable[rng.IntN(len(editable))]
+			// 像界面一样：读到当时的内容，改完带上它作为基准（base_data）提交；
+			// 期间后台同步合并进来的别人的字不会被这次提交覆盖
+			var base string
+			_ = r.st.QueryRow(ctx, "SELECT data FROM blocks WHERE id = ?", id).Scan(&base)
 			cur := blockText(t, r.st, id)
 			w := newWord()
 			pid := blockPage[id]
 			var ver int64
 			_ = r.st.QueryRow(ctx, "SELECT version FROM blocks WHERE id = ?", id).Scan(&ver)
-			if _, err := r.svc.Pages.ApplyOps(ctx, r.user.ID, "", pid, []pages.BlockOp{{Op: "put", ID: id, Type: "paragraph", Data: paragraphBlock(id, cur+" "+w).Data, BaseVersion: ver}}); err != nil {
+			if _, err := r.svc.Pages.ApplyOps(ctx, r.user.ID, "", pid, []pages.BlockOp{{Op: "put", ID: id, Type: "paragraph", Data: paragraphBlock(id, cur+" "+w).Data, BaseVersion: ver, BaseData: json.RawMessage(base)}}); err != nil {
 				t.Fatal(err)
 			}
 			editTokens[w] = id
