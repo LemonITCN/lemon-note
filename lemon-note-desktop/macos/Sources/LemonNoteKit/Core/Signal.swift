@@ -2,9 +2,9 @@ import Foundation
 
 /// 极简的观察者：订阅方以自身为 owner，owner 释放后自动失效（主线程使用）。
 ///
-/// 订阅列表放在非泛型的 SignalStorage 里，泛型的 Signal<T> 只持有它的一个引用：
-/// Xcode 26.6（Swift 6.3.3）在 release 优化 Signal<T> 的析构（EarlyPerfInliner）时会让编译器崩溃（signal 11），
-/// 泛型类里不放任何需要逐个销毁的成员，析构就只剩一次释放，避开这条路径。
+/// Signal 是结构体，订阅列表放在它共享的非泛型存储类 SignalStorage 里（复制 Signal 仍指向同一份订阅）：
+/// Xcode 26.6（Swift 6.3.3）在 release 优化泛型类 Signal<T> 的析构（EarlyPerfInliner）时编译器崩溃（signal 11），
+/// 即使析构只剩一次释放也会崩；改成结构体后不再有泛型类的析构函数。
 private final class SignalStorage {
     struct Sub { weak var owner: AnyObject?; let fn: (Any) -> Void }
     var subs: [Sub] = []
@@ -24,7 +24,7 @@ private final class SignalStorage {
     }
 }
 
-public final class Signal<T> {
+public struct Signal<T> {
     private let storage = SignalStorage()
 
     public init() {}
