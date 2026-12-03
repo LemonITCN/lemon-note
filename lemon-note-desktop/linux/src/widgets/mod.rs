@@ -3,6 +3,7 @@
 pub mod dialogs;
 pub mod iconpicker;
 pub mod image;
+pub mod markdown;
 pub mod menu;
 pub mod pageicon;
 pub mod scene;

@@ -522,6 +522,16 @@ button.suggested-action {{ background: {accent}; color: white; }}
 .ln-thinking {{ color: {text3}; border-left: 2px solid {border}; padding-left: 8px; }}
 .ln-md-quote {{ border-left: 3px solid {border_strong}; padding-left: 10px; }}
 .ln-md-code {{ background: {bg_sunken}; border-radius: 6px; padding: 8px 10px; font-family: {mono}; }}
+.ln-ref-chip {{ padding: 1px 6px; }}
+.ln-ref-chip .ln-mini-btn {{ min-width: 16px; min-height: 16px; }}
+.ln-diff-del {{ background: {danger_bg}; text-decoration: line-through; }}
+.ln-diff-add {{ background: {ssoft}; }}
+button.ln-opt {{ background: transparent; border: 1px solid {border}; box-shadow: none; border-radius: 6px; padding: 4px 8px; }}
+button.ln-opt:checked {{ border-color: {accent}; background: {accent_soft}; color: {text}; }}
+.ln-plan {{ padding: 2px 8px 6px 8px; }}
+.ln-interaction {{ padding: 10px 12px; background: {bg_elev}; }}
+textview.ln-agent-input, textview.ln-agent-input text {{ background: transparent; color: {text}; }}
+.ln-agent-send {{ min-width: 30px; min-height: 30px; padding: 0; border-radius: 8px; }}
 .ln-inline-code {{ font-family: {mono}; background: {code_bg}; color: {code_text}; }}
 
 /* 右侧面板 */
@@ -549,6 +559,50 @@ button.suggested-action {{ background: {accent}; color: white; }}
         content_small = 14,
         fav = palette::css("c-yellow"),
         orange = palette::css("c-orange"),
+    ));
+    // 数据库：选项胶囊（cb-*）、状态圆点（dot-*）、复选框、表格 / 看板 / 日历 / 时间线的细节
+    for c in palette::COLOR_NAMES {
+        s.push_str(&format!(
+            ".ln-option.cb-{c} {{ background: {bg}; color: {text}; }}\n.ln-sdot.dot-{c} {{ background: {fg}; }}\n",
+            bg = palette::css(&format!("cb-{c}")),
+            fg = palette::css(&format!("c-{c}")),
+        ));
+    }
+    s.push_str(&format!(
+        r#"
+.ln-option {{ min-height: 20px; }}
+.ln-sdot {{ min-width: 7px; min-height: 7px; border-radius: 4px; }}
+.ln-cbx {{ min-width: 14px; min-height: 14px; border-radius: 3px; border: 1.5px solid {border_strong}; }}
+.ln-cbx.on {{ background: {accent}; border-color: {accent}; color: white; }}
+.ln-avatar.ln-avatar-sm {{ min-width: 18px; min-height: 18px; font-size: 10px; }}
+.ln-cv {{ min-height: 20px; }}
+.ln-db-viewbar button.on {{ color: {accent}; }}
+.ln-db-hbtn {{ border-radius: 0; padding: 0 8px; min-height: 32px; color: {text2}; }}
+.ln-db-resize:hover {{ background: {accent}; }}
+.ln-db-row:hover {{ background: {bg_hover}; }}
+.ln-db-cell {{ border-radius: 0; }}
+.ln-db-open {{ opacity: 0; min-height: 22px; padding: 0 6px; font-size: {small}px; border: 1px solid {border}; border-radius: 4px; background: {bg}; box-shadow: none; }}
+.ln-db-row:hover .ln-db-open {{ opacity: 1; }}
+.ln-db-listrow {{ min-height: 34px; padding: 0 6px; border-bottom: 1px solid {border}; }}
+.ln-db-listrow:hover {{ background: {bg_hover}; }}
+.ln-db-cover {{ background: {bg_sunken}; border-radius: 6px 6px 0 0; }}
+.ln-db-event {{ min-height: 20px; padding: 0 4px; border-radius: 3px; background: {bg_elev}; border: 1px solid {border}; box-shadow: none; font-size: {small}px; }}
+.ln-db-bar {{ min-height: 26px; padding: 0 8px; border-radius: 5px; background: {accent_soft}; color: {text}; border: 1px solid {accent}; box-shadow: none; }}
+.ln-db-now {{ background: {danger}; }}
+.ln-db-tick-mon {{ color: {text2}; }}
+"#,
+        border_strong = css("border-strong"),
+        accent = css("accent"),
+        text2 = css("text-2"),
+        bg_hover = css("bg-hover"),
+        small = (sizes().0 - 1.5).round(),
+        border = css("border"),
+        bg = css("bg"),
+        bg_sunken = css("bg-sunken"),
+        bg_elev = css("bg-elev"),
+        accent_soft = css("accent-soft"),
+        text = css("text"),
+        danger = css("danger"),
     ));
     s
 }
