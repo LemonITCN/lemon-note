@@ -6,12 +6,19 @@ LN_VERSION_PKG="github.com/LemonITCN/lemon-note/lemon-note-service/internal/vers
 
 ln_version() { "$LN_ROOT/scripts/version.sh"; }
 
-# ln_ldflags <版本>：注入版本、提交与构建时间（取提交时间，同一提交重复构建结果一致），并去掉调试信息
+LN_SELFUPDATE_PKG="github.com/LemonITCN/lemon-note/lemon-note-service/internal/selfupdate"
+
+# ln_ldflags <版本>：注入版本、提交与构建时间（取提交时间，同一提交重复构建结果一致），并去掉调试信息。
+# 设置了 LEMON_NOTE_RELEASE_PUBKEY（发布签名公钥，base64）时一并写进核心，客户端据此开启在线升级（docs/desktop.md §16）。
 ln_ldflags() {
-  local commit date
+  local commit date flags
   commit="${GITHUB_SHA:-$(git -C "$LN_ROOT" rev-parse HEAD 2>/dev/null || true)}"
   date="$(TZ=UTC git -C "$LN_ROOT" show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)"
-  echo "-s -w -X $LN_VERSION_PKG.Version=$1 -X $LN_VERSION_PKG.Commit=$commit -X $LN_VERSION_PKG.Date=$date"
+  flags="-s -w -X $LN_VERSION_PKG.Version=$1 -X $LN_VERSION_PKG.Commit=$commit -X $LN_VERSION_PKG.Date=$date"
+  if [ -n "${LEMON_NOTE_RELEASE_PUBKEY:-}" ]; then
+    flags="$flags -X $LN_SELFUPDATE_PKG.releasePublicKey=$LEMON_NOTE_RELEASE_PUBKEY"
+  fi
+  echo "$flags"
 }
 
 # ln_numeric_version <版本>：转成 Windows 资源与安装包要求的四段数字，例如 0.1.0-dev → 0.1.0.0

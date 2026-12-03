@@ -3,7 +3,7 @@
 // 图标生成器（docs/desktop.md §12.2）：读取
 //   - 网页版图标集 lemon-note-console/src/components/icons/icons.ts（24×24 视窗、描边风格，线宽 1.6）；
 //   - 页面图标用的 Lucide 子集 lucide.json（ISC 许可，线宽 2，名字前缀 lucide:）；
-//   - 本文件里的文件类型图标（名字前缀 file:，带颜色）；
+//   - 本文件里的文件类型图标（名字前缀 file:，带颜色）与白板工具、视图图标（wb:、view:）；
 //
 // 把 path / circle / rect / line / polyline / polygon / ellipse 统一转成绝对坐标的 M / L / C / Z 命令，
 // 生成 ../icons_gen.go。用法（在 internal/render/icons 目录）：go generate，或 go run gen/main.go。
@@ -65,6 +65,14 @@ func main() {
 		colors["file:"+f.name] = f.color
 		widths["file:"+f.name] = 2
 	}
+	for _, f := range toolIcons {
+		svg, ok := lf.Icons[f.lucide]
+		if !ok {
+			fail(fmt.Errorf("工具图标 %s 用的 Lucide 图标 %s 不在子集里", f.name, f.lucide))
+		}
+		icons[f.name] = svg
+		widths[f.name] = 2
+	}
 	names := make([]string, 0, len(icons))
 	for n := range icons {
 		names = append(names, n)
@@ -124,6 +132,23 @@ func main() {
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "图标生成失败：", err)
 	os.Exit(1)
+}
+
+// toolIcons 白板工具与视图图标（docs/desktop.md §12.2：三端统一用这些名字，不直接引用 Lucide 名字）。
+var toolIcons = []struct{ name, lucide string }{
+	{"wb:select", "mouse-pointer-2"},
+	{"wb:hand", "hand"},
+	{"wb:rectangle", "square"},
+	{"wb:diamond", "diamond"},
+	{"wb:ellipse", "circle"},
+	{"wb:arrow", "arrow-up-right"},
+	{"wb:line", "slash"},
+	{"wb:pen", "pencil"},
+	{"wb:text", "type"},
+	{"wb:image", "image"},
+	{"wb:eraser", "eraser"},
+	{"view:fit", "scan"},      // 适应窗口（整体缩放到可见）
+	{"view:fill", "maximize"}, // 放大到窗口（铺满）
 }
 
 // fileIcons 文件类型图标（§6.6 散落文件、附件；名字 file:<类型>），取 Lucide 的文件图标加颜色。

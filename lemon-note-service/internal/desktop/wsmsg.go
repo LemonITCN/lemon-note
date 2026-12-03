@@ -129,30 +129,41 @@ func (c *Core) mAgentWatch(ctx context.Context, p json.RawMessage) (any, error) 
 			agentMu.Unlock()
 			cancel()
 		}()
-		br := bufio.NewReaderSize(resp.Body, 64<<10)
-		var dataBuf strings.Builder
-		for {
-			line, err := br.ReadString('\n')
-			line = strings.TrimRight(line, "\r\n")
-			if strings.HasPrefix(line, "data:") {
-				dataBuf.WriteString(strings.TrimSpace(strings.TrimPrefix(line, "data:")))
-			} else if line == "" && dataBuf.Len() > 0 {
-				var ev map[string]any
-				if json.Unmarshal([]byte(dataBuf.String()), &ev) == nil {
-					ev["run_id"] = in.RunID
-					c.emit("ws.event", map[string]any{"ws": in.WS, "msg": map[string]any{"type": "run_event", "data": ev}})
-				}
-				dataBuf.Reset()
-			}
-			if err != nil {
-				break
-			}
-		}
+		relaySSE(resp.Body, func(ev map[string]any) {
+			ev["run_id"] = in.RunID
+			c.emit("ws.event", map[string]any{"ws": in.WS, "msg": map[string]any{"type": "run_event", "data": ev}})
+		})
 		if wctx.Err() == nil {
 			c.emit("ws.event", map[string]any{"ws": in.WS, "msg": map[string]any{"type": "run_event", "data": map[string]any{"run_id": in.RunID, "type": "watch_end"}}})
 		}
 	}()
 	return map[string]any{}, nil
+}
+
+// relaySSE 逐条读服务端事件流（SSE），每读完一条（空行结束）立刻交给 emit：流式正文、思考的增量事件
+// （type = text / reasoning，data.text 是这一小段）一到就推给界面，不攒批。读到流结束或出错返回。
+func relaySSE(r io.Reader, emit func(ev map[string]any)) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	var dataBuf strings.Builder
+	for {
+		line, err := br.ReadString('\n')
+		line = strings.TrimRight(line, "\r\n")
+		if strings.HasPrefix(line, "data:") {
+			if dataBuf.Len() > 0 {
+				dataBuf.WriteByte('\n')
+			}
+			dataBuf.WriteString(strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+		} else if line == "" && dataBuf.Len() > 0 {
+			var ev map[string]any
+			if json.Unmarshal([]byte(dataBuf.String()), &ev) == nil {
+				emit(ev)
+			}
+			dataBuf.Reset()
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 // agent.unwatch {ws, run_id} → {}

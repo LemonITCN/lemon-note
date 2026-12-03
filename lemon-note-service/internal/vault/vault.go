@@ -56,19 +56,23 @@ type Settings struct {
 	Remote              *Remote  `json:"remote"`
 }
 
-// Daily 是日记设置（§13.6）。
+// Daily 是日记设置（§13.6）。真源是引擎的空间设置（/api/daily/settings），这里是投影（见 dailysettings.go）：
+// folder / template 是仓库内路径，parent_id / template_id 是对应的页面 id，两种字段一致。
 type Daily struct {
 	Folder      string `json:"folder"`
 	Format      string `json:"format"`
 	Template    string `json:"template"`
 	OpenOnStart bool   `json:"open_on_start"`
+	ParentID    string `json:"parent_id,omitempty"`
+	TemplateID  string `json:"template_id,omitempty"`
 }
 
-// Tmpl 是模板设置。
+// Tmpl 是模板设置（真源 /api/templates/settings）。
 type Tmpl struct {
 	Folder     string `json:"folder"`
 	DateFormat string `json:"date_format"`
 	TimeFormat string `json:"time_format"`
+	ParentID   string `json:"parent_id,omitempty"`
 }
 
 // Remote 是托管绑定（§8.4）。

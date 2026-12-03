@@ -73,6 +73,7 @@ func (v *Vault) start(ctx context.Context) error {
 		v.log.Warn("打开仓库时对账失败", "err", err)
 	}
 	v.ensureProjected(ctx)
+	v.ProjectDailyTemplates(ctx) // 日记 / 模板设置：引擎为准，投影到 vault.json（老仓库先迁进引擎）
 	v.rd = newReader(v)
 	v.rd.start(!v.opts.NoWatch)
 	if deferred {

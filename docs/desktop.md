@@ -89,7 +89,7 @@ desktop.lock           单实例锁
 
 | 方法 | 参数 | 返回 / 说明 |
 |---|---|---|
-| `core.hello` | 同 Lemi（ui、ui_version、os_version、lang、theme、metrics、install_kind） | `{version, protocol: 1, data_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, updated?, update_error?}` |
+| `core.hello` | 同 Lemi（ui、ui_version、os_version、lang、theme、metrics、install_kind） | `{version, protocol: 1, data_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, update_enabled, updated?, update_error?}`（`install_kind` 另认 `appimage`，见 §16） |
 | `core.strings` / `core.icons` / `core.palette` / `core.set_theme` / `core.logs` / `core.shutdown` / `qr.encode` | 同 Lemi | 同 Lemi |
 | `core.settings.get` / `core.settings.set` | — / 部分字段 | 客户端设置（§14.7） |
 | `ws.list` | `{}` | `{workspaces: [Workspace], active}`；服务器工作区的 Workspace 带 `server: {seq, state, stage, user, username, error}`（与 `server.state` 事件同形） |
@@ -107,7 +107,7 @@ desktop.lock           单实例锁
 | `page.open` / `page.close` | `{ws, page}` | 实时订阅：云端工作区订阅这一页的块直推与在线状态（经 `api` 读页面时也自动订阅）；本地仓库的引擎消息本来就全部推给界面。不另设 `ws.sub` / `ws.subscribe` |
 | `presence.send` | `{ws, page, state}` | 发送在线状态（§9.5）；收到的 `presence` 消息带发送方的 `conn` |
 | `ws.send` | `{ws, type, data}` | 经实时连接发一条消息（同网页版 WebSocket 的 `{type, data}`）：`presence` 等同 `presence.send`，`client_tool_result`（§7.6）等交给本地引擎或服务器的实时连接；云端没连上回 `server_offline` |
-| `agent.watch` / `agent.unwatch` | `{ws, run_id, after?, conversation_id?}` | 订阅智能体一次运行的事件（读 `/api/agent/runs/{id}/events`），从 `after` 之后补发再实时推；事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}`，结束时 `data.type = "watch_end"`；运行不存在回 `not_found` |
+| `agent.watch` / `agent.unwatch` | `{ws, run_id, after?, conversation_id?}` | 订阅智能体一次运行的事件（读 `/api/agent/runs/{id}/events`），从 `after` 之后补发再实时推；逐条推送，不攒批：流式正文 `{type: "text", data: {id, text}}`、思考 `{type: "reasoning", data: {id, text}}` 的每一小段一到就推（`text` 是增量，界面拼接），界面不需要轮询；事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}`，结束时 `data.type = "watch_end"`；运行不存在回 `not_found` |
 | `api.save` | `{ws, path, query?, to, name?}` | `{path, size}`：把接口的二进制响应（例如导出 `/api/pages/{id}/export`）流式存到本机目录 `to`，不经 base64 |
 | `api` | `{ws, method, path, query?, body?, files?, via?: "auto"\|"local"\|"server"}` | 调用工作区的 REST 接口（就是 `docs/spec.md` 里网页版用的那一套）。返回 `{status, body, headers?}`。路由见 §4.3 |
 | `api.upload` | `{ws, local_path, page_id?, name?}` | 上传本机文件为附件，返回与 `POST /api/files` 相同的结构；本地仓库直接按附件设置复制进仓库（§6.5） |
@@ -338,6 +338,10 @@ updated: 2026-12-03T11:20:00+08:00
 ```
 
 - 每项设置都在客户端「设置 → 文件与链接 / 编辑器 / 日记 / 模板」里有原生界面，与 Obsidian 的对应设置一一对应（说明放 i 气泡）。
+- 日记 / 模板设置只有一个真源（模块 C 定）：**引擎的空间设置**（`/api/daily/settings`、`/api/templates/settings`，settings 表 `space:<空间>:daily` / `templates`，随引擎数据同步，网页版、托管后的服务器同一份）。`vault.json` 的 `daily` / `templates` 只是投影，字段为 `daily: {folder, format, template, open_on_start, parent_id, template_id}`、`templates: {folder, date_format, time_format, parent_id}`——`folder` / `template` 是仓库内路径（模板不带 `.md`），`parent_id` / `template_id` 是对应页面 id，两者始终一致；空 `folder` 表示仓库根。
+  - 读：`vault.settings.get` 先按引擎重算投影再返回；引擎设置变了（任一端改的、同步来的）或相关页面改名 / 移动后，核心自动重写 `vault.json` 的这两项。
+  - 写：`vault.settings.set` 里的 `daily` / `templates` 先写进引擎（给了 id 用 id；只给路径时按路径找页面，找不到回 `bad_request`），再投影；界面也可以直接调引擎接口，效果相同。直接手改 `vault.json` 的这两项不生效（下次投影覆盖）。
+  - 迁移：引擎里还没有设置、`vault.json` 里的路径都找得到时（老仓库第一次打开），先把 `vault.json` 的迁进引擎。新仓库默认是仓库根（与网页版默认一致），不再默认「日记 / 模板」文件夹。
 - `vault.json` 是这里唯一的可变文件（原子替换写）；它在同步盘上产生冲突副本时以较新的 `written_at` 为准并提示。
 
 ## 7. 本地引擎（桌面模式）
@@ -853,7 +857,7 @@ Selection（偏移一律 UTF-16）：
 ### 12.2 文案、图标、颜色
 
 - 文案：`internal/desktop/strings/{desktop,macos,windows,linux}.{zh-CN,en}.json`，做法同 Lemi §8.1（公共键放 desktop，平台专属放各自文件，生成器检查键齐全）。网页版已有的界面文案（`lemon-note-console/src/i18n`）是用词基准：同一个概念三端与网页版用同一个词。
-- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。实现只有一份：`internal/render/icons`（生成器读 icons.ts、`lucide.json` 子集与文件类型表；Lucide 与文件类型图标带 `sw: 2` 线宽，`icons.Draw` / `render.icon_bitmap` 照它画）；`core.icons {names?}` 另返回 `file_kinds`（扩展名 → 图标名）与 `default_file`。核心原来的 `internal/desktop/icons` 与 `core.palette` 实现已删除，颜色也只认 `render/theme`（与 `tokens.css` 逐项核对的测试在 `render/palette_css_test.go`）。
+- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。实现只有一份：`internal/render/icons`（生成器读 icons.ts、`lucide.json` 子集与文件类型表；Lucide 与文件类型图标带 `sw: 2` 线宽，`icons.Draw` / `render.icon_bitmap` 照它画）；`core.icons {names?}` 另返回 `file_kinds`（扩展名 → 图标名）与 `default_file`。白板工具与视图图标三端统一用下列名字（不直接写 Lucide 名字）：`wb:select`（选择箭头）、`wb:hand`（抓手）、`wb:rectangle`、`wb:diamond`、`wb:ellipse`、`wb:arrow`、`wb:line`、`wb:pen`（画笔）、`wb:text`、`wb:image`、`wb:eraser`（橡皮）、`view:fit`（适应窗口）、`view:fill`（放大到窗口）。核心原来的 `internal/desktop/icons` 与 `core.palette` 实现已删除，颜色也只认 `render/theme`（与 `tokens.css` 逐项核对的测试在 `render/palette_css_test.go`）。
 - 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
   - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
   - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
@@ -886,7 +890,7 @@ Selection（偏移一律 UTF-16）：
 | `md.parse` / `md.render` | | §4.2（模块 C / I） |
 
 - 缓存：`render.*`（除 `scene_svg` / `scene_png`）与 `code.tokens` 的结果按「方法名 + 原始参数 + 生效的主题、强调色、字体度量」的 SHA-256 缓存编码好的 JSON，LRU 总量 64 MB、单条超过 8 MB 不缓存；出错不缓存；`SetEnv` 换了字体度量时整体清空。客户端缓存目录 `render/`（LRU 256 MB）由核心另做；界面收到 Scene 后只保留可见区域的（§14.8）。
-- 实现补充（模块 C）：磁盘缓存 `<缓存目录>/render/<前两位>/<sha256>.json`，键同内存缓存（方法 + 参数 + 生效的主题、强调色、字体度量指纹），按最近使用（文件 mtime，命中时更新）淘汰到上限的 90%；进磁盘的是 `render.mermaid|graphviz|math|chart|chart_svg|mindmap|markdown|icon_bitmap`，白板、图谱、代码着色随编辑变化太快不进。`core.trim_memory` 调 `render.ClearCache()` 清内存缓存，磁盘缓存不动。核心空导入 `render/graphlink`，引擎的 `/api/graph`（本地仓库、云端副本、服务端同一个二进制）都带公共引擎的布局（`laid_out: true`）；`graph.get` 再给没带颜色的节点按类型上色（页面 `text-2`、局部图谱中心 `accent`、标签 `c-green`、附件 `c-orange`、未解析 `text-3`），参数可带 `theme` / `accent`。
+- 实现补充（模块 C）：磁盘缓存 `<缓存目录>/render/<前两位>/<sha256>.json`，键同内存缓存（方法 + 参数 + 生效的主题、强调色、字体度量指纹），按最近使用（文件 mtime，命中时更新）淘汰到上限的 90%；进磁盘的是 `render.mermaid|graphviz|math|chart|chart_svg|mindmap|markdown|icon_bitmap`，白板、图谱、代码着色随编辑变化太快不进。`core.trim_memory` 调 `render.ClearCache()` 清内存缓存，磁盘缓存不动。核心空导入 `render/graphlink`，引擎的 `/api/graph`（本地仓库、云端副本、服务端同一个二进制）都带公共引擎的布局（`laid_out: true`）；`graph.get` 再给没带颜色的节点按类型上色（页面 `text-2`、局部图谱中心 `accent`、标签 `c-green`、附件 `c-orange`、未解析 `text-3`），参数可带 `theme` / `accent`。节点另带 `label_zoom`（标签显示阈值）：缩放比例（屏幕逻辑像素 / 图谱坐标单位）≥ 它时才画标题，0 表示总是画。规则：节点 ≤ 40 个时全部为 0；否则局部图谱的中心与链接数最多的前 12 个为 0，其余按「平均每个节点占的边长 d = √(外框面积 / 节点数)，标题约 72 逻辑像素宽」算出基准 72 / d，再按链接数排名乘 0.5～1.5，越重要越早出现。三端照它画，不自己定策略。
 
 ### 12.4 绘制指令扩展
 
@@ -1169,6 +1173,22 @@ Selection（偏移一律 UTF-16）：
 
 内存（§14.8）
 - 资源计数种类：`page_view`、`block_view`、`text_view`、`scene`、`bitmap`、`bitmap_bytes`、`event`、`timer`、`window`、`tab`、`agent_store`，在「设置 → 关于 → 诊断」里显示，可开调用位置记录；位图缓存 LRU 64 MB，按显示尺寸解码，页面关闭时按页面令牌释放。
+### 14.10 macOS 界面落地约定（模块 F 实现补充）
+
+契约里没写死、macOS 端实现时定下的做法，Windows / Linux 端照此对齐：
+
+- **工程**：`lemon-note-desktop/macos`（SwiftPM，产品 LemonNote，最低 macOS 12，界面库 LemonNoteKit 默认 MainActor 隔离）；打包 `lemon-note-desktop/scripts/build-macos.sh`：arm64 + x86_64 通用二进制，核心放 `Contents/Helpers/lemon-note-core`，兜底文案放 `Contents/Resources/strings/`，Bundle ID `cn.lemonit.lemonnote.desktop`（与服务器带界面版 `LemonNote.app` 区分），DMG 名 `LemonNote-Desktop-<版本>-macos-universal.dmg`；有 `MACOS_SIGN_IDENTITY` 用证书签名，否则临时签名。图标按网页版 favicon 现画。
+- **文案**：`strings/macos.<语言>.json` 只放 macOS 专属的键（`mac.*`），扁平的「键 → 字符串」；网页版与 desktop 的键由核心合并下发，界面直接用（`settings.*`、`backup.*`、`desktop.*` 等）。
+- **edit.apply 结果的应用**：返回的 `blocks` 整体替换请求里 `before + blocks + after` 的窗口（按顶层块 id 对齐），`changed` 只用于决定哪些块要重新提交；没有 `blocks` 时按 `changed` / `removed` 原地替换。
+- **块提交**：`put` 一律带 `base_data`（上次确认的块内容）与 `base_seq`；返回的 `data` 作为新的已确认内容，与提交内容不同就把编辑器里的块原地换成它（组字中推迟）。
+- **在线状态偏移**：`anchor` / `head` 按 §15.1 口径换算（文本块开头 1 + UTF-16 码元 + 行内原子 1）；跨块时另带 `anchor_block`。页面频道用核心 `page.open` / `page.close`，发送用 `presence.send`；开发桥接（无核心二进制时）用 `ws.subscribe` / `ws.unsubscribe` / `ws.send`。
+- **命令 id**：菜单与快捷键设置用核心 `cmd.list` 的命名空间 id（`nav.quick_switch` 等）；用户改的快捷键按核心 id 存进客户端设置 `shortcuts`，界面内部另有别名表把它映射到自己的处理函数。核心命令表之外的客户端命令（复制链接、导入等）沿用界面 id。
+- **最近页面**：客户端设置 `ui.recent_<ws>`（最多 30 条，快速切换空查询时列出）；侧栏展开状态 `ui.expanded_<ws>`；当前空间 `ui.space_<ws>`；标签与分屏布局存 `layouts.<ws>`（`{root: 分屏树, active}`，每个标签 `{kind: page|graph|file|welcome, target, title, pinned, state: {scroll, sel}}`）。
+- **设置窗口**：左侧顶部是工作区选择（设置作用于所选工作区，不必是当前打开的），分组「本机」（外观、编辑器、快捷键、启动与窗口、关于）/「<工作区名>」（服务器：我的账号、安全、访问令牌、日记与模板、智能体、空间、工作区与同步；本地仓库：文件与链接、日记与模板、智能体（含模型与密钥）、工作区与同步、本机 MCP）/「系统管理」（服务器管理员：用户、系统设置、智能体与模型、备份、审计日志、运行状态，与网页版逐项一致）。日记与模板设置一律走 `/api/daily/settings`、`/api/templates/settings`（本地仓库同时把格式写进 `vault.json`）。
+- **外观即时生效**：强调色、主题只重画；密度、正文字体与字号、显示块把手、默认全宽会重建当前标签内容（保留滚动与选区）。缩放命令（`view.zoom_*`）在客户端改正文字号（12–24），不做整窗缩放。
+- **重内容兜底**：核心回 `not_implemented` / 绘制失败时，思维导图与白板由界面原生排版绘制并在界面里完成编辑（数据格式与操作参数与 `mindmap.edit` / `whiteboard.edit` 完全相同，编辑结果写回同样的块属性），其余重内容（公式、Mermaid、Graphviz、图表）显示源码与「这个构建不能绘制」提示；图谱在核心没有 `graph.get` 时先取 `GET /api/graph`，`laid_out: false` 时界面做一次简单力导向。
+- **视觉**：标签栏高 36，标签宽 120–220，激活标签与内容同底色、其余透明；面包屑超过 4 级时中间折叠成「…」（点开列出）；侧栏分节「书签（含分组）/ 分享给我 / 页面」，书签分组可新建、改名、删除、拖入；右侧面板宽 320 可拖；代码着色 8 类颜色取 Palette 的 syntax 表；设置窗口内容宽 600，行高 ≥ 28，说明一律放 i 气泡。白板工具图标暂用核心图标表里最接近的（选择 select、抓手 grip、矩形 checkbox、菱形 flowchart、椭圆 dot、画笔 edit、橡皮 close），核心图标表补上专用图标后替换。
+- **资源计数**：「设置 → 关于 → 资源计数」打开后每秒刷新：存活的页面视图、块视图、叶子文本视图、Scene、位图（张数与字节）、图谱、预览、编辑器窗口与进程内存；`--selftest-ui <目录>` 打开 / 关闭最大页面 50 次、切换工作区 20 次，前后内存差写进 `<目录>/report.json`。
 
 ### 14.10 Linux 实现约定（模块 H 的决定）
 
@@ -1252,7 +1272,23 @@ lemon-note/
 - 在线升级：照 Lemi §11.4（Ed25519 签名清单、后台下载、替换重启），签名私钥放仓库 Secrets，没配置时关闭在线升级。
 - 签名：macOS 有证书就签名公证，没有就临时签名；Windows 有证书就签。
 
-- 实现状态（模块 C）：在线升级在没有配置发布签名公钥的构建里关闭，`update.*` 回 `update_unavailable`（`extra.reason = "unsigned_build"`），`core.hello` 带 `update_enabled: false`；配置签名后再接 Lemi 的下载、验签与替换程序。
+- 在线升级实现说明（模块 C，`internal/selfupdate` + `internal/desktop/update*.go`；协议、字段、联网规则、错误码与界面流程照 Lemi §11.4，下面只写不同之处）：
+  - 签名与公钥：Release 附带 `SHA256SUMS` 与 `SHA256SUMS.sig`（Ed25519 签 `SHA256SUMS` 原始字节，内容是签名的标准 base64）。公钥构建时经 `-ldflags "-X github.com/LemonITCN/lemon-note/lemon-note-service/internal/selfupdate.releasePublicKey=<base64>"` 写入，`scripts/lib.sh` 的 `ln_ldflags` 在设置了 `LEMON_NOTE_RELEASE_PUBKEY` 时自动加上。CI：仓库 Secret `RELEASE_SIGNING_KEY`（32 字节种子的 base64，`go run ./internal/selfupdate/releasesign keygen <目录>` 生成）存在时，`cli`、`macos` 任务用 `releasesign pubkey` 算出公钥编进核心，`release` 任务用 `releasesign sign` 签出 `SHA256SUMS.sig` 一起上传；没配置时跳过。私钥用于正式发布后不要更换（换了以后旧客户端验不过新签名，只能手动下载）。
+  - 没有公钥的构建（本机开发版、没配 Secret 的 CI）：`update.check` / `update.download` / `update.apply` 一律回 `update_unavailable`（`extra.reason = "unsigned_build"`），不联网；`core.hello` 的 `update_enabled: false`（有公钥且不是移动模式时为 `true`）。移动模式下 `update.*` 回 `unsupported`。
+  - 版本：GitHub `LemonITCN/lemon-note` 版本列表里 `v*` 标签中版本号最大的正式版（草稿、预发布不算；CI 构建号版本 `0.1.0.42` 按数字段比较）。不接受降级与同版本。设置 `update_channel` 目前不起作用，自动检查只看 `check_update`。
+  - 安装包与安装方式（`install_kind` 新增 `appimage`；文件名与 `build.yml` 发布的一致，`<架构>` 为 `amd64` / `arm64`）：
+
+| install_kind | 安装包 | 安装办法 |
+|---|---|---|
+| `app_bundle` | `LemonNote-<版本>-macos-universal.dmg` | 挂载 DMG，拷出 `LemonNote.app`，代码签名须与当前 .app 同一签名身份，新核心 `Contents/Helpers/lemon-note-core version` 对得上，原子交换后 `open` 重新打开 |
+| `installer` | `LemonNote-<版本>-windows-<架构>-setup.exe` | 静默运行（Inno Setup 参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /LOG=…`），再打开 `LemonNote.exe` |
+| `portable` | `LemonNote-<版本>-windows-<架构>.zip` | 解压到程序目录旁的临时目录，须有 `LemonNote.exe` 与 `lemon-note-core.exe` 且新核心版本对，整目录交换后打开 |
+| `appimage` | `LemonNote-<版本>-linux-<架构>.AppImage` | 位置取 AppImage 运行时设的 `APPIMAGE`（核心在 `APPDIR` 下的相对路径经 `--core` 传给替换程序）；新文件拷到原文件旁，`--appimage-extract <核心路径>` 解出核心检查版本，再改名替换原 `.AppImage`，打开新的 |
+| `deb` | `lemon-note_<版本>_<架构>.deb` | 下载校验后给出 `sudo apt install '<路径>'`（没有 apt 时 `sudo dpkg -i`），`action: manual` |
+| `rpm` / `tarball` | 不发布 | `can_install: false`，`reason` 提示到官网下载 |
+
+  - 替换程序：`lemon-note-core desktop-update --data … --kind … --package … --sha256 … --version … --target … [--core …] --wait-pid <界面> --wait-pid <核心> [--relaunch …]`，由 `update.apply` 把核心拷到 `<数据目录>/update/helper-*/` 后独立启动（Unix 新会话、Windows 脱离控制台与作业对象）；同一时间只运行一个（`update/helper.lock`）。流程：等界面与核心退出（最多 10 分钟）→ 再核对 SHA-256、拒绝降级 → 按上表安装（检查都在临时目录里做，失败保留原程序）→ 写 `update/last.json`（`{ok, from, to, message, at}`，`message` 只有中文）→ 重新打开 → 删掉自己。日志 `<数据目录>/logs/update.log`。核心下次启动时读走 `last.json`，`core.hello` 带 `updated: {from, to, at}` 或 `update_error: {version, message, at}`，并清理用过的替换程序、半截文件与不比当前新的安装包。
+  - 下载进度：`update.download {op}` 发 `file.progress {op, done, total, finished?}`（最多每 100 毫秒一次）。
 
 ## 17. 自测与验收
 

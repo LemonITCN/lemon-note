@@ -157,6 +157,13 @@ func (g *engineGate) leave() {
 	}
 }
 
+// busy 还有进行中的请求（例如 agent.watch 的事件流）：空闲关闭跳过这样的引擎。
+func (g *engineGate) busy() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.n > 0
+}
+
 // shut 关门并等进行中的请求结束，最多等 timeout（读者一直不读完的流式响应不能把关闭卡死）。
 func (g *engineGate) shut(timeout time.Duration) {
 	g.mu.Lock()
