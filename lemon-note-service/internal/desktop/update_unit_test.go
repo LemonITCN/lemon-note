@@ -131,7 +131,7 @@ func TestParseDesignatedRequirement(t *testing.T) {
 func TestManualInstallCommand(t *testing.T) {
 	p := "/home/a/.local/share/lemon-note-desktop/update/it's LemonNote-Desktop-0.3.0-linux-x86_64.deb"
 	q := shellQuote(p)
-	if q != `'/home/a/.local/share/lemon-note-desktop/update/it'\''s lemon-note_0.3.0_amd64.deb'` {
+	if q != `'/home/a/.local/share/lemon-note-desktop/update/it'\''s LemonNote-Desktop-0.3.0-linux-x86_64.deb'` {
 		t.Fatalf("引号：%s", q)
 	}
 	for _, kind := range []string{installDeb, installRPM} {

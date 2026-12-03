@@ -506,10 +506,243 @@ jobs:
           path: lemon-note-mobile/build/android/LemonNote-*
           if-no-files-found: error
 
+  # ---------- 原生客户端（docs/desktop.md §16：资产 LemonNote-Desktop-<版本>-<平台>-<架构>.<扩展名>，与上面托盘版服务端的 LemonNote-<版本>-… 区分） ----------
+
+  desktop-macos:
+    name: 原生客户端 macOS（DMG）
+    needs: console
+    runs-on: macos-26
+    env:
+      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: lemon-note-service/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: console-dist
+          path: lemon-note-service/internal/web/dist
+      - name: 选用最新的正式版 Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i -E 'beta|rc' | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - name: 导入签名证书
+        if: env.MACOS_CERTIFICATE_P12 != ''
+        env:
+          IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          KC="$RUNNER_TEMP/sign.keychain-db"
+          KC_PASS="$(uuidgen)"
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+      - name: 发布签名公钥（配置了 RELEASE_SIGNING_KEY 时编进核心）
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            K="$(cd lemon-note-service && go run ./internal/selfupdate/releasesign pubkey)"
+            echo "LEMON_NOTE_RELEASE_PUBKEY=$K" >> "$GITHUB_ENV"
+            echo "已配置发布签名，公钥：${K}"
+          else
+            echo "没有配置 RELEASE_SIGNING_KEY：核心不带发布公钥，客户端在线升级关闭"
+          fi
+      - name: 构建 LemonNote.app（通用二进制，核心在 Contents/Helpers）与 DMG
+        run: |
+          export LEMON_NOTE_VERSION="$(scripts/version.sh)"
+          OUT="$PWD/out" lemon-note-desktop/scripts/build-macos.sh
+          V="${LEMON_NOTE_VERSION#v}"
+          test -s "out/LemonNote-Desktop-${V}-macos-universal.dmg"
+          APP="out/macos-desktop/LemonNote.app"
+          lipo -info "$APP/Contents/MacOS/LemonNote" "$APP/Contents/Helpers/lemon-note-core"
+          "$APP/Contents/Helpers/lemon-note-core" version
+          "$APP/Contents/Helpers/lemon-note-core" desktop --selftest
+      - name: 公证（证书与公证密钥都配置了才做）
+        if: env.APPLE_NOTARY_KEY_P8 != '' && env.MACOS_SIGN_IDENTITY != ''
+        # 公证要求安全时间戳；客户端打包脚本目前用 --timestamp=none 签名，公证失败时先不挡发布（只出警告）
+        continue-on-error: true
+        run: |
+          echo "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          V="$(scripts/version.sh)"
+          DMG="out/LemonNote-Desktop-${V#v}-macos-universal.dmg"
+          xcrun notarytool submit "$DMG" --key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait
+          xcrun stapler staple "$DMG"
+          rm -f "$RUNNER_TEMP/notary.p8"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-macos
+          path: out/LemonNote-Desktop-*.dmg
+          if-no-files-found: error
+
+  desktop-windows:
+    name: 原生客户端 Windows（x64、ARM64：安装包与免安装 zip）
+    needs: console
+    runs-on: windows-2025
+    env:
+      WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: lemon-note-service/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: console-dist
+          path: lemon-note-service/internal/web/dist
+      - name: 准备 Inno Setup 6
+        run: |
+          if ! command -v iscc >/dev/null 2>&1 && [ ! -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] && [ ! -x "/c/Program Files/Inno Setup 6/ISCC.exe" ]; then
+            choco install innosetup -y --no-progress
+          fi
+          dotnet --info | head -20
+      - name: 导入签名证书
+        if: env.WINDOWS_CERTIFICATE_PFX != ''
+        run: |
+          echo "$WINDOWS_CERTIFICATE_PFX" | base64 --decode > "$RUNNER_TEMP/cert.pfx"
+          echo "WINDOWS_CERT_FILE=$RUNNER_TEMP/cert.pfx" >> "$GITHUB_ENV"
+          echo "WINDOWS_CERT_PASSWORD=$WINDOWS_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
+      - name: 发布签名公钥（配置了 RELEASE_SIGNING_KEY 时编进核心）
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            K="$(cd lemon-note-service && go run ./internal/selfupdate/releasesign pubkey)"
+            echo "LEMON_NOTE_RELEASE_PUBKEY=$K" >> "$GITHUB_ENV"
+            echo "已配置发布签名，公钥：${K}"
+          else
+            echo "没有配置 RELEASE_SIGNING_KEY：核心不带发布公钥，客户端在线升级关闭"
+          fi
+      - name: 构建（核心按架构交叉编译 + net48 界面 + Inno Setup，单元测试）
+        run: OUT="$PWD/out" lemon-note-desktop/scripts/build-windows.sh --arch all --installer --test
+      - name: 检查产物（核心能运行、四个包齐全）
+        run: |
+          V="$(scripts/version.sh)"
+          V="${V#v}"
+          for a in x64 arm64; do
+            test -s "out/LemonNote-Desktop-${V}-windows-${a}-portable.zip"
+            test -s "out/LemonNote-Desktop-${V}-windows-${a}-setup.exe"
+          done
+          "out/LemonNote-Desktop-${V}-windows-x64/lemon-note-core.exe" version
+          "out/LemonNote-Desktop-${V}-windows-x64/lemon-note-core.exe" desktop --selftest
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows
+          path: |
+            out/LemonNote-Desktop-*-portable.zip
+            out/LemonNote-Desktop-*-setup.exe
+          if-no-files-found: error
+
+  desktop-linux:
+    name: 原生客户端 Linux (${{ matrix.arch }})
+    needs: console
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: lemon-note-service/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: console-dist
+          path: lemon-note-service/internal/web/dist
+      - name: 发布签名公钥（配置了 RELEASE_SIGNING_KEY 时编进核心）
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            K="$(cd lemon-note-service && go run ./internal/selfupdate/releasesign pubkey)"
+            echo "LEMON_NOTE_RELEASE_PUBKEY=$K" >> "$GITHUB_ENV"
+            echo "已配置发布签名，公钥：${K}"
+          else
+            echo "没有配置 RELEASE_SIGNING_KEY：核心不带发布公钥，客户端在线升级关闭"
+          fi
+      - name: 构建 deb、rpm、tar.gz、AppImage
+        # 打包脚本归 Linux 客户端模块（lemon-note-desktop/scripts/build-linux.sh）；它进 main 之前这一步只提示、不出资产
+        run: |
+          S=lemon-note-desktop/scripts/build-linux.sh
+          if [ ! -f "$S" ]; then
+            echo "::notice::还没有 Linux 原生客户端的打包脚本（${S}），跳过"
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential pkg-config libgtk-4-dev rpm >/dev/null
+          OUT="$PWD/out" bash "$S"
+          V="$(scripts/version.sh)"
+          V="${V#v}"
+          for e in deb rpm tar.gz; do
+            test -s "out/LemonNote-Desktop-${V}-linux-${{ matrix.arch }}.${e}"
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-linux-${{ matrix.arch }}
+          path: |
+            out/LemonNote-Desktop-*.deb
+            out/LemonNote-Desktop-*.rpm
+            out/LemonNote-Desktop-*.tar.gz
+            out/LemonNote-Desktop-*.AppImage
+          if-no-files-found: ignore
+
+  ios:
+    name: iOS / iPadOS（未签名构建检查，不出资产）
+    needs: console
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: lemon-note-service/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: console-dist
+          path: lemon-note-service/internal/web/dist
+      - name: 选用最新的正式版 Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i -E 'beta|rc' | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+      - name: 核心 xcframework、共享逻辑包测试、真机与模拟器 SDK 构建
+        run: |
+          lemon-note-mobile/scripts/build-ios.sh Release
+          test -d lemon-note-mobile/build/DerivedData/Build/Products/Release-iphoneos/LemonNote.app
+          test -d lemon-note-mobile/build/DerivedData/Build/Products/Release-iphonesimulator/LemonNote.app
+
   release:
     name: 发布
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [test, test-db, cli, macos, windows, linux-gui, docker, android]
+    needs: [test, test-db, cli, macos, windows, linux-gui, docker, android, desktop-macos, desktop-windows, desktop-linux, ios]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -533,7 +766,8 @@ jobs:
           V="$(scripts/version.sh)"
           if [ "$GITHUB_REF_TYPE" = tag ]; then TAG="$GITHUB_REF_NAME"; else TAG="v$V"; fi
           mkdir -p out
-          for d in cli macos windows linux-gui-amd64 linux-gui-arm64 android; do
+          for d in cli macos windows linux-gui-amd64 linux-gui-arm64 android desktop-macos desktop-windows desktop-linux-x86_64 desktop-linux-aarch64; do
+            [ -d "art/$d" ] || continue
             find "art/$d" -maxdepth 1 -type f ! -name SHA256SUMS ! -name SHA256SUMS.sig -exec cp {} out/ \;
           done
           (cd out && sha256sum * > SHA256SUMS)
@@ -549,6 +783,24 @@ jobs:
           PREV="$(git describe --tags --abbrev=0 "$GITHUB_SHA^" 2>/dev/null || true)"
           {
             echo "## 下载"
+            echo
+            echo "### 桌面客户端（原生界面：本地仓库、连接服务器、离线可用）"
+            echo
+            echo "| 用途 | 系统 | 文件 |"
+            echo "|---|---|---|"
+            D="LemonNote-Desktop-${V#v}"
+            row "macOS 安装包" "macOS 12 及以上，Apple 芯片 / Intel 通用" "${D}-macos-universal.dmg"
+            row "Windows 安装包" "Windows 10 / 11，x64" "${D}-windows-x64-setup.exe"
+            row "Windows 安装包" "Windows 11，ARM64" "${D}-windows-arm64-setup.exe"
+            row "Windows 免安装" "Windows 10 / 11，x64" "${D}-windows-x64-portable.zip"
+            row "Windows 免安装" "Windows 11，ARM64" "${D}-windows-arm64-portable.zip"
+            for la in x86_64 aarch64; do
+              row "Linux deb" "${la}" "${D}-linux-${la}.deb"
+              row "Linux rpm" "${la}" "${D}-linux-${la}.rpm"
+              row "Linux 解压版" "${la}" "${D}-linux-${la}.tar.gz"
+              row "Linux AppImage" "${la}" "${D}-linux-${la}.AppImage"
+            done
+            row "安卓" "Android 8.0 及以上" "LemonNote-Android-${V#v}.apk"
             echo
             echo "### 带界面版（个人电脑推荐：托盘常驻，状态窗口里看地址、启停服务、换数据目录）"
             echo
