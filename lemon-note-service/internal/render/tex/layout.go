@@ -216,6 +216,9 @@ func (l *layouter) resolveColor(c string) string {
 	if c == errColor {
 		return l.danger
 	}
+	if v, ok := cssColors[strings.ToLower(c)]; ok {
+		c = v
+	}
 	rgba, ok := scene.ParseColor(c)
 	if !ok {
 		return l.color

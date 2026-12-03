@@ -114,6 +114,9 @@ func (p *parser) expect(text string, consume bool) {
 		if got == "EOF" {
 			got = "结尾"
 		}
+		if text == "EOF" {
+			fail(p.fetch().pos, "多余的 "+got)
+		}
 		fail(p.fetch().pos, "这里应该是 "+text+"，实际是 "+got)
 	}
 	if consume {
