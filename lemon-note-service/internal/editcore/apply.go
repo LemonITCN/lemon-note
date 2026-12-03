@@ -79,18 +79,18 @@ type SideEffect struct {
 	// 文件后上传，结果写回 block）、upload（粘贴 / 拖入的文件：上传 file 后写回 block）、edit_node（打开原子块的
 	// 编辑器）、move_to_page（把 blocks 追加到 page_id 页面末尾）、duplicate_page（复制 page_id 页面，新页面 id 写回
 	// block 的 pageId）。
-	Kind   string    `json:"kind"`
-	Block  string    `json:"block,omitempty"`
-	Leaf   *int      `json:"leaf,omitempty"`
-	PageID string    `json:"page_id,omitempty"`
-	Title  string    `json:"title,omitempty"`
-	Accept string    `json:"accept,omitempty"`
-	Picker string    `json:"picker,omitempty"`
-	File   *FileRef  `json:"file,omitempty"`
-	Blocks []Node    `json:"blocks,omitempty"`
-	Range  *Range    `json:"range,omitempty"`
-	Attr   string    `json:"attr,omitempty"`
-	Then   string    `json:"then,omitempty"`
+	Kind   string   `json:"kind"`
+	Block  string   `json:"block,omitempty"`
+	Leaf   *int     `json:"leaf,omitempty"`
+	PageID string   `json:"page_id,omitempty"`
+	Title  string   `json:"title,omitempty"`
+	Accept string   `json:"accept,omitempty"`
+	Picker string   `json:"picker,omitempty"`
+	File   *FileRef `json:"file,omitempty"`
+	Blocks []Node   `json:"blocks,omitempty"`
+	Range  *Range   `json:"range,omitempty"`
+	Attr   string   `json:"attr,omitempty"`
+	Then   string   `json:"then,omitempty"`
 	// Data 是粘贴 HTML 里的 data: 图片地址（upload 时由界面解码上传）。
 	Data string `json:"data,omitempty"`
 }
@@ -128,7 +128,7 @@ type Result struct {
 	// Changed 是结果里内容有变化或新建的块 id（按结果顺序）；顺序变化由界面比较 id 序列得出。
 	Changed []string `json:"changed"`
 	// Removed 是窗口里被删掉的块 id。
-	Removed []string `json:"removed"`
+	Removed []string  `json:"removed"`
 	Sel     Selection `json:"sel"`
 	// Marks 不为空时是光标处继续输入应使用的标记（例如切换了加粗、拆块后延续格式）。
 	Marks *[]Mark `json:"marks,omitempty"`

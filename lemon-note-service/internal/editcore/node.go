@@ -127,10 +127,10 @@ func setOf(xs ...string) map[string]bool {
 	return m
 }
 
-func isList(t string) bool     { return t == tBulletList || t == tOrderedList || t == tTaskList }
-func isItem(t string) bool     { return t == tListItem || t == tTaskItem }
+func isList(t string) bool      { return t == tBulletList || t == tOrderedList || t == tTaskList }
+func isItem(t string) bool      { return t == tListItem || t == tTaskItem }
 func isTextblock(t string) bool { return textblockTypes[t] }
-func isCell(t string) bool     { return t == tTableCell || t == tTableHeader }
+func isCell(t string) bool      { return t == tTableCell || t == tTableHeader }
 
 // isAtom 判断块是不是原子块（没有可编辑内容）：同步块引用（sourceId 非空）也算。
 func isAtom(n *Node) bool {

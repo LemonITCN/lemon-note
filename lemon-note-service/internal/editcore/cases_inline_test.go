@@ -137,7 +137,7 @@ var _ = addCases(
 		args: `{"blocks":[{"type":"paragraph","content":[{"type":"text","text":"X","marks":[{"type":"bold"}]}]}],"inline":true}`, want: "a**X**ǀb"},
 	vcase{name: "paste/into_item", desc: "列表项里粘多行：后面的行成为同级新项", md: "- aǀ", cmd: "paste", args: `{"text":"x\ny"}`, want: "- ax\n- yǀ"},
 	vcase{name: "paste/files", desc: "粘贴文件：按类型插入占位块，每个文件一个 upload", md: "ǀ", cmd: "paste",
-		args: `{"files":[{"name":"a.png","mime":"image/png","token":"t1"},{"name":"b.pdf","mime":"application/pdf","size":10,"token":"t2"}]}`,
+		args:    `{"files":[{"name":"a.png","mime":"image/png","token":"t1"},{"name":"b.pdf","mime":"application/pdf","size":10,"token":"t2"}]}`,
 		wantSel: "node:n2/0", ids: "b1 n2", check: wantUpload(2, false)},
 	vcase{name: "paste/blocks_selection", desc: "块选择时粘贴：替换选中块", md: "a\n\nb", sel: "blocks:2", cmd: "paste", args: `{"text":"x\ny"}`, want: "a\n\nx\n\nyǀ"},
 	vcase{name: "paste/markdown_mention", desc: "增强 Markdown 的提及标签也解析", md: "ǀ", cmd: "paste", args: `{"text":"<mention-page id=\"p1\">T</mention-page> hi\n\nnext"}`,

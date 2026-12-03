@@ -462,4 +462,3 @@ func (e *ed) deleteTable(tblP path) error {
 	e.caretNear(cp, idx)
 	return nil
 }
-
