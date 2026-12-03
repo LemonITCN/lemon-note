@@ -514,6 +514,49 @@ Change：
 - 差异最小性测试：随机编辑后 `ApplyJSON` 产生的元素数量 = 真实插入字数。
 - 性能：1 万字的块，单次本地按键 < 0.2 ms；合并 1000 个增量 < 50 ms；编码后大小不超过物化 JSON 的 3 倍（不含墓碑时）。
 
+### 10.6 Go 接口（`internal/crdt`）
+
+```go
+type ReplicaID string                     // 10 位小写 base32；GenesisReplica = "0000000000"
+func NewReplicaID() ReplicaID
+type Clock struct{ Lamport uint64 }       // 文档内 lamport，Doc 自己维护
+type Delta []byte                         // 编码后的增量；len == 0 表示没有变化
+type Anchor struct{ Elem string `json:"e"`; After bool `json:"a,omitempty"` } // 元素 id "<lamport>.<副本>" + 侧
+type Stats struct{ Elements, Visible, Tombstones, Formats, Registers, Pending, Bytes int; MinDelSeq, MaxSeq, Epoch uint64 }
+var ErrEpoch error                        // 增量与文档纪元 / 起源不一致
+
+func New() *Doc                                           // 空文档（新建块用：New + ApplyJSON，增量可推送）
+func FromPM(pm json.RawMessage) (*Doc, error)             // 旧数据确定性生成（§10.4），全部 s = 1
+func Decode(b []byte) (*Doc, error)                       // 也接受 DeltaSince(0) 的输出
+func (d *Doc) Encode() []byte
+func (d *Doc) Materialize() (json.RawMessage, error)
+func (d *Doc) MaterializeAt(s uint64) (json.RawMessage, error)
+func (d *Doc) ApplyJSON(rep ReplicaID, pm json.RawMessage) (Delta, error)
+func (d *Doc) ApplyJSONAt(rep ReplicaID, base uint64, pm json.RawMessage) (Delta, error) // §9.7 三方合并
+func (d *Doc) ApplyText(rep ReplicaID, leaf, from, to int, text string) (Delta, error)
+func (d *Doc) ApplyTextMarks(rep ReplicaID, leaf, from, to int, text string, marks json.RawMessage) (Delta, error)
+func (d *Doc) ApplyDelta(delta Delta) error               // 幂等、可交换
+func (d *Doc) Merge(o *Doc) error
+func (d *Doc) DeltaSince(s uint64) Delta                  // s 之后（含未编号）的全部内容；s = 0 全部
+func (d *Doc) PendingDelta() Delta                        // 未编号的全部内容
+func (d *Doc) AssignSeq(next func() uint64)               // 每次最多调用一次 next，同批共用一个序号
+func (d *Doc) MaxSeq() uint64
+func (d *Doc) Clock() Clock
+func (d *Doc) Epoch() uint64
+func (d *Doc) Genesis() uint64                            // 起源指纹，只有指纹相同的文档之间能交换增量
+func (d *Doc) AnchorAt(leaf, offset int) Anchor
+func (d *Doc) Resolve(a Anchor) (leaf, offset int)        // 元素未到达时 (-1, -1)
+func (d *Doc) Stats() Stats
+func (d *Doc) Clone() *Doc
+func Compact(d *Doc) (*Doc, error)                        // 新纪元，确定性
+func Rebase(old, fresh *Doc, rep ReplicaID) (Delta, error) // 纪元变化时迁移本地未推改动
+func TextLeaves(pm json.RawMessage) ([][]int, error)      // §10.3 叶子编号对应的子节点路径
+```
+
+- Doc 不是并发安全的，调用方加锁。
+- **叶子编号**（ApplyText、AnchorAt、editcore 的 Selection.leaf 共用）：物化结果里 paragraph、heading、toggleTitle、codeBlock（以及内容是行内节点的未知类型）按文档顺序编号；根本身是文本块时它就是 0 号。mermaid / graphviz / mathBlock 的文本属性不计入。行内节点（mention、mathInline、hardBreak）各占 1 个 UTF-16 单位。
+- **新建块**用 `New()` 再 `ApplyJSON`（得到可推送的增量）；**旧数据**（没有 crdt 列）两端各自 `FromPM(data)`，起源指纹相同才能交换增量，不同则 ApplyDelta 返回 ErrEpoch，此时以服务器的整份 CRDT 为准再用 Rebase 迁移本地改动。
+
 ## 11. 编辑语义（`internal/editcore`，核心提供，三端共用）
 
 原生界面自己处理「在一个文本块里打字、选择、输入法」，其余所有编辑行为由核心的纯函数决定，三端行为因此完全一致：
