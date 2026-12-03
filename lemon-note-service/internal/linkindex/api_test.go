@@ -189,6 +189,19 @@ func TestLinksAndTags(t *testing.T) {
 	if ns := lg["nodes"].([]any); len(ns) != 2 {
 		t.Fatalf("局部图谱应只有自己和周报：%v", ns)
 	}
+	// 只看某页面下：周报下面没有子页面，只剩它自己
+	sub := e.page("子页", src)
+	_ = sub
+	ug := e.ok("GET", "/api/graph?under="+src, nil)
+	if ns := ug["nodes"].([]any); len(ns) != 2 {
+		t.Fatalf("只看某页面下应只有它和子页面：%v", ns)
+	}
+	pg := e.ok("GET", `/api/graph?page=`+target+`&pinned={"`+target+`":[10,20]}`, nil)
+	for _, n := range pg["nodes"].([]any) {
+		if m := n.(map[string]any); m["id"] == target && (m["x"] != 10.0 || m["y"] != 20.0) {
+			t.Fatalf("固定位置没生效：%v", m)
+		}
+	}
 	// 别人看不到
 	if c, _ := e.call(e.bob, "GET", "/api/links/"+target, nil); c != 404 {
 		t.Fatalf("无权页面应 404：%d", c)

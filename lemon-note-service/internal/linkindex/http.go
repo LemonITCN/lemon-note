@@ -22,13 +22,15 @@ import (
 //	GET /api/links/{page}             反向链接、出链、未链接提及
 //	GET /api/tags?space=              标签树与计数
 //	GET /api/tags/{tag}/pages?space=  带某标签（含子标签）的页面；标签里有 / 时用 ?tag=
-//	GET /api/graph?space=&page=&depth=&show_tags=&show_attachments=&show_unresolved=&show_orphans=&tags=
+//	GET /api/graph?space=&under=&page=&depth=&show_tags=&show_attachments=&show_unresolved=&show_orphans=&tags=&pinned=&w=&h=
+//	POST /api/graph?同上 带 {"pinned": {id: [x, y]}}
 func (ix *Index) Mount(ws *web.Server, r chi.Router) {
 	r.Get("/api/links/{page}", ws.H(func(w http.ResponseWriter, r *http.Request) error { return ix.handleLinks(ws, w, r) }))
 	r.Get("/api/tags", ws.H(func(w http.ResponseWriter, r *http.Request) error { return ix.handleTags(ws, w, r) }))
 	r.Get("/api/tags/pages", ws.H(func(w http.ResponseWriter, r *http.Request) error { return ix.handleTagPages(ws, w, r) }))
 	r.Get("/api/tags/{tag}/pages", ws.H(func(w http.ResponseWriter, r *http.Request) error { return ix.handleTagPages(ws, w, r) }))
 	r.Get("/api/graph", ws.H(func(w http.ResponseWriter, r *http.Request) error { return ix.handleGraph(ws, w, r) }))
+	r.Post("/api/graph", ws.H(func(w http.ResponseWriter, r *http.Request) error { return ix.handleGraph(ws, w, r) }))
 }
 
 // settle 等后台索引追上（最多 2 秒），让刚写入的内容马上能查到。
@@ -464,6 +466,7 @@ type Graph struct {
 // GraphOptions 是图谱筛选条件（§12.9）。
 type GraphOptions struct {
 	Space           string
+	Under           string // 只看某页面下（含它自己与子孙），对应「文件夹」筛选
 	Page            string // 局部图谱的中心页面
 	Depth           int
 	Tags            []string
@@ -499,7 +502,7 @@ func (ix *Index) BuildGraph(ctx context.Context, o GraphOptions, canRead func(st
 			return v
 		}
 		pm, ok := ix.cat.Page(id)
-		v := ok && pm.TrashedAt == 0 && canRead(id)
+		v := ok && pm.TrashedAt == 0 && canRead(id) && (o.Under == "" || ix.cat.IsDescendant(id, o.Under))
 		pageOK[id] = v
 		return v
 	}
@@ -662,6 +665,13 @@ func (ix *Index) BuildGraph(ctx context.Context, o GraphOptions, canRead func(st
 	if Layout != nil {
 		Layout(g, o)
 		g.LaidOut = true
+	} else {
+		// 没有布局函数时至少把用户拖过的节点放在原位
+		for i := range g.Nodes {
+			if p, ok := o.Pinned[g.Nodes[i].ID]; ok {
+				g.Nodes[i].X, g.Nodes[i].Y = p[0], p[1]
+			}
+		}
 	}
 	return g, nil
 }
@@ -715,6 +725,26 @@ func (ix *Index) handleGraph(ws *web.Server, w http.ResponseWriter, r *http.Requ
 	o.Height, _ = strconv.ParseFloat(q.Get("h"), 64)
 	if t := q.Get("tags"); t != "" {
 		o.Tags = strings.Split(t, ",")
+	}
+	if u := q.Get("under"); u != "" {
+		if _, err := ws.NeedPage(r, u, model.RoleViewer); err != nil {
+			return err
+		}
+		o.Under = u
+	}
+	// pinned：{节点 id: [x, y]}，拖动过的节点固定在这个位置重新布局（§12.9）；GET 用查询参数，节点多时用 POST 体
+	if pj := q.Get("pinned"); pj != "" {
+		if err := json.Unmarshal([]byte(pj), &o.Pinned); err != nil {
+			return web.Bad("pinned 格式不对")
+		}
+	}
+	if r.Method == http.MethodPost {
+		var body struct {
+			Pinned map[string][2]float64 `json:"pinned"`
+		}
+		if err := web.ReadJSONLimit(r, &body, 4<<20); err == nil && body.Pinned != nil {
+			o.Pinned = body.Pinned
+		}
 	}
 	if o.Page != "" {
 		if _, err := ws.NeedPage(r, o.Page, model.RoleViewer); err != nil {
