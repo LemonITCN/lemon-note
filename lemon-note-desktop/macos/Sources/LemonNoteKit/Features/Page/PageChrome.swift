@@ -208,7 +208,7 @@ final class PageHeaderView: FlippedView, NSTextViewDelegate {
             let b = TextButton(tr(k == "icon" ? "page.addIcon" : (k == "cover" ? "page.addCover" : "mac.page.addProperty")), icon: icon)
             b.font = Theme.font(13)
             b.color = Palette.color("text-3")
-            b.onClick = { [weak self] in self?.action(k, from: b) }
+            b.onClick = { [weak self, weak b] in if let b { self?.action(k, from: b) } }
             b.isHidden = true
             addSubview(b)
             actions.append(b)
@@ -217,7 +217,7 @@ final class PageHeaderView: FlippedView, NSTextViewDelegate {
             let b = TextButton(tr(l))
             b.font = Theme.font(12)
             b.hoverColor = Palette.color("bg-elev")
-            b.onClick = { [weak self] in self?.coverAction(k, from: b) }
+            b.onClick = { [weak self, weak b] in if let b { self?.coverAction(k, from: b) } }
             b.isHidden = true
             addSubview(b)
             coverButtons.append(b)

@@ -36,6 +36,16 @@ nonisolated public final class ResourceCounter: @unchecked Sendable {
         return Double(info.phys_footprint) / 1_048_576
     }
 
+    /// 堆上正在使用的字节（所有 malloc 区）。
+    public static func heapInUseMB() -> Double {
+        var st = malloc_statistics_t()
+        malloc_zone_statistics(nil, &st)
+        return Double(st.size_in_use) / 1_048_576
+    }
+
+    /// 把空闲的堆页还给系统（「释放内存」与自测量内存前用；不影响正在使用的对象）。
+    public static func relieve() { malloc_zone_pressure_relief(nil, 0) }
+
     /// 诊断里显示的文本。
     public func report() -> String {
         let c = snapshot()
@@ -44,7 +54,7 @@ nonisolated public final class ResourceCounter: @unchecked Sendable {
             let extra = (b[k] ?? 0) > 0 ? String(format: "  (%.1f MB)", Double(b[k]!) / 1_048_576) : ""
             return "\(k): \(c[k]!)\(extra)"
         }
-        lines.append(String(format: "memory: %.1f MB", ResourceCounter.footprintMB()))
+        lines.append(String(format: "memory: %.1f MB (heap in use %.1f MB)", ResourceCounter.footprintMB(), ResourceCounter.heapInUseMB()))
         return lines.joined(separator: "\n")
     }
 }

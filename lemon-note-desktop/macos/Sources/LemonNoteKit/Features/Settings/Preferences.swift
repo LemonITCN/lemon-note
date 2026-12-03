@@ -931,6 +931,8 @@ final class AboutPrefsPage: PrefsPage {
             let r = try await Core.shared.call("core.trim_memory", ["level": "normal"])
             _ = r
             BitmapCache.shared.clear()
+            SceneCache.shared.clear()
+            ResourceCounter.relieve()
         }
     }
 

@@ -81,6 +81,15 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
     }
     deinit { ResourceCounter.shared.dec("text_view") }
 
+    /// 释放文字系统：自建的 NSTextStorage 与 NSLayoutManager 互相引用（实测关掉页面后整套留在内存里，§14.8），
+    /// 视图不再使用时把布局管理器从存储上拿下来，打破循环。不能在 deinit 里做（会对正在释放的视图建弱引用而崩溃），
+    /// 由持有它的 BlockView 在丢弃叶子时（重建、释放、自身释放）调用。
+    func disposeTextSystem() {
+        guard let ts = textStorage, let lm = layoutManager else { return }
+        ts.delegate = nil
+        ts.removeLayoutManager(lm)
+    }
+
     // MARK: 内容
 
     /// 设置内容（不触发变化通知）。

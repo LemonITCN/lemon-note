@@ -270,22 +270,59 @@ final class LoginSheet: FormSheet {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var setup = false
+    private var qrView: NSView?
+
     private func submit() {
         Task {
             do {
-                if mfa {
-                    _ = try await Core.shared.call("server.mfa", ["ws": JSON(ws.id), "code": JSON(code.stringValue)])
+                var r: JSON
+                if setup {
+                    r = try await Core.shared.call("server.totp_confirm", ["ws": JSON(ws.id), "code": JSON(code.stringValue)])
+                } else if mfa {
+                    r = try await Core.shared.call("server.mfa", ["ws": JSON(ws.id), "code": JSON(code.stringValue)])
                 } else {
-                    let r = try await Core.shared.call("server.login", ["ws": JSON(ws.id), "username": JSON(user.stringValue), "password": JSON(pass.stringValue)])
-                    if r["mfa_required"].boolValue {
-                        mfa = true
-                        code.isHidden = false
-                        message.show(tr("login.mfaTitle"), kind: "info")
-                        window?.makeFirstResponder(code)
-                        return
-                    }
+                    r = try await Core.shared.call("server.login", ["ws": JSON(ws.id), "username": JSON(user.stringValue), "password": JSON(pass.stringValue)])
                 }
+                // 核心按阶段返回：totp 要输入验证码；totp_setup 是管理员要求先绑定两步验证（扫码后输入验证码）
+                switch r["stage"].string ?? (r["mfa_required"].boolValue ? "totp" : "done") {
+                case "totp":
+                    mfa = true
+                    code.isHidden = false
+                    message.show(tr("desktop.server.totp_hint"), kind: "info")
+                    window?.makeFirstResponder(code)
+                    return
+                case "totp_setup":
+                    setup = true
+                    let t = try await Core.shared.call("server.totp_setup", ["ws": JSON(ws.id)])
+                    let sec = NSTextField.label(t["secret"].str, font: Theme.mono(11.5), color: .secondaryLabelColor)
+                    sec.isSelectable = true
+                    let box = vstack([NSTextField.wrapping(tr("desktop.server.totp_setup_desc"), font: Theme.smallFont, color: .secondaryLabelColor, width: 380),
+                                      QRView(t["qr"], side: 170), sec], spacing: 8, align: .centerX)
+                    qrView?.removeFromSuperview()
+                    qrView = box
+                    stack.insertArrangedSubview(box, at: max(0, stack.arrangedSubviews.firstIndex(of: code) ?? 0))
+                    code.isHidden = false
+                    code.stringValue = ""
+                    message.show(tr("desktop.server.totp_setup"), kind: "info")
+                    window?.makeFirstResponder(code)
+                    return
+                default: break
+                }
+                let codes = r["recovery_codes"].stringArray
                 close()
+                if !codes.isEmpty {
+                    let a = NSAlert()
+                    a.messageText = tr("desktop.server.recovery_codes")
+                    let l = NSTextField.label(codes.joined(separator: "\n"), font: Theme.mono(13))
+                    l.isSelectable = true
+                    l.maximumNumberOfLines = 0
+                    l.sizeToFit()
+                    a.accessoryView = l
+                    a.addButton(withTitle: tr("common.copy"))
+                    a.addButton(withTitle: tr("common.done"))
+                    if await Dialogs.run(a, in: nil) == .alertFirstButtonReturn { Clipboard.copy(codes.joined(separator: "\n")) }
+                }
                 await Workspaces.shared.reload()
                 try await Workspaces.shared.activate(ws.id)
             } catch let e as CoreError where e.code == "tls_untrusted" {

@@ -12,7 +12,13 @@ enum SelfTest {
         exit(2)
     }
 
-    static func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
+    /// 等待；先投一个空事件：无界面自测时没有用户事件，事件循环的自动释放池一直不排空，会把内存差算大（真实使用中每个事件都会排空）
+    static func wait(_ seconds: Double) async {
+        if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+            NSApp.postEvent(e, atStart: false)
+        }
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+    }
 
     /// 等到条件成立（最多 timeout 秒）。
     static func until(_ timeout: Double, _ cond: () -> Bool) async -> Bool {
@@ -135,6 +141,42 @@ enum SelfTest {
 
     // MARK: 内存与资源（§14.8）
 
+    /// 调试：LEMON_NOTE_TEST_HEAP=1 时用系统 heap 工具把本进程的堆按类型统计写到文件（找泄漏用）。
+    static func heapDump(_ path: String) {
+        guard ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_HEAP"] != nil else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/heap")
+        p.arguments = ["-s", String(ProcessInfo.processInfo.processIdentifier)]
+        FileManager.default.createFile(atPath: path, contents: nil)
+        p.standardOutput = FileHandle(forWritingAtPath: path)
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
+        // LEMON_NOTE_TEST_TRACE=<类名>：取该类最后一个实例，用 leaks --traceTree 打出谁引用着它
+        if let cls = ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_TRACE"], path.hasSuffix("after.txt") {
+            let pid = String(ProcessInfo.processInfo.processIdentifier)
+            func runTool(_ exe: String, _ args: [String]) -> String {
+                let q = Process()
+                q.executableURL = URL(fileURLWithPath: exe)
+                q.arguments = args
+                let pipe = Pipe()
+                q.standardOutput = pipe
+                q.standardError = FileHandle.nullDevice
+                try? q.run()
+                let d = pipe.fileHandleForReading.readDataToEndOfFile()
+                q.waitUntilExit()
+                return String(decoding: d, as: UTF8.self)
+            }
+            let addrs = runTool("/usr/bin/heap", ["-addresses=" + cls, pid]).split(separator: "\n").compactMap { l -> String? in
+                guard let r = l.range(of: "0x[0-9a-f]+", options: .regularExpression) else { return nil }
+                return String(l[r])
+            }
+            var out = "addresses: \(addrs.count)\n"
+            for a in addrs.suffix(3) { out += runTool("/usr/bin/leaks", ["--traceTree=" + a, pid]) + "\n-----\n" }
+            try? out.write(toFile: path.replacingOccurrences(of: "after.txt", with: "trace.txt"), atomically: true, encoding: .utf8)
+        }
+    }
+
     static func run(outDir: String, window w: MainWindowController) async {
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         w.window?.setContentSize(NSSize(width: 1320, height: 840))
@@ -160,7 +202,10 @@ enum SelfTest {
         w.workbench.closeActiveTab()
         await wait(1)
         autoreleasepool {}
+        heapDump(outDir + "/heap-before.txt")
+        ResourceCounter.relieve()
         let base = ResourceCounter.footprintMB()
+        let baseHeap = ResourceCounter.heapInUseMB()
         let baseCounts = ResourceCounter.shared.snapshot()
         let t0 = Date()
         let rounds = Int(ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_ROUNDS"] ?? "50") ?? 50
@@ -178,11 +223,14 @@ enum SelfTest {
             if i % 10 == 9 { log("open/close \(i + 1)/\(rounds)  mem \(String(format: "%.1f", ResourceCounter.footprintMB())) MB") }
         }
         await wait(2)
+        heapDump(outDir + "/heap-after.txt")
+        ResourceCounter.relieve()
         let after = ResourceCounter.footprintMB()
+        let afterHeap = ResourceCounter.heapInUseMB()
         let afterCounts = ResourceCounter.shared.snapshot()
         report["open_close"] = ["page": JSON(big), "times": JSON(rounds), "seconds": JSON(Date().timeIntervalSince(t0)), "mem_before_mb": JSON(base), "mem_after_mb": JSON(after),
-                                "mem_diff_mb": JSON(after - base), "counts_before": JSON(baseCounts.mapValues { JSON($0) }), "counts_after": JSON(afterCounts.mapValues { JSON($0) })]
-        log(String(format: "open/close ×50: %.1f → %.1f MB (差 %.1f MB)", base, after, after - base))
+                                "mem_diff_mb": JSON(after - base), "heap_before_mb": JSON(baseHeap), "heap_after_mb": JSON(afterHeap), "heap_diff_mb": JSON(afterHeap - baseHeap), "counts_before": JSON(baseCounts.mapValues { JSON($0) }), "counts_after": JSON(afterCounts.mapValues { JSON($0) })]
+        log(String(format: "open/close ×%d: 内存 %.1f → %.1f MB (差 %.1f MB)，堆 %.1f → %.1f MB (差 %.1f MB)", rounds, base, after, after - base, baseHeap, afterHeap, afterHeap - baseHeap))
         // 切换工作区 20 次：只有一个工作区时先在临时目录建一个小仓库当第二个（自测夹具，测完从列表移除）
         var temp = ""
         if Workspaces.shared.items.count < 2 {
@@ -202,15 +250,19 @@ enum SelfTest {
         }
         for i in 0..<2 { await round(i + 1) }   // 热身：两个工作区各打开一次
         await wait(1)
+        ResourceCounter.relieve()
         let wbase = ResourceCounter.footprintMB()
+        let wbaseHeap = ResourceCounter.heapInUseMB()
         for i in 0..<20 {
             await round(i + 1)
         }
         await wait(2)
+        ResourceCounter.relieve()
         let wafter = ResourceCounter.footprintMB()
-        report["switch_ws"] = ["times": 20, "workspaces": JSON(wsIDs.count), "mem_before_mb": JSON(wbase), "mem_after_mb": JSON(wafter), "mem_diff_mb": JSON(wafter - wbase),
+        let wafterHeap = ResourceCounter.heapInUseMB()
+        report["switch_ws"] = ["times": 20, "workspaces": JSON(wsIDs.count), "mem_before_mb": JSON(wbase), "mem_after_mb": JSON(wafter), "mem_diff_mb": JSON(wafter - wbase), "heap_diff_mb": JSON(wafterHeap - wbaseHeap),
                                "counts_after": JSON(ResourceCounter.shared.snapshot().mapValues { JSON($0) })]
-        log(String(format: "switch ws ×20: %.1f → %.1f MB (差 %.1f MB)", wbase, wafter, wafter - wbase))
+        log(String(format: "switch ws ×20: 内存 %.1f → %.1f MB (差 %.1f MB)，堆差 %.1f MB", wbase, wafter, wafter - wbase, wafterHeap - wbaseHeap))
         if !temp.isEmpty {
             try? await Workspaces.shared.activate(firstID)
             _ = try? await Core.shared.call("ws.remove", ["ws": JSON(temp), "delete_files": false])

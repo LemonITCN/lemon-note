@@ -49,7 +49,10 @@ final class BlockView: FlippedView {
         ResourceCounter.shared.inc("block_view")
     }
     required init?(coder: NSCoder) { fatalError() }
-    deinit { ResourceCounter.shared.dec("block_view") }
+    deinit {
+        ResourceCounter.shared.dec("block_view")
+        MainActor.assumeIsolated { leaves.forEach { $0.disposeTextSystem() } }
+    }
 
     /// 节点结构签名：结构没变时只就地更新文本，正在编辑的文本视图不动（保持光标与输入法）。
     private static func signature(_ n: JSON) -> String {
@@ -113,7 +116,7 @@ final class BlockView: FlippedView {
 
     private func rebuild() {
         let focusedPath = (window?.firstResponder as? LeafTextView).flatMap { v in leaves.contains(v) ? (v.leafIndex, v.selectedRange()) : nil }
-        leaves.forEach { $0.removeFromSuperview(); $0.host = nil }
+        leaves.forEach { $0.removeFromSuperview(); $0.host = nil; $0.disposeTextSystem() }
         atoms.forEach { $0.view.releaseResources(); $0.view.removeFromSuperview() }
         leaves.removeAll()
         atoms.removeAll()
@@ -533,7 +536,7 @@ final class BlockView: FlippedView {
     func atomResized() { measuredWidth = -1; ctx?.requestRelayout(self) }
 
     func releaseAll() {
-        leaves.forEach { $0.host = nil; $0.removeFromSuperview() }
+        leaves.forEach { $0.host = nil; $0.removeFromSuperview(); $0.disposeTextSystem() }
         atoms.forEach { $0.view.releaseResources(); $0.view.removeFromSuperview() }
         leaves.removeAll()
         atoms.removeAll()
