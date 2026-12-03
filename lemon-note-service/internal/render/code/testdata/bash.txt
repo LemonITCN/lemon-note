@@ -1,0 +1,2 @@
+#!/bin/bash
+for f in *.md; do echo "处理 $f"; done # 循环

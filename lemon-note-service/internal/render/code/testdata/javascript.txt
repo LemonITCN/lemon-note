@@ -1,0 +1,5 @@
+const add = (a, b) => a + b; // 加法
+export default function main() {
+  let s = `模板 ${add(1, 2.5)}`;
+  return s ?? null;
+}

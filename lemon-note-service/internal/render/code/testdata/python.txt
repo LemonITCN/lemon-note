@@ -1,0 +1,5 @@
+@dataclass
+class 用户:
+    name: str = "张三"  # 姓名
+    def greet(self, n=3):
+        return f"hi {self.name}" * n
