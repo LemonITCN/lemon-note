@@ -31,15 +31,48 @@ enum SelfTest {
     }
 
     /// 把视图渲染成 PNG（离屏，§17：不用截屏工具）。
-    static func png(_ v: NSView, to path: String, dark: Bool = false) {
-        let app = NSAppearance(named: dark ? .darkAqua : .aqua)
-        v.window?.appearance = app
-        v.appearance = app
+    /// 切换应用外观（同用户在设置里改外观：走 Theme 的统一入口），等重内容按新主题重新排版
+    static func setTheme(dark: Bool) async {
+        Theme.applyAppearance(dark ? "dark" : "light")
+        await wait(2.5)
+    }
+
+    /// 把视图渲染成 PNG（离屏，§17：不用截屏工具）。按应用当前外观画，不单独改窗口外观（否则重内容与页面主题不一致）。
+    static func png(_ v: NSView, to path: String) {
         v.layoutSubtreeIfNeeded()
         v.displayIfNeeded()
         guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
-        app?.performAsCurrentDrawingAppearance { v.cacheDisplay(in: v.bounds, to: rep) }
+        NSApp.effectiveAppearance.performAsCurrentDrawingAppearance { v.cacheDisplay(in: v.bounds, to: rep) }
         if let d = rep.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: path)) }
+    }
+
+    /// 按顺序在深 / 浅色下各出一张（LEMON_NOTE_SHOT_ORDER=dark-first 时先深后浅），结束时回到浅色
+    static func shotBoth(_ v: NSView, _ base: String) async {
+        let darkFirst = ProcessInfo.processInfo.environment["LEMON_NOTE_SHOT_ORDER"] == "dark-first"
+        for dark in darkFirst ? [true, false] : [false, true] {
+            await setTheme(dark: dark)
+            png(v, to: base + (dark ? "-dark.png" : ".png"))
+        }
+        if darkFirst == false { await setTheme(dark: false) }
+    }
+
+    /// 主题一致性断言：可见的重内容块的排版结果与当前主题一致（浅色：文字 / 主色偏深、背景偏浅；深色相反）
+    static func themeCheck(_ w: MainWindowController, dark: Bool) -> JSON {
+        guard let e = w.workbench.activePage?.editor else { return ["ok": false, "error": "no editor"] }
+        var bad: [JSON] = []
+        var checked = 0
+        func visit(_ v: NSView) {
+            if let h = v as? SceneHolder, let sc = h.scene, v.window != nil {
+                checked += 1
+                let ink = sc.inkLuminance(), bg = sc.backgroundLuminance()
+                let inkOK = ink.map { dark ? $0 > 0.45 : $0 < 0.55 } ?? true
+                let bgOK = bg.map { dark ? $0 < 0.5 : $0 > 0.5 } ?? true
+                if !inkOK || !bgOK { bad.append(["view": JSON(String(describing: type(of: v))), "ink": JSON(Double(ink ?? -1)), "bg": JSON(Double(bg ?? -1))]) }
+            }
+            v.subviews.forEach(visit)
+        }
+        visit(e)
+        return ["ok": JSON(bad.isEmpty && checked > 0), "dark": JSON(dark), "checked": JSON(checked), "bad": .array(bad)]
     }
 
     static func activateFirst(_ w: MainWindowController) async -> Bool {
@@ -77,8 +110,7 @@ enum SelfTest {
         for (i, id) in list.enumerated() {
             w.workbench.openPage(id)
             await wait(2.5)
-            png(root, to: "\(outDir)/page-\(i + 1).png")
-            png(root, to: "\(outDir)/page-\(i + 1)-dark.png", dark: true)
+            await shotBoth(root, "\(outDir)/page-\(i + 1)")
             log("page \(id) → page-\(i + 1).png")
             // LEMON_NOTE_SHOT_SCROLL=n：再往下滚 n 屏各出一张（看长页面下方的重内容）
             if let n = Int(ProcessInfo.processInfo.environment["LEMON_NOTE_SHOT_SCROLL"] ?? ""), let pv = w.workbench.activePage,
@@ -90,8 +122,7 @@ enum SelfTest {
                     sv.contentView.scroll(to: NSPoint(x: 0, y: y))
                     sv.reflectScrolledClipView(sv.contentView)
                     await wait(2)
-                    png(root, to: "\(outDir)/page-\(i + 1)-s\(k).png")
-                    png(root, to: "\(outDir)/page-\(i + 1)-s\(k)-dark.png", dark: true)
+                    await shotBoth(root, "\(outDir)/page-\(i + 1)-s\(k)")
                 }
                 sv.contentView.scroll(to: .zero)
             }
@@ -133,7 +164,7 @@ enum SelfTest {
                     }
                     c.fit()
                     await wait(1)
-                    if let v = wb.window?.contentView { png(v, to: "\(outDir)/whiteboard.png"); png(v, to: "\(outDir)/whiteboard-dark.png", dark: true) }
+                    if let v = wb.window?.contentView { await shotBoth(v, "\(outDir)/whiteboard") }
                     wb.close()
                 case "prefs":
                     // 设置窗口逐页出图（离屏）
@@ -226,6 +257,32 @@ enum SelfTest {
         w.workbench.closeActiveTab()
         await wait(0.5)
         guard let big = await bigPage() else { fail("no page"); return }
+        // 主题一致性断言：深 → 浅 → 深，各在页首和页尾抽查可见重内容（LEMON_NOTE_TEST_THEME_PAGE，缺省用最大页面）
+        var themeResults: [JSON] = []
+        var themeOK = true
+        let themePage = ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_THEME_PAGE"] ?? big
+        w.workbench.openPage(themePage, newTab: true)
+        await wait(2)
+        if let e = w.workbench.activePage?.editor, let sv = e.enclosingScrollView {
+            for dark in [true, false, true] {
+                await setTheme(dark: dark)
+                for bottomPos in [false, true] {
+                    let y = bottomPos ? max(0, (sv.documentView?.frame.height ?? 0) - sv.contentView.bounds.height) : 0
+                    sv.contentView.scroll(to: NSPoint(x: 0, y: y))
+                    sv.reflectScrolledClipView(sv.contentView)
+                    await wait(2)
+                    var r = themeCheck(w, dark: dark)
+                    r["at"] = JSON(bottomPos ? "bottom" : "top")
+                    if !r["ok"].boolValue && r["checked"].intValue > 0 { themeOK = false }
+                    log("theme \(r.encoded())")
+                    themeResults.append(r)
+                }
+            }
+        }
+        Theme.applyAppearance(ClientSettings.shared.theme)
+        await wait(1)
+        w.workbench.closeActiveTab()
+        await wait(0.5)
         // 滚到底断言：最大页面，另加 LEMON_NOTE_TEST_BOTTOM_PAGES 列出的页面（例如重内容展示页）
         var bottom: [JSON] = []
         var bottomOK = true
@@ -314,11 +371,12 @@ enum SelfTest {
             try? FileManager.default.removeItem(atPath: (NSTemporaryDirectory() as NSString).appendingPathComponent("lemon-note-selftest-vault"))
         }
         report["bottom_check"] = .array(bottom)
-        let pass = (after - base) < 10 && (wafter - wbase) < 10 && bottomOK
+        report["theme_check"] = .array(themeResults)
+        let pass = (after - base) < 10 && (wafter - wbase) < 10 && bottomOK && themeOK
         report["pass"] = JSON(pass)
         report["missing_strings"] = JSON(Array(L10n.missing).sorted())
         try? report.pretty().write(toFile: outDir + "/report.json", atomically: true, encoding: .utf8)
-        log(pass ? "PASS" : (bottomOK ? "FAIL（内存差超过 10 MB）" : "FAIL（滚到底时视口里没有块 / 最后一个块不在视口内）"))
+        log(pass ? "PASS" : (!themeOK ? "FAIL（重内容与当前主题不一致）" : bottomOK ? "FAIL（内存差超过 10 MB）" : "FAIL（滚到底时视口里没有块 / 最后一个块不在视口内）"))
         exit(pass ? 0 : 1)
     }
 }

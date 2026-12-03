@@ -27,6 +27,7 @@ public enum Palette {
         accentName = n
         cache.removeAll()
         changed.emit()
+        Theme.styleDidChange()
     }
 
     private static func flatten(_ j: JSON, _ prefix: String, _ out: inout [String: JSON]) {

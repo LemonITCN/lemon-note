@@ -105,11 +105,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         Palette.load(light: await light ?? [:], dark: await dark ?? [:])
         Palette.setAccent(st.accent)
         Theme.applyAppearance(st.theme)
-        // 外观变了告诉核心（之后的绘制指令按新主题出）
-        Theme.changed.on(self) { Task { _ = try? await Core.shared.call("core.set_theme", ["theme": JSON(Theme.isDark ? "dark" : "light"), "metrics": Metrics.current()]) } }
-        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { Theme.changed.emit() }
-        }
+        // 外观、强调色变化统一走 Theme.styleDidChange（set_theme → 清缓存 → 可见内容重画）
+        Theme.startObserving()
+        Theme.styleDidChange(force: true)
         st.changed.on(self) {
             Palette.setAccent(st.accent)
             Theme.applyAppearance(st.theme)

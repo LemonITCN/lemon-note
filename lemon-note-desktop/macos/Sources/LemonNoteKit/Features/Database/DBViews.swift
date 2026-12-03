@@ -774,6 +774,7 @@ final class DBChartView: FlippedView, DBBody {
         self.dv = dv
         super.init(frame: .zero)
         ResourceCounter.shared.inc("db_body")
+        Theme.changed.on(self) { [weak self] in self?.reload() }
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { ResourceCounter.shared.dec("db_body") }

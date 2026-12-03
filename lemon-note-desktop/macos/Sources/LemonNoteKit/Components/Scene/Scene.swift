@@ -80,6 +80,36 @@ public final class Scene {
     }
 
     public var isEmpty: Bool { nodes.isEmpty }
+
+    /// 自测用：场景里文字与填充颜色的相对亮度中位数（文字优先；没有文字时取填充），判断按哪个主题排的
+    public func inkLuminance() -> CGFloat? {
+        var text: [CGFloat] = [], fill: [CGFloat] = []
+        func lum(_ c: CGColor) -> CGFloat? {
+            guard let s = c.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil), let p = s.components, p.count >= 3 else { return nil }
+            if p.count >= 4, p[3] < 0.3 { return nil }
+            return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+        }
+        func walk(_ list: [Node]) {
+            for n in list {
+                switch n.kind {
+                case .group(let kids, _, _, _, _): walk(kids)
+                case .text(let t): if let l = lum(t.color) { text.append(l) }
+                case .path, .glyph: if let f = n.fill, case .color(let c) = f, let l = lum(c) { fill.append(l) }
+                default: break
+                }
+            }
+        }
+        walk(nodes)
+        let arr = (text.isEmpty ? fill : text).sorted()
+        return arr.isEmpty ? nil : arr[arr.count / 2]
+    }
+
+    /// 背景色亮度（没有背景时 nil）
+    public func backgroundLuminance() -> CGFloat? {
+        guard let b = background, let s = b.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil), let p = s.components, p.count >= 3 else { return nil }
+        if p.count >= 4, p[3] < 0.3 { return nil }
+        return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+    }
     public var is3D: Bool { camera.isObject }
 
     // MARK: 解析

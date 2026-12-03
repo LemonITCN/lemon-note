@@ -248,7 +248,7 @@ final class InlineAtomCell: NSTextAttachmentCell {
     let style: LeafStyle
     private var cachedSize: NSSize?
     /// 行内公式的绘制指令（核心 render.math 异步给）
-    var scene: Scene?
+    var scene: Scene? { didSet { cachedSize = nil } }
     weak var hostView: NSView?
 
     init(node: JSON, style: LeafStyle) {
