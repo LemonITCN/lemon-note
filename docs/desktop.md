@@ -1044,6 +1044,7 @@ Selection（偏移一律 UTF-16）：
 - 智能体运行事件用 `agent.watch {ws, run_id, after}`，事件经 `ws.event` 的 `run_event` 到达，`watch_end` 后运行还没结束就按最后的 `seq` 重新订阅；核心没有这个方法时每秒拉一次会话。
 - 登录按 `server.login` 返回的 `stage` 走：`totp` → `server.mfa`；`totp_setup` → `server.totp_setup` 取密钥与二维码（核心编好的 `qr` 原生绘制）→ `server.totp_confirm`，完成后显示恢复码；`device_name` 传计算机名。
 - 书签用 §15.1 最终口径 `/api/bookmarks`、`/api/bookmark-groups`（target 写 `page_id` / `block_id`），第一次 404 时退回 `/api/favorites`；日记与模板设置用 `/api/daily/settings`、`/api/templates/settings`，上级页面与模板用页面选择器选；`tz` 传 IANA 名（.NET Framework 没有转换函数，界面内置常用时区表，表外按整点偏移给 `Etc/GMT±N`）。
+- 未链接的提及一键链接照 §15.1 在界面里做：取那一页，在匹配的块里把第一处标题或别名（不在代码、链接、代码块里）换成页面提及，带 `base_version` / `base_seq` / `base_data` 经块操作接口提交。
 - 块提交按 §9.7 / §15.1 带 `base_version`、`base_seq` 与 `base_data`（块账本里记的上次确认内容），确认后以响应的 `data` 为准；`edit.text` 细粒度输入不受影响。
 - 命令 id 用界面自带的表（`app.*`、`page.*`、`tab.*`、`pane.*`、`nav.*`、`view.*`、`right.*`、`daily.*`、`template.*`、`graph.open`、`agent.toggle`、`sidebar.toggle`、`editor.replace` 等），`cmd.list` 里 id 对得上的用核心的名字与默认快捷键覆盖。
 - `edit.apply` 回 `not_implemented` 时，块级操作（在下面添加、删除、复制、上下移动、移到某处、粘贴纯文本与文件）在界面里做简化处理并照常提交，同时轻提示一次「核心还不支持」；文本内命令不做本地兜底。

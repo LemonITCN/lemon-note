@@ -353,3 +353,30 @@ public class TimeZoneTests
         Xunit.Assert.Equal("Europe/Berlin", LemonNote.TimeZones.ToIana("Europe/Berlin", System.TimeSpan.Zero));
     }
 }
+
+public class MentionLinkTests
+{
+    [Xunit.Fact]
+    public void ReplacesFirstPlainOccurrence()
+    {
+        var block = (LemonNote.JObj)LemonNote.Json.Parse("{\"type\":\"paragraph\",\"attrs\":{\"id\":\"b1\"},\"content\":[{\"type\":\"text\",\"text\":\"Alpha\",\"marks\":[{\"type\":\"code\"}]},{\"type\":\"text\",\"text\":\"see alpha notes\",\"marks\":[{\"type\":\"bold\"}]}]}")!;
+        var r = LemonNote.MentionLink.Apply(block, "p9", "Alpha", new[] { "Alpha" });
+        Xunit.Assert.NotNull(r);
+        var c = (LemonNote.JArr)r!["content"]!;
+        Xunit.Assert.Equal(4, c.Count);
+        Xunit.Assert.Equal("Alpha", ((LemonNote.JObj)c[0]!).Str("text"));
+        Xunit.Assert.Equal("see ", ((LemonNote.JObj)c[1]!).Str("text"));
+        Xunit.Assert.Equal("mention", ((LemonNote.JObj)c[2]!).Str("type"));
+        Xunit.Assert.Equal("p9", ((LemonNote.JObj)c[2]!).Obj("attrs")!.Str("id"));
+        Xunit.Assert.Equal(" notes", ((LemonNote.JObj)c[3]!).Str("text"));
+        // 原块不变
+        Xunit.Assert.Equal(2, ((LemonNote.JArr)block["content"]!).Count);
+    }
+
+    [Xunit.Fact]
+    public void ReturnsNullWhenOnlyInLinksOrCode()
+    {
+        var block = (LemonNote.JObj)LemonNote.Json.Parse("{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Alpha\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"x\"}}]}]}")!;
+        Xunit.Assert.Null(LemonNote.MentionLink.Apply(block, "p9", "Alpha", new[] { "Alpha" }));
+    }
+}

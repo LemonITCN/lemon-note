@@ -258,7 +258,24 @@ internal sealed class RightPanel : Border
         {
             try
             {
-                await Api.Post(p.Ws, $"/api/links/{p.PageId}/link", Json.O("page", pageId, "block", u.Str("block")));
+                // §15.1：取那一页，在块里把第一处标题或别名换成页面提及，带合并基准经块操作接口提交
+                var doc = await Api.Get(p.Ws, $"/api/pages/{pageId}");
+                var rows = doc.ArrOrEmpty("blocks").Objs().ToList();
+                var blockId = u.Str("block");
+                var me = store.Page(p.PageId);
+                var label = me?.DisplayTitle ?? p.Title;
+                var texts = new List<string> { u.Str("text"), label }.Concat(me?.Raw.Strs("aliases") ?? new List<string>()).ToList();
+                JObj? row = null, changed = null;
+                foreach (var b in rows.OrderBy(b => b.Str("id") == blockId ? 0 : 1))
+                {
+                    if (b["data"] is not JObj data) continue;
+                    if ((changed = MentionLink.Apply(data, p.PageId, label, texts)) != null) { row = b; break; }
+                }
+                if (row == null || changed == null) { Refresh(true); return; }
+                var op = Json.O("op", "put", "id", row.Str("id"), "type", changed.Str("type", row.Str("type")), "data", changed, "position", row.Str("position"),
+                    "base_version", row.Long("version"), "base_data", row["data"]);
+                if (row.Long("seq") > 0) op["base_seq"] = row.Long("seq");
+                await Api.Post(p.Ws, $"/api/pages/{pageId}/ops", Json.O("ops", Json.A(op)));
                 Refresh(true);
             }
             catch (Exception e) { Toast.Error(e); }
