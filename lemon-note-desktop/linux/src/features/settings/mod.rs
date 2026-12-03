@@ -163,7 +163,7 @@ pub fn open(page: Option<&str>) {
     }
     win.present();
     // 别让第一个可选中的文字（版本号等）拿到焦点被全选
-    win.set_focus(None::<&gtk::Widget>);
+    gtk::prelude::GtkWindowExt::set_focus(&win, None::<&gtk::Widget>);
 }
 
 fn rebuild_nav(selected: &str) {
