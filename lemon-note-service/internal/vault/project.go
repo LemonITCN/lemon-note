@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/datadir"
@@ -45,6 +46,8 @@ type projector struct {
 	busy    sync.Mutex // 一次只跑一个 flush
 	// lastErr 最近一次写出失败（界面在仓库状态里显示）
 	lastErr error
+	// settingsDirty 日记 / 模板设置变了（投影回 vault.json）
+	settingsDirty atomic.Bool
 }
 
 func newProjector(v *Vault) *projector {
@@ -82,6 +85,11 @@ func (p *projector) onCommit(c store.Commit) {
 		case "db_views":
 			if db, _ := op.Row["database_id"].(string); db != "" {
 				p.dbDirty[db] = true
+				marked = true
+			}
+		case "settings":
+			if strings.HasSuffix(op.ID, ":daily") || strings.HasSuffix(op.ID, ":templates") {
+				p.settingsDirty.Store(true)
 				marked = true
 			}
 		}
@@ -159,11 +167,15 @@ func (p *projector) flush(ctx context.Context) {
 	p.busy.Lock()
 	defer p.busy.Unlock()
 	dirty, dbDirty, all := p.take()
-	if !all && len(dirty) == 0 && len(dbDirty) == 0 {
-		return
-	}
 	v := p.v
 	if v.svc == nil {
+		return
+	}
+	if p.settingsDirty.Swap(false) || len(dirty) > 0 {
+		// 日记 / 模板设置变了，或页面改名移动了：重算 vault.json 里的路径（在放开 fsMu 之后做）
+		defer v.ProjectDailyTemplates(ctx)
+	}
+	if !all && len(dirty) == 0 && len(dbDirty) == 0 {
 		return
 	}
 	v.fsMu.Lock()

@@ -338,6 +338,10 @@ updated: 2026-12-03T11:20:00+08:00
 ```
 
 - 每项设置都在客户端「设置 → 文件与链接 / 编辑器 / 日记 / 模板」里有原生界面，与 Obsidian 的对应设置一一对应（说明放 i 气泡）。
+- 日记 / 模板设置只有一个真源（模块 C 定）：**引擎的空间设置**（`/api/daily/settings`、`/api/templates/settings`，settings 表 `space:<空间>:daily` / `templates`，随引擎数据同步，网页版、托管后的服务器同一份）。`vault.json` 的 `daily` / `templates` 只是投影，字段为 `daily: {folder, format, template, open_on_start, parent_id, template_id}`、`templates: {folder, date_format, time_format, parent_id}`——`folder` / `template` 是仓库内路径（模板不带 `.md`），`parent_id` / `template_id` 是对应页面 id，两者始终一致；空 `folder` 表示仓库根。
+  - 读：`vault.settings.get` 先按引擎重算投影再返回；引擎设置变了（任一端改的、同步来的）或相关页面改名 / 移动后，核心自动重写 `vault.json` 的这两项。
+  - 写：`vault.settings.set` 里的 `daily` / `templates` 先写进引擎（给了 id 用 id；只给路径时按路径找页面，找不到回 `bad_request`），再投影；界面也可以直接调引擎接口，效果相同。直接手改 `vault.json` 的这两项不生效（下次投影覆盖）。
+  - 迁移：引擎里还没有设置、`vault.json` 里的路径都找得到时（老仓库第一次打开），先把 `vault.json` 的迁进引擎。新仓库默认是仓库根（与网页版默认一致），不再默认「日记 / 模板」文件夹。
 - `vault.json` 是这里唯一的可变文件（原子替换写）；它在同步盘上产生冲突副本时以较新的 `written_at` 为准并提示。
 
 ## 7. 本地引擎（桌面模式）
