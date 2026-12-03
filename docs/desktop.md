@@ -861,7 +861,7 @@ Selection（偏移一律 UTF-16）：
 - 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
   - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
   - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
-  - 代码着色 `syntax.keyword|string|number|comment|function|type|operator|punct`（§12.6），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
+  - 代码着色 `syntax.keyword|string|number|comment|function|type|variable|operator|punct`（§12.6，颜色与网页版 editor.css 的 hljs 配色逐项一致：type 同 `.hljs-type` 用关键字色，variable 同 `.hljs-built_in` / `.hljs-variable`，operator / punct 网页版不着色取正文色 `text`；`render/syntax_css_test.go` 核对），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
 
 ### 12.3 方法清单
 
@@ -919,7 +919,7 @@ Selection（偏移一律 UTF-16）：
 
 ### 12.6 代码着色
 
-- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
+- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 9 类：`keyword`、`string`、`number`、`comment`、`function`（含类名）、`type`（类型关键字）、`variable`（内置名、变量，原来归在 type 里，第三轮拆出）、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
 - 归类以网页版 hljs 配色为准：hljs 的 keyword / literal / type 同色 → `keyword`；title / function / section / 标签名 → `function`；built_in / variable 与类名、类型关键字 → `type`；string、属性名、JSON / YAML 的键、diff 新增行 → `string`；number 与预处理（hljs meta）→ `number`；comment → `comment`。
 - 语言名：先按网页版 lowlight common 集合（37 种）的名字与别名表认（例如 `js` `ts` `golang` `c#` `yml` `toml` `html` `svg`），认出来的就是网页版会着色的语言；网页版不认识的名字再交给 chroma 自己的表（原生端多着色一些语言，例如 dockerfile，网页版显示为纯文本）；`text` / `plaintext` 与不认识的不着色。超过 512 KB 的代码不着色。
 

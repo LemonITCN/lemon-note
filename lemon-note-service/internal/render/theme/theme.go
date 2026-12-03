@@ -83,7 +83,7 @@ var light = Theme{
 	Bg: "#ffffff", BgAlt: "#f8f8f7", BgHover: "#37352f0f",
 	SuccessSoft: "#2f8a5b1f", DangerSoft: "#d44c471a", WarningSoft: "#c27c0e21",
 	Syntax: map[string]string{
-		"keyword": "#b5408a", "type": "#7b5bd6", "function": "#2f6fde", "string": "#2f8a5b", "number": "#c05a17",
+		"keyword": "#b5408a", "type": "#b5408a", "variable": "#7b5bd6", "function": "#2f6fde", "string": "#2f8a5b", "number": "#c05a17",
 		"comment": "#9a9994", "operator": "#2b2b2a", "punct": "#2b2b2a",
 	},
 	Series:  []string{"#5470c6", "#91cc75", "#fac858", "#ee6666", "#73c0de", "#3ba272", "#fc8452", "#9a60b4", "#ea7ccc"},
@@ -117,7 +117,7 @@ var dark = Theme{
 	Bg: "#191919", BgAlt: "#202020", BgHover: "#ffffff0e",
 	SuccessSoft: "#4fb37f24", DangerSoft: "#e66a6424", WarningSoft: "#e0a53a24",
 	Syntax: map[string]string{
-		"keyword": "#e480c2", "type": "#b39af0", "function": "#7aa7f0", "string": "#7ccf9f", "number": "#f0a46b",
+		"keyword": "#e480c2", "type": "#e480c2", "variable": "#b39af0", "function": "#7aa7f0", "string": "#7ccf9f", "number": "#f0a46b",
 		"comment": "#73726e", "operator": "#e6e6e3", "punct": "#e6e6e3",
 	},
 	Series:  []string{"#4992ff", "#7cffb2", "#fddd60", "#ff6e76", "#58d9f9", "#05c091", "#ff8a45", "#8d48e3", "#dd79ff"},
