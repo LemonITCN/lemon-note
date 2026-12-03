@@ -99,7 +99,12 @@ final class SourceSceneAtom: AtomBase, NSTextViewDelegate {
         guard !src.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { scene = nil; error = ""; block?.atomResized(); needsDisplay = true; return }
         Task { [weak self] in
             guard let self else { return }
-            let (sc, raw) = await SceneCache.shared.render(self.method, self.params())
+            var p = self.params()
+            // 数据库来源的图表：先经引擎取 ECharts option 再交给核心排版（§12，render.chart）
+            if self.method == "render.chart", p["data"]["source"]["kind"].str == "database" {
+                p["option"] = (try? await API.post("/api/charts/query", p["data"]))?["option"] ?? .null
+            }
+            let (sc, raw) = await SceneCache.shared.render(self.method, p)
             guard my == self.seq else { return }
             self.scene = sc
             self.unavailable = raw["error"]["code"].str == "render_unavailable"
@@ -332,9 +337,8 @@ final class WhiteboardAtom: AtomBase {
         Task { [weak self] in
             guard let self else { return }
             let data = self.node["attrs"]["data"]
-            let b = WhiteboardGeometry.bounds(data["elements"].arrayValue) ?? CGRect(x: 0, y: 0, width: 800, height: 400)
-            let vp: JSON = ["x": JSON(Double(b.minX - 20)), "y": JSON(Double(b.minY - 20)), "zoom": 1, "w": JSON(Double(b.width + 40)), "h": JSON(Double(b.height + 40))]
-            let (sc, _) = await SceneCache.shared.render("render.whiteboard", ["data": data, "theme": JSON(Theme.isDark ? "dark" : "light"), "viewport": vp])
+            // 不给视口：核心按内容外框加边距出缩略图（§12.7）
+            let (sc, _) = await SceneCache.shared.render("render.whiteboard", ["data": data, "theme": JSON(Theme.isDark ? "dark" : "light")])
             self.scene = sc
             self.needsDisplay = true
         }

@@ -787,9 +787,9 @@ final class DBChartView: FlippedView, DBBody {
         let y: JSON = cfg["y"].str.isEmpty ? [] : [["property": cfg["y"], "agg": JSON(cfg["agg"].string ?? "sum")]]
         let data: JSON = ["type": JSON(cfg["type"].string ?? "bar"), "source": ["kind": "database", "databaseId": JSON(db.id), "viewId": JSON(db.viewID), "x": JSON(cfg["x"].str), "y": y]]
         Task {
-            let (sc, _) = await SceneCache.shared.render("render.chart", ["data": data, "ws": JSON(Workspaces.shared.activeID), "theme": JSON(Theme.isDark ? "dark" : "light"), "width": JSON(Double(max(400, bounds.width))), "height": 340])
-            var opt: JSON = .null
-            if sc == nil, let r = try? await API.post("/api/charts/query", data) { opt = r["option"] }
+            // 先经引擎取 ECharts option，再由核心排版（render.chart 没有 option 时回 bad_request）
+            let opt: JSON = (try? await API.post("/api/charts/query", data))?["option"] ?? .null
+            let (sc, _) = await SceneCache.shared.render("render.chart", ["data": data, "option": opt, "theme": JSON(Theme.isDark ? "dark" : "light"), "width": JSON(Double(max(400, bounds.width))), "height": 340])
             guard my == seq else { return }
             scene = sc
             option = opt

@@ -1,7 +1,12 @@
 import AppKit
 
-/// 智能体运行事件流：核心 api.stream（事件 api.stream / api.stream.end）；核心没有时轮询会话（只显示已保存的消息）。
+/// 智能体运行事件流（§4.2）：核心 agent.watch 登记后逐条推送（经 ws.event 的 run_event，正文 text、思考 reasoning 都是增量），
+/// watch_end 时运行还没结束就按最后的 seq 重新订阅；核心没有 agent.watch 时（开发桥接）用 api.stream，再不行每秒拉一次会话。
 final class AgentStream {
+    private var run = ""
+    private var conversation = ""
+    private var lastSeq = 0
+    private var finished = false
     private var sid = ""
     private var poll: Task<Void, Never>?
     private let onEvent: (JSON) -> Void
@@ -10,6 +15,20 @@ final class AgentStream {
     init(onEvent: @escaping (JSON) -> Void, onEnd: @escaping () -> Void) {
         self.onEvent = onEvent
         self.onEnd = onEnd
+        Workspaces.shared.event.on(self) { [weak self] msg in
+            guard let self, msg["type"].str == "run_event", !self.run.isEmpty, msg["data"]["run_id"].str == self.run else { return }
+            let d = msg["data"]
+            if let s = d["seq"].int { self.lastSeq = max(self.lastSeq, s) }
+            if d["type"].str == "watch_end" {
+                // 订阅结束但运行还没完：从最后的 seq 接着订
+                if !self.finished { self.watch() }
+                return
+            }
+            if d["type"].str == "run_done" { self.finished = true }
+            var ev: JSON = ["type": d["type"], "data": d["data"]]
+            if d["seq"].isNumber { ev["seq"] = d["seq"] }
+            self.onEvent(ev)
+        }
         Core.shared.on("api.stream", owner: self) { [weak self] p in
             guard let self, p["stream"].str == self.sid, let d = try? JSON.parse(p["data"].str) else { return }
             self.onEvent(d)
@@ -23,8 +42,12 @@ final class AgentStream {
 
     func open(run: String, after: Int, conversation: String) {
         close()
-        let methods = Core.shared.hello["methods"].stringArray
-        if Core.shared.bridged || methods.contains("api.stream") {
+        self.run = run
+        self.conversation = conversation
+        lastSeq = after
+        finished = false
+        if Core.shared.supports("agent.watch") { watch(); return }
+        if Core.shared.bridged {
             Task {
                 if let r = try? await Core.shared.call("api.stream", ["ws": JSON(Workspaces.shared.activeID), "path": JSON("/api/agent/runs/\(run)/events"), "query": ["after": JSON(String(after))]]) {
                     sid = r["stream"].str
@@ -43,7 +66,23 @@ final class AgentStream {
         }
     }
 
+    private func watch() {
+        let p: JSON = ["ws": JSON(Workspaces.shared.activeID), "run_id": JSON(run), "after": JSON(lastSeq), "conversation_id": JSON(conversation)]
+        Task { [weak self] in
+            do { _ = try await Core.shared.call("agent.watch", p) } catch let e as CoreError where e.code == "not_found" {
+                // 运行已经不存在（结束且清理了）：按结束处理
+                self?.finished = true
+                self?.onEvent(["type": "run_done", "data": ["status": "done"]])
+            } catch {}
+        }
+    }
+
     func close() {
+        if !run.isEmpty, Core.shared.supports("agent.watch") {
+            let r = run
+            Task { _ = try? await Core.shared.call("agent.unwatch", ["ws": JSON(Workspaces.shared.activeID), "run_id": JSON(r)]) }
+        }
+        run = ""
         if !sid.isEmpty { let s = sid; Task { _ = try? await Core.shared.call("api.stream.cancel", ["stream": JSON(s)]) } }
         sid = ""
         poll?.cancel()

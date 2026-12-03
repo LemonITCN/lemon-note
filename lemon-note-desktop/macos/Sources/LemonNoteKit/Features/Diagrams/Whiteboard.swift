@@ -25,11 +25,11 @@ final class WhiteboardWindow: PanelWindow {
         super.init(title: title.isEmpty ? tr("editor.whiteboard") : title, size: NSSize(width: 1200, height: 800))
         window?.minSize = NSSize(width: 700, height: 460)
         let bar = ToolbarView(height: 44)
-        let tools: [(String, String, String)] = [("select", "select", "V"), ("hand", "grip", "H"), ("rectangle", "checkbox", "R"), ("diamond", "flowchart", "D"), ("ellipse", "dot", "O"),
-                                                 ("arrow", "arrow-right", "A"), ("line", "minus", "L"), ("freedraw", "edit", "P"), ("text", "text", "T"), ("image", "image", "I"), ("eraser", "close", "E")]
+        let tools: [(String, String, String)] = [("select", "wb:select", "V"), ("hand", "wb:hand", "H"), ("rectangle", "wb:rectangle", "R"), ("diamond", "wb:diamond", "D"), ("ellipse", "wb:ellipse", "O"),
+                                                 ("arrow", "wb:arrow", "A"), ("line", "wb:line", "L"), ("freedraw", "wb:pen", "P"), ("text", "wb:text", "T"), ("image", "wb:image", "I"), ("eraser", "wb:eraser", "E")]
         if editable {
             for (t, icon, key) in tools {
-                let b = GhostIconButton(Icons.has(icon) ? icon : "square", size: 17, tooltip: tr("mac.wb.tool." + t) + "  " + key) { [weak self] in self?.canvas.setTool(t) }
+                let b = GhostIconButton(icon, size: 17, tooltip: tr("mac.wb.tool." + t) + "  " + key) { [weak self] in self?.canvas.setTool(t) }
                 toolButtons[t] = b
                 bar.add(b)
             }
@@ -40,7 +40,7 @@ final class WhiteboardWindow: PanelWindow {
         bar.flexible()
         bar.add(GhostIconButton("minus", size: 15, tooltip: tr("mac.diagram.zoomOut")) { [weak self] in self?.canvas.zoomBy(1 / 1.2) })
         bar.add(GhostIconButton("plus", size: 15, tooltip: tr("mac.diagram.zoomIn")) { [weak self] in self?.canvas.zoomBy(1.2) })
-        bar.add(GhostIconButton("expand", size: 15, tooltip: tr("mac.diagram.fit")) { [weak self] in self?.canvas.fit() })
+        bar.add(GhostIconButton("view:fit", size: 15, tooltip: tr("mac.diagram.fit")) { [weak self] in self?.canvas.fit() })
         bar.add(Button(title: tr("common.done"), primary: true) { [weak self] in self?.close() })
         let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 1200, height: 800))
         root.addSubview(bar)
@@ -296,9 +296,7 @@ final class WhiteboardCanvas: NSView {
 
     private func hit(_ p: CGPoint) async -> (String, String) {
         let q: JSON = ["data": data, "x": JSON(Double(p.x)), "y": JSON(Double(p.y)), "tolerance": JSON(Double(6 / zoom)), "selected": JSON(selected.map { JSON($0) }), "zoom": JSON(Double(zoom))]
-        if coreRender, let r = try? await Core.shared.call("whiteboard.hit", q), r["error"].isNull, r["id"].isString || r.isObject {
-            if !(r["id"].isNull && r["handle"].isNull) || r.isObject { return (r["id"].str, r["handle"].str) }
-        }
+        if coreRender, let r = try? await Core.shared.call("whiteboard.hit", q), r.isObject, r["error"].isNull { return (r["id"].str, r["handle"].str) }
         let r = WhiteboardFallback.hit(q)
         return (r["id"].str, r["handle"].str)
     }

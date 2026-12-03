@@ -26,14 +26,21 @@ public struct WorkspaceInfo: Equatable {
         state = j["state"].string ?? "closed"
         sync = j["sync"]
         cacheMode = j["cache_mode"].str
-        needsLogin = j["needs_login"].boolValue
+        // 服务器工作区带 server: {seq, state: connected|connecting|offline|auth_required, stage, user, username, error}（§4.2）
+        needsLogin = j["needs_login"].boolValue || j["server"]["state"].str == "auth_required"
         hostedFrom = j["hosted_from"].str
     }
 
     public var isVault: Bool { kind == "vault" }
     public var isHosted: Bool { isVault && !raw["remote"].isNull && raw["remote"].isObject }
     public var displayName: String { name.isEmpty ? (isVault ? (path as NSString).lastPathComponent : (URL(string: url)?.host ?? url)) : name }
-    public var syncState: String { sync["state"].string ?? (isVault ? "" : "online") }
+    /// 服务器连接状态（connected / connecting / offline / auth_required）
+    public var serverState: String { raw["server"]["state"].str }
+    /// 同步状态；服务器离线或要重新登录时以连接状态为准
+    public var syncState: String {
+        if !isVault, serverState == "offline" || serverState == "auth_required" { return "offline" }
+        return sync["state"].string ?? (isVault ? "" : "online")
+    }
     public var pending: Int { sync["pending"].intValue }
 }
 
@@ -321,11 +328,12 @@ public final class Workspaces {
             self.syncChanged.emit(p)
             self.changed.emit()
         }
-        // 服务器连接状态（online | offline | auth_required）
+        // 服务器连接状态（connected | connecting | offline | auth_required，带 seq，旧的丢弃）
         c.on("server.state", owner: self) { [weak self] p in
             guard let self, let i = self.items.firstIndex(where: { $0.id == p["ws"].str }) else { return }
+            if let s = p["seq"].int, let old = self.items[i].raw["server"]["seq"].int, s < old { return }
             self.items[i].needsLogin = p["state"].str == "auth_required"
-            self.items[i].raw["server_state"] = p["state"]
+            self.items[i].raw["server"] = p
             self.changed.emit()
         }
         c.on("ws.external_change", owner: self) { [weak self] p in

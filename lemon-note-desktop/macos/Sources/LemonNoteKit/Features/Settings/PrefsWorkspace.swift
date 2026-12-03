@@ -224,12 +224,6 @@ final class NotesPrefsPage: PrefsPage {
                                                            "template_id": self.daily["template_id"], "open_on_start": JSON(self.daily["open_on_start"].boolValue)])
             try await self.put("/api/templates/settings" + q, ["parent_id": self.tpl["parent_id"], "date_format": JSON(self.tpl["date_format"].string ?? "YYYY-MM-DD"),
                                                                "time_format": JSON(self.tpl["time_format"].string ?? "HH:mm")])
-            // 本地仓库：同时写进 vault.json（§6.7 的 daily / templates，路径按核心解析）
-            if self.ctx.isVault {
-                _ = try? await Core.shared.call("vault.settings.set", ["ws": JSON(self.ws), "settings": [
-                    "daily": ["format": JSON(self.daily["format"].string ?? "YYYY-MM-DD"), "open_on_start": JSON(self.daily["open_on_start"].boolValue)],
-                    "templates": ["date_format": JSON(self.tpl["date_format"].string ?? "YYYY-MM-DD"), "time_format": JSON(self.tpl["time_format"].string ?? "HH:mm")]]])
-            }
             if rebuild { self.rebuild() }
         }
     }

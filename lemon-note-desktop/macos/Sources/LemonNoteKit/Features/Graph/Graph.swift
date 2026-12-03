@@ -42,7 +42,8 @@ final class GraphCanvas: FlippedView {
     func reload() {
         seq += 1
         let my = seq
-        var p: JSON = ["ws": JSON(Workspaces.shared.activeID), "scope": JSON(scope), "filters": filters, "size": ["w": JSON(Double(max(400, bounds.width))), "h": JSON(Double(max(300, bounds.height)))]]
+        var p: JSON = ["ws": JSON(Workspaces.shared.activeID), "scope": JSON(scope), "filters": filters, "size": ["w": JSON(Double(max(400, bounds.width))), "h": JSON(Double(max(300, bounds.height)))],
+                       "theme": JSON(Theme.isDark ? "dark" : "light"), "accent": JSON(Palette.accentName)]
         if !center.isEmpty { p["page_id"] = JSON(center); p["depth"] = JSON(depth) }
         if !pinned.isEmpty { p["pinned"] = JSON(pinned.mapValues { JSON($0.map { JSON($0) }) }) }
         Task {
@@ -50,7 +51,7 @@ final class GraphCanvas: FlippedView {
                 var r = try await Core.shared.call("graph.get", p)
                 // 核心还没接上布局（laid_out: false，坐标全 0）时界面先做一次力导向（§15.1 同网页版）
                 let ns = r["nodes"].arrayValue
-                if r["laid_out"].bool == false || (ns.count > 1 && ns.allSatisfy { $0["x"].dbl == 0 && $0["y"].dbl == 0 }) {
+                if r["laid_out"].bool == false && ns.count > 1 && ns.allSatisfy({ $0["x"].dbl == 0 && $0["y"].dbl == 0 }) {
                     var lr = UIFallback.layout(ns, r["edges"].arrayValue.map { ($0["a"].str, $0["b"].str) }, pinned: p["pinned"])
                     lr["laid_out"] = true
                     r = lr
@@ -95,7 +96,7 @@ final class GraphCanvas: FlippedView {
     private func toGraph(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - pan.x) / zoom, y: (p.y - pan.y) / zoom) }
 
     private func color(_ n: JSON) -> NSColor {
-        if let c = n["color"].string, let col = NSColor(css: c) { return col }
+        if let c = n["color"].string, !c.isEmpty { return NSColor(css: c) ?? Palette.color(c) }
         switch n["kind"].str {
         case "tag": return Palette.color("c-green")
         case "file": return Palette.color("c-orange")
@@ -124,7 +125,6 @@ final class GraphCanvas: FlippedView {
             ctx.setStrokeColor((on ? Palette.color("accent") : Palette.color("border-strong")).withAlphaComponent(hl == nil || on ? 1 : 0.35).cgColor)
             ctx.move(to: va); ctx.addLine(to: vb); ctx.strokePath()
         }
-        let showLabels = zoom > 0.6 || nodes.count < 60
         for n in nodes {
             let id = n["id"].str
             guard let p = pos[id] else { continue }
@@ -134,7 +134,9 @@ final class GraphCanvas: FlippedView {
             let dim = hl != nil && !(hl!.contains(id))
             color(n).withAlphaComponent(dim ? 0.3 : 1).setFill()
             NSBezierPath(ovalIn: NSRect(x: v.x - r, y: v.y - r, width: r * 2, height: r * 2)).fill()
-            if showLabels || hover == id || (hl?.contains(id) ?? false) {
+            // 标题按核心给的 label_zoom 显示（缩放 ≥ 它才画，0 总是画，§12.9）；悬停与其邻居总是画
+            let lz = CGFloat(n["label_zoom"].double ?? 0)
+            if zoom >= lz || hover == id || (hl?.contains(id) ?? false) {
                 let a: [NSAttributedString.Key: Any] = [.font: Theme.font(11.5), .foregroundColor: Palette.color(dim ? "text-3" : "text-2")]
                 let t = n["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? tr("common.untitled")
                 let s = (t as NSString).size(withAttributes: a)
@@ -252,7 +254,7 @@ final class GraphTabView: FlippedView, TabContent {
             b.font = Theme.font(12.5)
             bar.add(b)
         }
-        bar.add(GhostIconButton("expand", size: 15, tooltip: tr("mac.graph.fit")) { [weak self] in self?.canvas.fit(); self?.canvas.needsDisplay = true })
+        bar.add(GhostIconButton("view:fit", size: 15, tooltip: tr("mac.graph.fit")) { [weak self] in self?.canvas.fit(); self?.canvas.needsDisplay = true })
         bar.add(GhostIconButton("star", size: 15, tooltip: tr("mac.bookmark.add")) { [weak self] in
             guard let self else { return }
             Task { _ = try? await API.post("/api/bookmarks", ["kind": "graph", "target": ["filters": self.canvas.filters], "title": JSON(tr("mac.graph.title"))]); await Workspaces.shared.session?.loadSide() }
