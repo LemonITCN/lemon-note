@@ -612,7 +612,7 @@ jobs:
           if ! command -v iscc >/dev/null 2>&1 && [ ! -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] && [ ! -x "/c/Program Files/Inno Setup 6/ISCC.exe" ]; then
             choco install innosetup -y --no-progress
           fi
-          dotnet --info | head -20
+          dotnet --info | sed -n '1,20p'
       - name: 导入签名证书
         if: env.WINDOWS_CERTIFICATE_PFX != ''
         run: |
@@ -857,9 +857,9 @@ jobs:
             echo "## 更新内容"
             echo
             if [ -n "$PREV" ]; then
-              git log --no-merges --format='- %s' "$PREV..$GITHUB_SHA" | head -50
+              git log --no-merges -n 50 --format='- %s' "$PREV..$GITHUB_SHA"
             else
-              git log --no-merges --format='- %s' "$GITHUB_SHA" | head -50
+              git log --no-merges -n 50 --format='- %s' "$GITHUB_SHA"
             fi
           } > notes.md
           cat notes.md
