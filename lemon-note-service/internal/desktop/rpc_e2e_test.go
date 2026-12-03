@@ -3,7 +3,9 @@ package desktop_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +16,7 @@ import (
 func startCore(t *testing.T) (*rpctest.Client, string) {
 	t.Helper()
 	dir := t.TempDir()
-	c, _ := rpctest.StartCore(t, desktop.Options{DataDir: filepath.Join(dir, "data"), Methods: desktop.BuiltinEngineMethods()})
+	c, _ := rpctest.StartCore(t, desktop.Options{DataDir: filepath.Join(dir, "data"), Methods: desktop.EngineMethods()})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := c.Call(ctx, "core.hello", map[string]any{"ui": "macos", "lang": "zh-CN", "theme": "light"}); err != nil {
@@ -92,5 +94,75 @@ func TestMinimalCoreVaultAPI(t *testing.T) {
 	_, err := c.Call(ctx, "api", map[string]any{"ws": "nope", "path": "/api/spaces"})
 	if e, ok := err.(*rpctest.Error); !ok || e.Code != "ws_unknown" {
 		t.Fatalf("应回 ws_unknown：%v", err)
+	}
+}
+
+func TestEditTextAndEditApply(t *testing.T) {
+	c, dir := startCore(t)
+	var ov struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	root := filepath.Join(dir, "库")
+	call(t, c, "ws.open_vault", map[string]any{"path": root, "create": true}, &ov)
+	ws := ov.WS.ID
+	var spaces struct {
+		Body struct {
+			Spaces []struct {
+				Space struct {
+					ID string `json:"id"`
+				} `json:"space"`
+			} `json:"spaces"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": ws, "path": "/api/spaces"}, &spaces)
+	var pg struct {
+		Body struct {
+			Page struct {
+				ID string `json:"id"`
+			} `json:"page"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": ws, "method": "POST", "path": "/api/pages", "body": map[string]any{
+		"space_id": spaces.Body.Spaces[0].Space.ID, "title": "打字",
+		"blocks": []any{map[string]any{"type": "paragraph", "data": map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": "你好"}}}}}}}, &pg)
+	var doc struct {
+		Body struct {
+			Blocks []struct {
+				ID string `json:"id"`
+			} `json:"blocks"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": ws, "path": "/api/pages/" + pg.Body.Page.ID}, &doc)
+	if len(doc.Body.Blocks) != 1 {
+		t.Fatalf("应有一个块：%+v", doc)
+	}
+	var et struct {
+		Block struct {
+			Data json.RawMessage `json:"data"`
+		} `json:"block"`
+	}
+	call(t, c, "edit.text", map[string]any{"ws": ws, "page": pg.Body.Page.ID, "block": doc.Body.Blocks[0].ID, "leaf": 0, "from": 2, "to": 2, "text": "世界"}, &et)
+	if !strings.Contains(string(et.Block.Data), "你好世界") {
+		t.Fatalf("edit.text 结果不对：%s", et.Block.Data)
+	}
+	// 文件也跟着写出
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		b, _ := os.ReadFile(filepath.Join(root, "打字.md"))
+		if strings.Contains(string(b), "你好世界") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("文件没有更新：%s", b)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	// 编辑语义已接上
+	var items json.RawMessage
+	call(t, c, "edit.slash_items", map[string]any{"lang": "zh-CN"}, &items)
+	if len(items) < 10 {
+		t.Fatalf("edit.slash_items 没有结果")
 	}
 }

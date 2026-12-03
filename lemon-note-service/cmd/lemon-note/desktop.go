@@ -39,11 +39,7 @@ func runDesktop(args []string) error {
 	return desktop.Run(ctx, opts)
 }
 
-// desktopMethods 公共引擎（render.*、code.tokens、edit.*、md.*）注入的方法；各模块合并后在这里接上。
+// desktopMethods 公共引擎（render.*、code.tokens、edit.*、md.*）注入的方法。
 func desktopMethods() map[string]desktop.Handler {
-	m := map[string]desktop.Handler{}
-	for name, h := range desktop.BuiltinEngineMethods() {
-		m[name] = h
-	}
-	return m
+	return desktop.EngineMethods()
 }
