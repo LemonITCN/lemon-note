@@ -233,7 +233,7 @@ func (d *Doc) applyTarget(b *batch, cut uint64, t *target) {
 	d.assignContainers(b, t)
 
 	// 3. 元素。
-	elemOf := make([]*elem, len(nt))     // 新词元对应的元素
+	elemOf := make([]*elem, len(nt))      // 新词元对应的元素
 	inherit := make([][]markVal, len(nt)) // 新插入字符继承的格式
 	var origin *elem                      // 最近的真实元素（新插入的放在它后面）
 	var baseOrigin *elem                  // 最近的基准元素（继承格式的位置）

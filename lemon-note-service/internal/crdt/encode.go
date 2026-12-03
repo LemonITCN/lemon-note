@@ -294,9 +294,9 @@ func (d *Doc) encodeBody(kind int, p *payload, genesis uint64) []byte {
 	writeRuns(p.pending)
 	// 删除：同副本连续 lamport、同 delS 合成一段。
 	type drun struct {
-		id    eid
-		n     uint64
-		delS  uint64
+		id   eid
+		n    uint64
+		delS uint64
 	}
 	var dr []drun
 	for _, x := range p.dels {

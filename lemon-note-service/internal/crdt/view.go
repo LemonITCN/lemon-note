@@ -8,9 +8,9 @@ import (
 
 // 寄存器字段名。
 const (
-	fType  = "t"      // 节点类型
-	fPath  = "p"      // 直接父容器（长度 0 或 1 的 key 列表；空 = 根）
-	fModel = "c"      // 未知类型的内容模型：inline / atom
+	fType  = "t"     // 节点类型
+	fPath  = "p"     // 直接父容器（长度 0 或 1 的 key 列表；空 = 根）
+	fModel = "c"     // 未知类型的内容模型：inline / atom
 	fAttr  = "a\x00" // 前缀：逐键属性
 )
 
@@ -25,12 +25,12 @@ type vitem struct {
 
 // vleaf 是物化后的叶子。
 type vleaf struct {
-	kind  int
-	mk    *elem // 叶子标记；nil = 规范化补出来的叶子
-	owner eid   // 属性寄存器拥有者（根叶子为 rootOwner）；mk 为 nil 且非根时无意义
-	items []vitem
-	node  *vnode
-	simple  bool // 内容与一个原始叶子一一对应（见 leafInfo.simple）
+	kind   int
+	mk     *elem // 叶子标记；nil = 规范化补出来的叶子
+	owner  eid   // 属性寄存器拥有者（根叶子为 rootOwner）；mk 为 nil 且非根时无意义
+	items  []vitem
+	node   *vnode
+	simple bool // 内容与一个原始叶子一一对应（见 leafInfo.simple）
 }
 
 // vnode 是物化树的节点。

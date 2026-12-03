@@ -55,7 +55,8 @@ func BenchmarkMerge1000(b *testing.B) {
 	rng := rand.New(rand.NewSource(4))
 	var deltas []Delta
 	for i := 0; i < 1000; i++ {
-		f := rng.Intn(40); dl, err := src.ApplyText("bbbbbbbbbb", rng.Intn(100), f, f+rng.Intn(3), "y")
+		f := rng.Intn(40)
+		dl, err := src.ApplyText("bbbbbbbbbb", rng.Intn(100), f, f+rng.Intn(3), "y")
 		if err != nil {
 			b.Fatal(err)
 		}

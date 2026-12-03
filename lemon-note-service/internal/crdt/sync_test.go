@@ -244,7 +244,7 @@ func TestAnchors(t *testing.T) {
 		t.Fatalf("Resolve = %d,%d", l, o)
 	}
 	other := d.Clone()
-	other.ApplyText("bbbbbbbbbb", 1, 0, 0, "XY")   // 前面插两个字
+	other.ApplyText("bbbbbbbbbb", 1, 0, 0, "XY")  // 前面插两个字
 	other.ApplyText("bbbbbbbbbb", 0, 5, 5, "!!!") // 别的叶子不影响
 	if l, o := other.Resolve(a); l != 1 || o != 5 {
 		t.Fatalf("前面插字后 Resolve = %d,%d", l, o)
