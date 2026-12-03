@@ -86,6 +86,10 @@ func Render(code string, th *theme.Theme, maxWidth float64) (*scene.Scene, *Erro
 		sc, err = renderQuadrant(c, lines)
 	case "gitgraph":
 		sc, err = renderGitGraph(c, lines)
+	case "xychart-beta", "xychart":
+		sc, err = renderXYChart(c, lines)
+	case "sankey-beta", "sankey":
+		sc, err = renderSankey(c, lines)
 	default:
 		e := &Error{Line: head.no, Message: "不支持的图类型：" + kw}
 		return errorScene(c, e, raw, true), e
