@@ -418,7 +418,7 @@ updated: 2026-12-03T11:20:00+08:00
 
 实现补充（模块 C，服务端网页导入同样生效）：
 
-- 属性区用 YAML 解析成页面属性（tags / aliases / 数字 / 复选框 / 日期 / 列表 / 文本）；`cssclasses` 丢弃（报告 `prop_dropped`）；`cover` / `banner` → 页面封面，`icon` → 图标；obsidian-importer 写的 `> [!notion-cover]` 封面标注框在已有封面时去掉。`notion-id` 等其他键照常作为属性保留。
+- 属性区用 YAML 解析成页面属性（tags / aliases / 数字 / 复选框 / 日期 / 列表 / 文本）；导入记账字段一律丢弃（报告 `prop_dropped`）：`cssclasses` / `cssclass`，以及迁移工具留下的来源记录 `notion-id`、`notion-url`、`notion-uuid`、`notion-created`、`notion-last-edited`、`evernote-guid`、`evernote-id`、`bear-id`、`roam-uid`、`logseq-id`（不分大小写，`_` 与 `-` 等价；名单在 `internal/importer/obsidian.go` 的 `droppedProps`）；`cover` / `banner` → 页面封面，`icon` → 图标；obsidian-importer 写的 `> [!notion-cover]` 封面标注框在已有封面时去掉。
 - 可折叠标注框 → 折叠块（`+` 默认展开、`-` 默认收起，标题放在折叠块标题上）里套标注框；没有对应样式的类型报告 `callout_type`。单独成段的 `%%…%%` → 页面讨论（报告 `comment_to_discussion`）。
 - 双链指向不存在的笔记或附件 → 未解析链接（报告 `link_unresolved` / `file_missing`）；指向库外 → 普通链接（`link_outside`）。文件名带点的笔记（「001.项目」）按笔记解析，扩展名不像真扩展名时不当附件。
 - `.base`：`X/X.base` 且文件夹 X 没有自己的笔记时文件夹本身变成数据库，否则在 .base 所在文件夹里新建；行从原位置移到数据库下；没有一个能识别的条件时同文件夹的笔记是行。报告 `base_converted`（detail 是行数）、`base_filter_unsupported`、`base_property_unsupported`、`base_view_unsupported`。

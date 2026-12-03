@@ -449,7 +449,7 @@ func TestObsidianVault(t *testing.T) {
 func TestObsidianExtras(t *testing.T) {
 	e := setup(t)
 	data := zipOf(t, [][2]string{
-		{"V/Note.md", "---\ncssclasses: [wide]\ncover: \"[[img/c.png]]\"\nrating: 4\ndone: true\nwhen: 2026-12-03\n---\n" +
+		{"V/Note.md", "---\ncssclasses: [wide]\nnotion-id: abc\nnotion_url: x\ncover: \"[[img/c.png]]\"\nrating: 4\ndone: true\nwhen: 2026-12-03\n---\n" +
 			"> [!tip]- 折起来\n> 里面的内容\n\n%%\n单独成段的注释\n%%\n\n正文 %%行内注释%% 结束\n"},
 		{"V/img/c.png", pngBytes(t)},
 		{"V/Tasks/Tasks.base", "filters:\n  and:\n    - note[\"base\"] == link(\"Tasks.base\")\n    - file.ext == \"md\"\nproperties:\n  file.name:\n    displayName: 任务\n  状态:\n    displayName: 状态\nviews:\n  - type: cards\n    name: 卡片\n    order:\n      - file.name\n      - 状态\n"},
@@ -462,7 +462,7 @@ func TestObsidianExtras(t *testing.T) {
 	root := e.child("", "V")
 	note := e.child(root.ID, "Note")
 	np, _ := e.pg.Get(e.ctx, note.ID)
-	if strings.Contains(np.Props, "cssclasses") || !strings.Contains(np.Props, `"rating":{"type":"number","value":4}`) ||
+	if strings.Contains(np.Props, "cssclasses") || strings.Contains(np.Props, "notion") || !strings.Contains(np.Props, `"rating":{"type":"number","value":4}`) ||
 		!strings.Contains(np.Props, `"done":{"type":"checkbox","value":true}`) || !strings.Contains(np.Props, `"when":{"type":"date","value":"2026-12-03"}`) {
 		t.Fatalf("页面属性不对：%s", np.Props)
 	}
