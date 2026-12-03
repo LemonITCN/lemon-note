@@ -1,0 +1,147 @@
+{
+ "name": "两人同时缩进同一项",
+ "desc": "效果与一个人缩进相同。",
+ "base": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "1"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "2"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "bulletList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "1"
+        ]
+       },
+       {
+        "type": "bulletList",
+        "content": [
+         {
+          "type": "listItem",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             "2"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "bulletList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "1"
+        ]
+       },
+       {
+        "type": "bulletList",
+        "content": [
+         {
+          "type": "listItem",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             "2"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "1"
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "2"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

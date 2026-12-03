@@ -1,0 +1,48 @@
+{
+ "name": "指定新字为斜体",
+ "desc": "ApplyTextMarks 指定格式。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "ab"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    1,
+    "X"
+   ],
+   "marks": [
+    {
+     "type": "italic"
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "a",
+   {
+    "type": "text",
+    "text": "X",
+    "marks": [
+     {
+      "type": "italic"
+     }
+    ]
+   },
+   "b"
+  ]
+ }
+}

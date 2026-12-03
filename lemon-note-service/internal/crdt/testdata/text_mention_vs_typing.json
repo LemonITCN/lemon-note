@@ -1,0 +1,61 @@
+{
+ "name": "插入提及与同位置输入",
+ "desc": "提及与字都保留。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "ab"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "a",
+     {
+      "type": "mention",
+      "attrs": {
+       "kind": "page",
+       "id": "p1"
+      }
+     },
+     "b"
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    1,
+    1,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "aX",
+   {
+    "type": "mention",
+    "attrs": {
+     "kind": "page",
+     "id": "p1"
+    }
+   },
+   "b"
+  ]
+ }
+}

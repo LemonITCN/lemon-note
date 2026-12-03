@@ -1,0 +1,47 @@
+{
+ "name": "转为标题与打字",
+ "desc": "",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abc"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "heading",
+    "attrs": {
+     "level": 1,
+     "id": "b1"
+    },
+    "content": [
+     "abc"
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    3,
+    3,
+    "d"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "heading",
+  "attrs": {
+   "level": 1,
+   "id": "b1"
+  },
+  "content": [
+   "abcd"
+  ]
+ }
+}

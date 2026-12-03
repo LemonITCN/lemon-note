@@ -1,0 +1,108 @@
+{
+ "name": "白板一方删元素一方以更高版本修改",
+ "desc": "修改胜，元素保留。",
+ "base": {
+  "type": "whiteboard",
+  "attrs": {
+   "data": {
+    "elements": [
+     {
+      "id": "e1",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "version": 1,
+      "versionNonce": 1
+     },
+     {
+      "id": "e2",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "version": 1,
+      "versionNonce": 1
+     }
+    ]
+   },
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "whiteboard",
+    "attrs": {
+     "data": {
+      "elements": [
+       {
+        "id": "e1",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "version": 1,
+        "versionNonce": 1
+       }
+      ]
+     },
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "whiteboard",
+    "attrs": {
+     "data": {
+      "elements": [
+       {
+        "id": "e1",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "version": 1,
+        "versionNonce": 1
+       },
+       {
+        "id": "e2",
+        "type": "rectangle",
+        "x": 99,
+        "y": 0,
+        "version": 3,
+        "versionNonce": 1
+       }
+      ]
+     },
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "whiteboard",
+  "attrs": {
+   "data": {
+    "elements": [
+     {
+      "id": "e1",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "version": 1,
+      "versionNonce": 1
+     },
+     {
+      "id": "e2",
+      "type": "rectangle",
+      "x": 99,
+      "y": 0,
+      "version": 3,
+      "versionNonce": 1
+     }
+    ]
+   },
+   "id": "b1"
+  }
+ }
+}
