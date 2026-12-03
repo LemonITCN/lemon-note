@@ -344,6 +344,7 @@
   "mac.quit.pending": "还有 {n} 项改动未上传，下次联网自动上传。",
   "mac.quit.pendingTitle": "还有改动未上传",
   "mac.render.unavailable": "核心还不能绘制这类内容，暂时显示源码",
+  "mac.right.noPage": "打开一个页面后在这里查看大纲、链接与标签",
   "mac.search.hint": "输入关键词，#标签 按标签找",
   "mac.search.placeholder": "搜索全部页面",
   "mac.server.cacheMode": "缓存方式",

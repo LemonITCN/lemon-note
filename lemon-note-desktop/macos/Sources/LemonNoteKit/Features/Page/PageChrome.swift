@@ -106,10 +106,16 @@ final class PageTopBar: ColorView {
         while items.count > 3 && 76 + items.reduce(0, { $0 + width($1.1) }) > maxX {
             if items[1].0 == "…" { items.remove(at: 2) } else { items[1] = ("…", "…", "more") }
         }
+        // 还放不下（窄分屏）：从前面去掉，至少保留「…」与当前页面；当前页面标题按剩余宽度截断
+        while items.count > 2 && 76 + items.reduce(0, { $0 + width($1.1) }) > maxX {
+            items.remove(at: 0)
+            if items[0].0 != "…" { items.insert(("…", "…", "more"), at: 0); items.remove(at: 1) }
+        }
         for (i, (id, title, icon)) in items.enumerated() {
             let last = i == items.count - 1
             let a: [NSAttributedString.Key: Any] = [.font: Theme.font(13.5), .foregroundColor: last ? Palette.color("text") : Palette.color("text-2"), .paragraphStyle: truncating]
-            let tw = min(180, (title as NSString).size(withAttributes: a).width)
+            var tw = min(180, (title as NSString).size(withAttributes: a).width)
+            if last { tw = max(30, min(tw, maxX - x - 26)) }
             let w = tw + 26
             if x + w > maxX { break }
             let r = NSRect(x: x, y: (h - 26) / 2, width: w, height: 26)

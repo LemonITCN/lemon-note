@@ -344,6 +344,7 @@
   "mac.quit.pending": "{n} changes have not been uploaded yet. They will upload automatically next time you are online.",
   "mac.quit.pendingTitle": "Changes not yet uploaded",
   "mac.render.unavailable": "The core cannot render this yet; showing source",
+  "mac.right.noPage": "Open a page to see its outline, links and tags",
   "mac.search.hint": "Type to search, #tag to search tags",
   "mac.search.placeholder": "Search all pages",
   "mac.server.cacheMode": "Cache mode",

@@ -9,6 +9,8 @@ final class GraphCanvas: FlippedView {
     private var neighbors: [String: Set<String>] = [:]
     private var zoom: CGFloat = 1
     private var pan = CGPoint.zero
+    /// 用户平移 / 缩放过就不再随尺寸自动适配
+    private var userMoved = false
     private var hover: String?
     private var drag: (String?, CGPoint)?
     private var dragged = false
@@ -45,7 +47,14 @@ final class GraphCanvas: FlippedView {
         if !pinned.isEmpty { p["pinned"] = JSON(pinned.mapValues { JSON($0.map { JSON($0) }) }) }
         Task {
             do {
-                let r = try await Core.shared.call("graph.get", p)
+                var r = try await Core.shared.call("graph.get", p)
+                // 核心还没接上布局（laid_out: false，坐标全 0）时界面先做一次力导向（§15.1 同网页版）
+                let ns = r["nodes"].arrayValue
+                if r["laid_out"].bool == false || (ns.count > 1 && ns.allSatisfy { $0["x"].dbl == 0 && $0["y"].dbl == 0 }) {
+                    var lr = UIFallback.layout(ns, r["edges"].arrayValue.map { ($0["a"].str, $0["b"].str) }, pinned: p["pinned"])
+                    lr["laid_out"] = true
+                    r = lr
+                }
                 guard my == seq else { return }
                 apply(r)
             } catch {
@@ -66,6 +75,12 @@ final class GraphCanvas: FlippedView {
         message = nodes.isEmpty ? tr("mac.graph.empty") : ""
         if !fitted { fit(); fitted = true }
         needsDisplay = true
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed, !userMoved { fit(); needsDisplay = true }
     }
 
     func fit() {
@@ -162,7 +177,7 @@ final class GraphCanvas: FlippedView {
         let p = convert(event.locationInWindow, from: nil)
         dragged = true
         if let id, let q = pos[id] { pos[id] = CGPoint(x: q.x + (p.x - last.x) / zoom, y: q.y + (p.y - last.y) / zoom) } else {
-            pan.x += p.x - last.x; pan.y += p.y - last.y
+            pan.x += p.x - last.x; pan.y += p.y - last.y; userMoved = true
         }
         drag = (id, p)
         needsDisplay = true
@@ -191,6 +206,7 @@ final class GraphCanvas: FlippedView {
         if event.modifierFlags.contains(.command) || !event.hasPreciseScrollingDeltas {
             zoomBy(1 + event.scrollingDeltaY * 0.01, at: p)
         } else {
+            userMoved = true
             pan.x += event.scrollingDeltaX
             pan.y += event.scrollingDeltaY
             needsDisplay = true
@@ -201,6 +217,7 @@ final class GraphCanvas: FlippedView {
 
     private func zoomBy(_ f: CGFloat, at p: CGPoint) {
         let g = toGraph(p)
+        userMoved = true
         zoom = max(0.03, min(6, zoom * f))
         pan = CGPoint(x: p.x - g.x * zoom, y: p.y - g.y * zoom)
         needsDisplay = true

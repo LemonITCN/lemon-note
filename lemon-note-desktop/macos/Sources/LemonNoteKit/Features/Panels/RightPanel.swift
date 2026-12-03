@@ -34,6 +34,7 @@ final class RightPanel: ColorView {
         var x: CGFloat = 10
         for (k, _, _) in Self.tabs { tabButtons[k]?.frame = NSRect(x: x, y: 8, width: 30, height: 28); x += 34 }
         content?.frame = NSRect(x: 0, y: Theme.tabBarHeight + 8, width: bounds.width, height: max(0, bounds.height - Theme.tabBarHeight - 8))
+        if !emptyHint.isHidden { emptyHint.frame = NSRect(x: 16, y: Theme.tabBarHeight + 60, width: bounds.width - 32, height: 20) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -41,6 +42,14 @@ final class RightPanel: ColorView {
         Palette.color("border").setFill()
         NSRect(x: 0, y: Theme.tabBarHeight + 7, width: bounds.width, height: 1).fill()
     }
+
+    private lazy var emptyHint: NSTextField = {
+        let l = NSTextField.label(tr("mac.right.noPage"), font: Theme.font(13), color: Palette.color("text-3"))
+        l.alignment = .center
+        l.isHidden = true
+        addSubview(l)
+        return l
+    }()
 
     func reset() { pageID = ""; page = nil; rebuild() }
 
@@ -78,7 +87,14 @@ final class RightPanel: ColorView {
         content?.teardown()
         content?.removeFromSuperview()
         content = nil
-        guard main?.shell.rightOpen == true, !pageID.isEmpty else { needsLayout = true; return }
+        emptyHint.isHidden = true
+        // 当前标签不是页面（图谱、文件）时跟随分屏里其他组正显示的页面
+        if pageID.isEmpty, let p = main?.workbench.groups.compactMap({ $0.content as? PageViewController }).first { pageID = p.pageID; page = p }
+        guard main?.shell.rightOpen == true, !pageID.isEmpty else {
+            emptyHint.isHidden = main?.shell.rightOpen != true
+            needsLayout = true
+            return
+        }
         let c: RightContent
         switch current {
         case "backlinks": c = LinksContent(pageID: pageID)
