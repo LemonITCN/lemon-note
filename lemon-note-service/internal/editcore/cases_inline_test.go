@@ -22,7 +22,7 @@ func wantUpload(n int, withData bool) func(t *testing.T, r *Result) {
 		for _, s := range r.SideEffects {
 			if s.Kind == "upload" {
 				c++
-				if s.Block == "" || s.Leaf == nil {
+				if s.Block == "" || s.Path == nil {
 					t.Errorf("upload 副作用没有指向块：%+v", s)
 				}
 				if withData && s.Data == "" {
@@ -89,7 +89,7 @@ var _ = addCases(
 	vcase{name: "pick/explicit_range", desc: "界面给出 range（例如自动补了 ]]）", md: "x[[fooǀ]]", cmd: "pick", args: `{"kind":"page","id":"p3","range":{"from":1,"to":8}}`,
 		want: "x<mention-page id=\"p3\"/> ǀ"},
 	vcase{name: "pick/link_to_page", desc: "页面链接选择器：空行时替换成页面链接块", md: "ǀ", cmd: "pick", args: `{"kind":"link_to_page","id":"p1"}`,
-		want: "<link-to-page id=\"p1\"/>", wantSel: "node:b1/0", ids: "b1"},
+		want: "<link-to-page id=\"p1\"/>", wantSel: "node:b1/", ids: "b1"},
 	vcase{name: "pick/new_page", desc: "新建页面：交给界面", md: "@Newǀ", cmd: "pick", args: `{"kind":"new_page","title":"New"}`, want: "ǀ",
 		wantSE: "create_page", check: wantSideEffect("create_page", "title", "New")},
 	vcase{name: "pick/missing_id", desc: "缺少 id 报错", md: "@ǀ", cmd: "pick", args: `{"kind":"page"}`, wantErr: true},
@@ -138,7 +138,7 @@ var _ = addCases(
 	vcase{name: "paste/into_item", desc: "列表项里粘多行：后面的行成为同级新项", md: "- aǀ", cmd: "paste", args: `{"text":"x\ny"}`, want: "- ax\n- yǀ"},
 	vcase{name: "paste/files", desc: "粘贴文件：按类型插入占位块，每个文件一个 upload", md: "ǀ", cmd: "paste",
 		args:    `{"files":[{"name":"a.png","mime":"image/png","token":"t1"},{"name":"b.pdf","mime":"application/pdf","size":10,"token":"t2"}]}`,
-		wantSel: "node:n2/0", ids: "b1 n2", check: wantUpload(2, false)},
+		wantSel: "node:n2/", ids: "b1 n2", check: wantUpload(2, false)},
 	vcase{name: "paste/blocks_selection", desc: "块选择时粘贴：替换选中块", md: "a\n\nb", sel: "blocks:2", cmd: "paste", args: `{"text":"x\ny"}`, want: "a\n\nx\n\nyǀ"},
 	vcase{name: "paste/markdown_mention", desc: "增强 Markdown 的提及标签也解析", md: "ǀ", cmd: "paste", args: `{"text":"<mention-page id=\"p1\">T</mention-page> hi\n\nnext"}`,
 		want: "<mention-page id=\"p1\"/> hi\n\nnextǀ"},

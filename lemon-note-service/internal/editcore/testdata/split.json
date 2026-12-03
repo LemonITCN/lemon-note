@@ -2760,7 +2760,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "cmd": "split",
         "new_ids": [

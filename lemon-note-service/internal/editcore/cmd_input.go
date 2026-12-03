@@ -448,7 +448,7 @@ func seKey(i int) string { return "\x00fx" + strconv.Itoa(i) }
 func (e *ed) resolveSideEffects() {
 	for ti := range e.doc.Content {
 		top := &e.doc.Content[ti]
-		leaves := leafPaths(top, path{ti})
+		leaves := textLeafPaths(top, path{ti})
 		walkNodes(top, path{ti}, func(n *Node, p path) bool {
 			for k := range n.Attrs {
 				if !strings.HasPrefix(k, "\x00fx") {
@@ -459,6 +459,7 @@ func (e *ed) resolveSideEffects() {
 				if i < len(e.res.SideEffects) {
 					se := &e.res.SideEffects[i]
 					se.Block = nodeID(top)
+					se.Path = append([]int{}, p[1:]...)
 					if li := indexOfPath(leaves, p); li >= 0 {
 						v := li
 						se.Leaf = &v

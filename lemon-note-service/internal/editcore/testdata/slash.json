@@ -1072,13 +1072,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "choose_file",
             "block": "b1",
-            "leaf": 0,
             "accept": "image"
           }
         ]
@@ -1144,13 +1143,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "choose_file",
             "block": "b1",
-            "leaf": 0,
             "accept": "file"
           }
         ]
@@ -1216,13 +1214,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "choose_file",
             "block": "b1",
-            "leaf": 0,
             "accept": "video"
           }
         ]
@@ -1288,13 +1285,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "edit_node",
             "block": "b1",
-            "leaf": 0,
             "attr": "url"
           }
         ]
@@ -1633,13 +1629,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "edit_node",
             "block": "b1",
-            "leaf": 0,
             "attr": "latex"
           }
         ]
@@ -1706,13 +1701,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "edit_node",
             "block": "b1",
-            "leaf": 0,
             "attr": "code"
           }
         ]
@@ -1780,13 +1774,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "edit_node",
             "block": "b1",
-            "leaf": 0,
             "attr": "code"
           }
         ]
@@ -2597,13 +2590,12 @@
         "sel": {
           "kind": "node",
           "block": "n1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "choose_file",
             "block": "n1",
-            "leaf": 0,
             "accept": "image"
           }
         ]

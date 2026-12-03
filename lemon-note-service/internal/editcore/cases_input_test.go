@@ -24,7 +24,7 @@ var _ = addCases(
 		want: "<details open>\n<summary>ǀ</summary>\n<empty-block/>\n</details>", wantRule: "toggle"},
 	vcase{name: "input/code", desc: "```go 加空格 → 代码块", md: "\\`\\`\\`goǀ", cmd: "input", args: sp, want: "```go\nǀ\n```", wantRule: "code_block"},
 	vcase{name: "input/math_block", desc: "$$ 加空格 → 公式块并选中", md: "\\$\\$ǀ", cmd: "input", args: sp,
-		wantSel: "node:b1/0", wantRule: "math_block", wantSE: "edit_node"},
+		wantSel: "node:b1/", wantRule: "math_block", wantSE: "edit_node"},
 	vcase{name: "input/divider", desc: "--- → 分隔线插在上面，光标留在原段落", md: "--ǀ", cmd: "input", args: `{"text":"-"}`,
 		want: "---\n\nǀ", ids: "n1 b1", wantRule: "divider"},
 	vcase{name: "input/bullet_join", desc: "紧跟在无序列表后：并进前面的列表", md: "- a\n\n-ǀ", cmd: "input", args: sp,

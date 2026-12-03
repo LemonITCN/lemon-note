@@ -29,13 +29,13 @@ type vcase struct {
 	desc  string // 中文说明（写进 JSON）
 	md    string // 窗口（增强 Markdown），带光标标记
 	edge  string // "<" 第一块作为 before，">" 最后一块作为 after，"<>" 两者
-	sel   string // 覆盖选区："node:N/L"（第 N 个顶层块，从 1 起，叶子 L）或 "blocks:1,3"
+	sel   string // 覆盖选区："node:N/路径"（第 N 个顶层块，从 1 起；路径是点分的子节点下标，顶层块本身为空）或 "blocks:1,3"
 	cmd   string
 	args  string // JSON
 	marks string // 请求里的 marks（JSON 数组）
 	// 期望
 	want      string // 结果窗口渲染成增强 Markdown（带光标标记）；为空时不检查
-	wantSel   string // 非文本选区："node:<id>/<leaf>"、"blocks:<id>,<id>"
+	wantSel   string // 非文本选区："node:<id>/<路径>"、"blocks:<id>,<id>"
 	ids       string // 结果顶层块 id 序列，空格分隔
 	wantMarks string // 结果 marks：类型逗号分隔；"-" 表示必须是空数组
 	wantRule  string
@@ -67,11 +67,8 @@ func buildRequest(t *testing.T, c vcase) Request {
 	sel := Selection{}
 	doc := &Node{Type: tDoc, Content: blocks}
 	for ti := range doc.Content {
-		for li, lp := range leafPaths(&doc.Content[ti], path{ti}) {
+		for li, lp := range textLeafPaths(&doc.Content[ti], path{ti}) {
 			n := nodeAt(doc, lp)
-			if !isTextblock(n.Type) {
-				continue
-			}
 			cs := toCells(n.Content)
 			a, h := -1, -1
 			var out []cell
@@ -101,9 +98,16 @@ func buildRequest(t *testing.T, c vcase) Request {
 	}
 	switch {
 	case strings.HasPrefix(c.sel, "node:"):
-		var n, l int
-		fmt.Sscanf(strings.TrimPrefix(c.sel, "node:"), "%d/%d", &n, &l)
-		sel = Selection{Kind: "node", Block: fmt.Sprintf("b%d", n), Leaf: l}
+		parts := strings.SplitN(strings.TrimPrefix(c.sel, "node:"), "/", 2)
+		p := []int{}
+		if len(parts) == 2 && parts[1] != "" {
+			for _, x := range strings.Split(parts[1], ".") {
+				var k int
+				fmt.Sscanf(x, "%d", &k)
+				p = append(p, k)
+			}
+		}
+		sel = Selection{Kind: "node", Block: "b" + parts[0], Path: p}
 	case strings.HasPrefix(c.sel, "blocks:"):
 		var ids []string
 		for _, x := range strings.Split(strings.TrimPrefix(c.sel, "blocks:"), ",") {
@@ -152,7 +156,7 @@ func renderWithSel(r *Result) string {
 		doc := &Node{Type: tDoc, Content: blocks}
 		ti := topIndexOf(doc, r.Sel.Block)
 		if ti >= 0 {
-			if lp := leafPathOf(doc, ti, r.Sel.Leaf); lp != nil {
+			if lp := textLeafPathOf(doc, ti, r.Sel.Leaf); lp != nil {
 				n := nodeAt(doc, lp)
 				cs := toCells(n.Content)
 				ai, hi := indexAt(cs, r.Sel.Anchor), indexAt(cs, r.Sel.Head)
@@ -178,7 +182,11 @@ func renderWithSel(r *Result) string {
 func selString(s Selection) string {
 	switch s.Kind {
 	case "node":
-		return fmt.Sprintf("node:%s/%d", s.Block, s.Leaf)
+		var ps []string
+		for _, x := range s.Path {
+			ps = append(ps, fmt.Sprint(x))
+		}
+		return "node:" + s.Block + "/" + strings.Join(ps, ".")
 	case "blocks":
 		return "blocks:" + strings.Join(s.IDs, ",")
 	}

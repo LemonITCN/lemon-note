@@ -163,30 +163,57 @@ func nearestIsolating(doc *Node, p path) path {
 	return nil
 }
 
-// leafIndexIn 返回叶子路径 p 在其顶层块里的序号与顶层下标。
-func leafIndexIn(doc *Node, p path) (int, int) {
-	if len(p) == 0 {
-		return -1, -1
-	}
-	top := p[0]
-	for i, lp := range leafPaths(&doc.Content[top], path{top}) {
-		if lp.equal(p) {
-			return top, i
+// textLeafPaths 按文档顺序列出 n 下面的文本叶子（paragraph、heading、codeBlock、toggleTitle），路径相对 base。
+// 这就是选区 leaf 的编号，与 CRDT 的叶子编号（§10.6 crdt.TextLeaves）完全一致。
+func textLeafPaths(n *Node, base path) []path {
+	var out []path
+	var walk func(n *Node, p path)
+	walk = func(n *Node, p path) {
+		if isTextblock(n.Type) {
+			out = append(out, append(path(nil), p...))
+			return
+		}
+		if isAtom(n) {
+			return
+		}
+		for i := range n.Content {
+			walk(&n.Content[i], p.child(i))
 		}
 	}
-	return top, -1
+	walk(n, base)
+	return out
 }
 
-// leafPathOf 由顶层下标与叶子序号求路径。
-func leafPathOf(doc *Node, top, leaf int) path {
+// textLeafPathOf 由顶层下标与文本叶子编号求路径。
+func textLeafPathOf(doc *Node, top, leaf int) path {
 	if top < 0 || top >= len(doc.Content) {
 		return nil
 	}
-	ls := leafPaths(&doc.Content[top], path{top})
+	ls := textLeafPaths(&doc.Content[top], path{top})
 	if leaf < 0 || leaf >= len(ls) {
 		return nil
 	}
 	return ls[leaf]
+}
+
+// textLeafIndex 返回文本叶子 p 在其顶层块里的编号（不是文本叶子时 -1）。
+func textLeafIndex(doc *Node, p path) int {
+	if len(p) == 0 {
+		return -1
+	}
+	return indexOfPath(textLeafPaths(&doc.Content[p[0]], path{p[0]}), p)
+}
+
+// subPath 由顶层下标与块内子路径求文档路径（不存在时 nil）。
+func subPath(doc *Node, top int, rel []int) path {
+	if top < 0 || top >= len(doc.Content) {
+		return nil
+	}
+	p := append(path{top}, rel...)
+	if nodeAt(doc, p) == nil {
+		return nil
+	}
+	return p
 }
 
 // firstLeaf / lastLeaf 返回 n 下面第一个 / 最后一个可见叶子（折叠起来的折叠块只看标题）。

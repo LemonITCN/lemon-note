@@ -1282,14 +1282,13 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "rule": "math_block",
         "side_effects": [
           {
             "kind": "edit_node",
-            "block": "b1",
-            "leaf": 0
+            "block": "b1"
           }
         ]
       }

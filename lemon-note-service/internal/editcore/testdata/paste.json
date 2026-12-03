@@ -1468,13 +1468,12 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "upload",
             "block": "b1",
-            "leaf": 0,
             "file": {
               "mime": "image/png"
             },
@@ -2265,13 +2264,12 @@
         "sel": {
           "kind": "node",
           "block": "n2",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "upload",
             "block": "b1",
-            "leaf": 0,
             "file": {
               "name": "a.png",
               "mime": "image/png",
@@ -2281,7 +2279,6 @@
           {
             "kind": "upload",
             "block": "n2",
-            "leaf": 0,
             "file": {
               "name": "b.pdf",
               "mime": "application/pdf",

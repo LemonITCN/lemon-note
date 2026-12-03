@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/crdt"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
 )
 
@@ -153,7 +154,7 @@ func TestLeaves(t *testing.T) {
 	if len(l.Ancestors) != 2 || l.Ancestors[0].Type != tBulletList || l.Ancestors[1].Type != tListItem || len(l.Path) != 2 {
 		t.Errorf("祖先不对：%+v %v", l.Ancestors, l.Path)
 	}
-	if ls[1].Type != tImage || ls[1].Index != 1 {
+	if ls[1].Type != tImage || ls[1].Index != -1 || len(ls[1].Path) != 2 || ls[1].Path[1] != 1 {
 		t.Errorf("原子叶子不对：%+v", ls[1])
 	}
 }
@@ -324,7 +325,7 @@ func TestFuzzCommands(t *testing.T) {
 					for _, c := range cmds {
 						sel := Selection{Kind: "text", Block: nodeID(&blocks[ti]), Leaf: l.Index, Anchor: off, Head: off}
 						if !isTextblock(l.Type) {
-							sel = Selection{Kind: "node", Block: nodeID(&blocks[ti]), Leaf: l.Index}
+							sel = Selection{Kind: "node", Block: nodeID(&blocks[ti]), Path: l.Path}
 						}
 						req := Request{Blocks: blocks, Sel: sel, Cmd: c.cmd}
 						if c.args != "" {
@@ -344,7 +345,7 @@ func TestFuzzCommands(t *testing.T) {
 						if res.Sel.Kind == "text" {
 							doc := &Node{Type: tDoc, Content: res.Blocks}
 							ti2 := topIndexOf(doc, res.Sel.Block)
-							if ti2 < 0 || leafPathOf(doc, ti2, res.Sel.Leaf) == nil {
+							if ti2 < 0 || textLeafPathOf(doc, ti2, res.Sel.Leaf) == nil {
 								t.Fatalf("%s 在 %s/%d@%d 结果选区指向不存在的叶子：%+v", c.cmd, sel.Block, sel.Leaf, off, res.Sel)
 							}
 						}
@@ -359,3 +360,106 @@ func TestFuzzCommands(t *testing.T) {
 func lnmdParse(md string) ([]Node, error) { return lnmd.Parse(md) }
 
 func lnmdRender(bs []Node) string { return strings.TrimSpace(lnmd.Render(bs, lnmd.RenderOptions{})) }
+
+// 选区的叶子编号必须与 CRDT 的叶子编号完全一致（核心把界面的细粒度输入直接交给 crdt.ApplyText）。
+func TestLeafNumberingMatchesCRDT(t *testing.T) {
+	n := 0
+	check := func(name string, b Node) {
+		raw, _ := json.Marshal(b)
+		want, err := crdt.TextLeaves(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := textLeafPaths(&b, nil)
+		if len(got) != len(want) {
+			t.Fatalf("%s：叶子数 %d，CRDT %d", name, len(got), len(want))
+		}
+		for k := range got {
+			if !path(want[k]).equal(got[k]) {
+				t.Fatalf("%s：第 %d 个叶子路径 %v，CRDT %v", name, k, got[k], want[k])
+			}
+		}
+		n++
+	}
+	for _, c := range allCases {
+		blocks, _ := lnmdParse(c.md)
+		for i := range blocks {
+			setAttr(&blocks[i], "id", "x")
+			check(c.name, blocks[i])
+		}
+		if c.wantErr {
+			continue
+		}
+		req := buildRequest(t, c)
+		if res, err := Apply(req); err == nil {
+			for _, b := range res.Blocks {
+				check(c.name+"（结果）", b)
+			}
+		}
+	}
+	t.Logf("核对 %d 个块的叶子编号", n)
+}
+
+// 同一个选区交给 crdt.ApplyText 与 replace_text，改动的叶子文字必须相同（偏移模型一致）。
+func TestOffsetsMatchCRDTApplyText(t *testing.T) {
+	n := 0
+	for _, c := range allCases {
+		if c.wantErr || c.sel != "" {
+			continue
+		}
+		req := buildRequest(t, c)
+		if req.Sel.Kind != "text" {
+			continue
+		}
+		var blk *Node
+		for i := range req.Blocks {
+			if nodeID(&req.Blocks[i]) == req.Sel.Block {
+				blk = &req.Blocks[i]
+			}
+		}
+		if blk == nil {
+			continue
+		}
+		raw, _ := json.Marshal(blk)
+		d, err := crdt.FromPM(raw)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		if m0, _ := d.Materialize(); true {
+			var n0 Node
+			_ = json.Unmarshal(m0, &n0)
+			if len(textLeafPaths(&n0, nil)) != len(textLeafPaths(blk, nil)) {
+				// CRDT 往返丢了叶子（模块 A 的问题，已报告）：跳过
+				t.Logf("%s：crdt.FromPM 往返后叶子数变了，跳过", c.name)
+				continue
+			}
+		}
+		lo, hi := req.Sel.Anchor, req.Sel.Head
+		if lo > hi {
+			lo, hi = hi, lo
+		}
+		if _, err := d.ApplyText(crdt.ReplicaID("aaaaaaaaaa"), req.Sel.Leaf, lo, hi, "Z"); err != nil {
+			t.Fatalf("%s：ApplyText：%v", c.name, err)
+		}
+		mat, _ := d.Materialize()
+		var got Node
+		_ = json.Unmarshal(mat, &got)
+		r2 := Request{Blocks: []Node{*blk}, Sel: req.Sel, Cmd: "replace_text", Args: json.RawMessage(`{"text":"Z"}`)}
+		res, err := Apply(r2)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		gp := textLeafPaths(&got, nil)
+		ep := textLeafPaths(&res.Blocks[0], nil)
+		if req.Sel.Leaf >= len(gp) || req.Sel.Leaf >= len(ep) {
+			t.Fatalf("%s：叶子不存在", c.name)
+		}
+		a := textOf(toCells(nodeAt(&got, gp[req.Sel.Leaf]).Content))
+		b := textOf(toCells(nodeAt(&res.Blocks[0], ep[req.Sel.Leaf]).Content))
+		if a != b {
+			t.Errorf("%s：CRDT 得到 %q，editcore 得到 %q", c.name, a, b)
+		}
+		n++
+	}
+	t.Logf("核对 %d 个选区", n)
+}

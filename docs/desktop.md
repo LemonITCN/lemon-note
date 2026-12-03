@@ -608,11 +608,11 @@ Selection（偏移一律 UTF-16）：
 
 | 形式 | 含义 |
 |---|---|
-| `{kind:"text", block, leaf, anchor, head}` | 文本选区，只在一个叶子里（跨块拖选由界面转成块选择，§14.5） |
-| `{kind:"node", block, leaf}` | 选中一个原子叶子（图片、分隔线、公式块、嵌套在分栏里的原子块……） |
+| `{kind:"text", block, leaf, anchor, head}` | 文本选区，只在一个文本叶子里（跨块拖选由界面转成块选择，§14.5） |
+| `{kind:"node", block, path}` | 选中一个原子块（图片、分隔线、公式块、嵌套在分栏里的原子块……）。`path` 是它在顶层块里的子节点下标路径，顶层块本身是原子块时为 `[]` |
 | `{kind:"blocks", ids:[…]}` | 块选择（顶层块，按页面顺序）。表格、分栏等非叶子整体被选中时也用它 |
 
-- **叶子**（leaf）= 文本块（paragraph、heading、codeBlock、toggleTitle）或原子块（spec §5.2 中没有内容的块，含同步块引用）。`leaf` 是叶子在顶层块里按文档顺序的序号（先序遍历；顶层块本身是叶子时为 0；收起的折叠块里的叶子照样计数），与 CRDT 段落标记的顺序一致（§10.1）。`edit.leaves`（§11.5）给出展开结果，三端不必自己数。
+- **叶子编号**：`leaf` 就是 §10.6 的 CRDT 叶子编号——paragraph、heading、toggleTitle、codeBlock 按文档顺序（先序）编号，顶层块本身是文本块时为 0，收起的折叠块里的照样计数，原子块不编号（用 node 选区的 `path` 定位）。核心把界面的细粒度输入直接交给 `crdt.ApplyText(leaf, from, to)`，所以两边必须一致：测试里用 `crdt.TextLeaves` 逐块核对，并把同一选区分别交给 `crdt.ApplyText` 与 `replace_text` 比较结果。`edit.leaves`（§11.5）给出展开结果，三端不必自己数。
 - **偏移模型**：文本按 UTF-16 计；行内原子（hardBreak、mention、mathInline）各占 1 个单位（原生文本视图里分别是换行符 / U+FFFC 附件）；代码块里的换行是 `\n`。落在代理对中间的偏移向前取整。
 - **单元**：命令以「单元」为粒度做缩进、移动、转换、复制、删除——列表项的第一个段落属于列表项，折叠标题属于折叠块，其余叶子就是它自己。
 - **id**：新建的块（含嵌套的、网页版 UniqueID 要求带 id 的类型）都分配 id；**顶层块转换类型、被拆成只剩自身内容、被包进容器时沿用原顶层 id**（块链接 `lemon://page/<id>#<块id>` 与评论锚点不断，CRDT 也只是改类型而不是删了再建）；拆块时原块保留 id、新块是后半；复制、粘贴出来的块一律换新 id。
@@ -644,7 +644,7 @@ Selection（偏移一律 UTF-16）：
 | `duplicate` | — | Cmd/Ctrl+D 复制单元（列表项复制为同级项，光标进副本同一位置）；块选择复制全部并选中副本；副本里的子页面 / 内嵌数据库产生 `duplicate_page` |
 | `delete_blocks` | — | 删除块（块选择 / 节点 / 文本所在单元），光标到前一个可见叶子末尾（没有则后一个开头，页面删空留一个空段落）；分栏只剩一列时拆掉 |
 | `move_up` / `move_down` | — | Cmd/Ctrl+Shift+↑/↓：与兄弟交换；容器（折叠内容、引用、标注框）首 / 末块移出容器；列表首 / 末项越过列表前 / 后一块；块选择整体移动（须连续） |
-| `move_to` | `{target, leaf?, side, page_id?}` | 拖动：放在目标（顶层块 id，`leaf` 给出时为该叶子所属单元）`before` / `after`，或 `left` / `right` 并排成分栏（目标已在分栏里则新增一列，宽度重置等分；新分栏沿用目标顶层 id）；目标是列表项而源不是时列表拆开；拖出的列表项包回原类型列表；`page_id` 表示拖到页面树节点上：从本页删除并给 `move_to_page`；拖进自己 noop |
+| `move_to` | `{target, leaf?, path?, side, page_id?}` | 拖动：放在目标（顶层块 id；`leaf` 文本叶子编号或 `path` 块内子节点路径给出时为该节点所属单元）`before` / `after`，或 `left` / `right` 并排成分栏（目标已在分栏里则新增一列，宽度重置等分；新分栏沿用目标顶层 id）；目标是列表项而源不是时列表拆开；拖出的列表项包回原类型列表；`page_id` 表示拖到页面树节点上：从本页删除并给 `move_to_page`；拖进自己 noop |
 | `toggle_mark` | `{mark}` | `bold italic underline strike code subscript superscript`：范围全有则去掉，否则全加；折叠时只改继续输入标记；行内代码排斥其他标记（评论标记除外），上下标互斥；代码块里 noop；块选择作用于全部文字 |
 | `set_mark` | `{mark, attrs}` | `textColor` / `highlight`（`{color}`，COLORS 之一）及可切换标记；attrs null 去掉 |
 | `set_link` | `{href, text?}` | 有选中：加 / 改链接（无协议补 `https://`，拒绝 `javascript:` `data:` `vbscript:` `file:`）；光标在链接里：作用于整个链接；href 空：去链接；光标不在链接里且给了 text：插入带链接文字 |
@@ -658,7 +658,7 @@ Selection（偏移一律 UTF-16）：
 
 ### 11.3 副作用（`side_effects`）
 
-`{kind, block?, leaf?, page_id?, title?, accept?, picker?, file?, data?, blocks?, range?, attr?, then?}`，`block` / `leaf` 指向结果里相关的节点：
+`{kind, block?, leaf?, path?, page_id?, title?, accept?, picker?, file?, data?, blocks?, range?, attr?, then?}`，`block` + `path`（块内子节点路径）指向结果里相关的节点，节点是文本叶子时另给 `leaf`：
 
 | kind | 界面要做的事 |
 |---|---|
@@ -682,7 +682,7 @@ Selection（偏移一律 UTF-16）：
 | `edit.paste` | 同 `edit.apply`（cmd 固定 paste） | 粘贴优先级：文件（插图片 / 视频 / 音频 / 附件占位块 + 每个文件一个 `upload`，同网页版 filedrop）> 代码块里一律纯文本 > `blocks`（本程序复制的块，原样并换新 id）> `mode: "plain"` > `html`（清洗后转换：认得网页版 / 本程序复制的 `div[data-type]`、Google 文档、GitHub 待办、表格、代码语言、`<details>`；去掉脚本样式注释与不安全链接）> `text`（像 Markdown 就按增强 Markdown 解析，否则按行成段落）。选中文字时粘贴一个网址 = 加链接。插入：单个段落并进当前行；多块时当前行拆开，首段并进前半、末段并进后半；空段落整体替换；列表项里粘多行成为同级新项；单元格里只粘文字（块间软换行）；块选择时替换选中块 |
 | `edit.copy` | `{blocks, before?, after?, sel, titles?, users?}` → `{markdown, text, html, blocks, inline}` | 复制为增强 Markdown、纯文本、HTML（外部程序可读，结构与网页版 TipTap 相同，粘回网页版 / 本程序无损）与内部块 JSON（界面放进自定义剪贴板类型，粘贴时放进 `paste.blocks`）。文本选区复制一段文字（`inline: true`），节点 / 块选择复制整块，光标折叠时为空 |
 | `edit.trigger` | `{block, sel}` → `{trigger: {kind: slash\|mention\|link, query, range} \| null}` | 界面每次输入后调用（或本地按同样规则判断）：`/`、`@` 前是行首或空白、查询里没有空白；`[[` 的查询可有空格，遇 `]]` 结束；`/` 只在段落与标题里；代码里不触发 |
-| `edit.leaves` | `{block}` → `{leaves: [{index, path, type, attrs, text, length, runs:[{from,to,marks}], atoms:[{at,node}], ancestors:[{type,attrs,index,count}]}]}` | 顶层块展开成叶子，三端据此建原生文本视图（`text` 里行内原子是 U+FFFC） |
+| `edit.leaves` | `{block}` → `{leaves: [{index, path, type, attrs, text, length, runs:[{from,to,marks}], atoms:[{at,node}], ancestors:[{type,attrs,index,count}]}]}` | 顶层块按文档顺序展开成叶子（文本叶子与原子块），三端据此建原生视图：`index` 是文本叶子编号（原子块为 -1，用 `path`），`text` 里行内原子是 U+FFFC |
 | `edit.offsets` | `{text, from, to, offsets:[…]}` → `{offsets}` | 单位 `utf16` / `cp`（码点，GtkTextIter）/ `utf8`（字节，Rust 字符串）互换；Go 侧另有 `UTF16ToCodepoint` 等函数 |
 | `edit.config` | `{}` → `{commands, input_triggers, turn_into, colors, toggle_marks, table_ops, slash, textblock_types, atom_types, block_types}` | 静态配置。`input_triggers`（空格、`* _ ~ \` $ -`、不换行空格）：输入这些字符时走 `input` 命令，其余字符本地直接输入 |
 | `edit.html_to_blocks` | `{html}` → `{blocks}` | HTML 转块（拖入网页内容等），导入也可复用 `editcore.HTMLToBlocks` |
@@ -705,7 +705,8 @@ Selection（偏移一律 UTF-16）：
 ### 11.8 取舍与契约补充（模块 I 定）
 
 - **窗口语义**：`blocks` + `before` / `after` 是一段连续的顶层块，结果整体替换这一段（含没变的块），另给 `changed` / `removed`，界面只为它们发操作。拖动到远处时窗口取源到目标的整段。
-- **叶子序号把原子块也算上**（不只文本块），与 CRDT 段落标记一致，节点选区才能指向分栏里的图片等嵌套原子块。
+- **叶子编号只数文本块**（与 CRDT §10.6 一致）；原子块没有叶子编号，节点选区、副作用、拖动目标用块内子节点路径 `path` 定位。
+- 已知 CRDT 问题（已报告模块 A）：`crdt.FromPM` 会丢掉容器里没有属性的空段落（例如引用里最后一个空段落），物化后叶子数比 `TextLeaves` 少一个；editcore 产出的空段落都带 id，不受影响。
 - **顶层块转换沿用 id**（§11.1）；网页版目前包列表时新建 id，建议模块 E 跟进。
 - **行首退格**按 Notion：标题、列表项、折叠标题、引用 / 标注框第一块先「降级 / 拆掉」，再按一次才合并；网页版（TipTap）对列表项是先与上一项合并。**顶层列表项 Shift+Tab** 按网页版变段落（Notion 不动）。
 - **回车**：行首回车在上方插空块且光标留在原块（原块保留 id，对 CRDT 改动最小）；新块继承颜色与对齐（同网页版 keepOnSplit）。展开的折叠标题回车按 Notion 在内容开头新建一块（网页版是跳进已有的第一块）。**表格单元格里回车是软换行**（单元格在 Markdown 里只能写 `<br>`，网页版拆段落会在往返后变成同样结果）。

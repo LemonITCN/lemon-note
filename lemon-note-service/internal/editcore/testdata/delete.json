@@ -511,7 +511,7 @@
         "sel": {
           "kind": "node",
           "block": "b2",
-          "leaf": 0
+          "path": []
         }
       }
     },
@@ -576,7 +576,7 @@
         "sel": {
           "kind": "node",
           "block": "b2",
-          "leaf": 0
+          "path": []
         }
       }
     },

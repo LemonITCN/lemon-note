@@ -374,7 +374,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "cmd": "duplicate",
         "new_ids": [
@@ -416,13 +416,12 @@
         "sel": {
           "kind": "node",
           "block": "n1",
-          "leaf": 0
+          "path": []
         },
         "side_effects": [
           {
             "kind": "duplicate_page",
             "block": "n1",
-            "leaf": 0,
             "page_id": "p1"
           }
         ]
@@ -445,7 +444,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "cmd": "duplicate",
         "new_ids": [
@@ -489,7 +488,7 @@
         "sel": {
           "kind": "node",
           "block": "n1",
-          "leaf": 0
+          "path": []
         }
       }
     }

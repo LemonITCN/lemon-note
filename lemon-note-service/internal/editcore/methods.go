@@ -103,7 +103,7 @@ func DetectTrigger(req TriggerRequest) (*Trigger, error) {
 		return nil, nil
 	}
 	top := clone(req.Block)
-	p := leafPathOf(&Node{Type: tDoc, Content: []Node{top}}, 0, req.Sel.Leaf)
+	p := textLeafPathOf(&Node{Type: tDoc, Content: []Node{top}}, 0, req.Sel.Leaf)
 	if p == nil {
 		return nil, badRequest("选区的叶子序号超出范围：%d", req.Sel.Leaf)
 	}
@@ -230,6 +230,7 @@ func mConfig(_ context.Context, _ json.RawMessage) (any, error) { return GetConf
 
 // LeafInfo 描述顶层块里的一个叶子，供界面直接建原生文本视图（三端展开规则一致）。
 type LeafInfo struct {
+	// Index 是文本叶子编号（= 选区 leaf = CRDT 叶子编号）；原子块为 -1（用 Path 定位）。
 	Index int    `json:"index"`
 	Path  []int  `json:"path"` // 在顶层块里的子节点下标路径（顶层块本身是叶子时为空）
 	Type  string `json:"type"`
@@ -272,9 +273,10 @@ type LeafAncestor struct {
 func Leaves(block Node) []LeafInfo {
 	doc := &Node{Type: tDoc, Content: []Node{clone(block)}}
 	var out []LeafInfo
-	for i, lp := range leafPaths(&doc.Content[0], path{0}) {
+	tls := textLeafPaths(&doc.Content[0], path{0})
+	for _, lp := range leafPaths(&doc.Content[0], path{0}) {
 		n := nodeAt(doc, lp)
-		info := LeafInfo{Index: i, Path: []int(lp[1:]), Type: n.Type, Attrs: copyAttrsNoID(n.Attrs), Ancestors: []LeafAncestor{}}
+		info := LeafInfo{Index: indexOfPath(tls, lp), Path: append([]int{}, lp[1:]...), Type: n.Type, Attrs: copyAttrsNoID(n.Attrs), Ancestors: []LeafAncestor{}}
 		if info.Path == nil {
 			info.Path = []int{}
 		}

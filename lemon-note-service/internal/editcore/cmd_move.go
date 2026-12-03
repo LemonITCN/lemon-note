@@ -5,10 +5,11 @@ import (
 )
 
 type moveToArgs struct {
-	// Target 是放下位置所在的顶层块 id；Leaf 给出时落在该叶子所属单元旁边（嵌套位置，例如列表项之间、
+	// Target 是放下位置所在的顶层块 id；Leaf（文本叶子编号）或 Path（块内子节点路径）给出时落在该节点所属单元旁边（嵌套位置，例如列表项之间、
 	// 折叠内容里、分栏的某一列里）。
 	Target string `json:"target"`
 	Leaf   *int   `json:"leaf"`
+	Path   []int  `json:"path"`
 	// Side：before / after 放在目标前后；left / right 与目标并排成分栏（目标已在分栏里时新增一列）。
 	Side string `json:"side"`
 	// PageID 不为空时表示拖到了页面树的节点上：块从本页删除，side_effects 里 move_to_page 带上块 JSON，
@@ -73,8 +74,15 @@ func cmdMoveTo(e *ed, raw json.RawMessage) error {
 		return badRequest("拖放目标不在请求里：%s", args.Target)
 	}
 	target := path{ti}
-	if args.Leaf != nil {
-		lp := leafPathOf(&e.doc, ti, *args.Leaf)
+	switch {
+	case args.Path != nil:
+		lp := subPath(&e.doc, ti, args.Path)
+		if lp == nil {
+			return badRequest("拖放目标的路径不存在")
+		}
+		target = unitOf(&e.doc, lp)
+	case args.Leaf != nil:
+		lp := textLeafPathOf(&e.doc, ti, *args.Leaf)
 		if lp == nil {
 			return badRequest("拖放目标的叶子序号超出范围")
 		}

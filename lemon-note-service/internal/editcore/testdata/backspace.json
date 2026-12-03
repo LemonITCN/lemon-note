@@ -2248,7 +2248,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         }
       }
     },
@@ -2313,7 +2313,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         }
       }
     },
@@ -2374,7 +2374,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         }
       }
     },
@@ -3149,7 +3149,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "cmd": "backspace",
         "new_ids": [

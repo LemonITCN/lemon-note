@@ -56,18 +56,18 @@ var _ = addCases(
 	vcase{name: "slash/divider_next_empty", desc: "下面已有空行：光标进入它", md: "/ǀ\n\n<empty-block/>", cmd: "slash", args: `{"key":"divider"}`,
 		want: "---\n\nǀ", ids: "b1 b2"},
 	vcase{name: "slash/image", desc: "插入图片：选中并让界面选文件", md: "/imgǀ", cmd: "slash", args: `{"key":"image"}`,
-		wantSel: "node:b1/0", wantSE: "choose_file", check: wantSideEffect("choose_file", "accept", "image")},
-	vcase{name: "slash/file", desc: "插入附件", md: "/ǀ", cmd: "slash", args: `{"key":"file"}`, wantSel: "node:b1/0", check: wantSideEffect("choose_file", "accept", "file")},
-	vcase{name: "slash/video", desc: "插入视频", md: "/ǀ", cmd: "slash", args: `{"key":"video"}`, wantSel: "node:b1/0", check: wantSideEffect("choose_file", "accept", "video")},
-	vcase{name: "slash/bookmark", desc: "插入网页书签：让界面填网址", md: "/ǀ", cmd: "slash", args: `{"key":"bookmark"}`, wantSel: "node:b1/0", check: wantSideEffect("edit_node", "attr", "url")},
+		wantSel: "node:b1/", wantSE: "choose_file", check: wantSideEffect("choose_file", "accept", "image")},
+	vcase{name: "slash/file", desc: "插入附件", md: "/ǀ", cmd: "slash", args: `{"key":"file"}`, wantSel: "node:b1/", check: wantSideEffect("choose_file", "accept", "file")},
+	vcase{name: "slash/video", desc: "插入视频", md: "/ǀ", cmd: "slash", args: `{"key":"video"}`, wantSel: "node:b1/", check: wantSideEffect("choose_file", "accept", "video")},
+	vcase{name: "slash/bookmark", desc: "插入网页书签：让界面填网址", md: "/ǀ", cmd: "slash", args: `{"key":"bookmark"}`, wantSel: "node:b1/", check: wantSideEffect("edit_node", "attr", "url")},
 	vcase{name: "slash/table", desc: "插入 3×3 表格（第一行表头），光标进第一格", md: "/ǀ", cmd: "slash", args: `{"key":"table"}`,
 		want: "| ǀ |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"},
 	vcase{name: "slash/columns2", desc: "插入两栏，光标进第一栏", md: "/ǀ", cmd: "slash", args: `{"key":"columns2"}`,
 		want: "<columns>\n<column>\nǀ\n</column>\n<column>\n<empty-block/>\n</column>\n</columns>"},
 	vcase{name: "slash/math", desc: "插入公式块：选中并打开编辑", md: "/ǀ", cmd: "slash", args: `{"key":"math"}`,
-		wantSel: "node:b1/0", check: wantSideEffect("edit_node", "attr", "latex")},
+		wantSel: "node:b1/", check: wantSideEffect("edit_node", "attr", "latex")},
 	vcase{name: "slash/mermaid", desc: "插入 Mermaid（默认示例与网页版相同）", md: "/ǀ", cmd: "slash", args: `{"key":"mermaid"}`,
-		want: "```mermaid\nflowchart LR\n  A[开始] --> B{判断}\n  B -->|是| C[处理]\n  B -->|否| D[结束]\n```", wantSel: "node:b1/0"},
+		want: "```mermaid\nflowchart LR\n  A[开始] --> B{判断}\n  B -->|是| C[处理]\n  B -->|否| D[结束]\n```", wantSel: "node:b1/"},
 	vcase{name: "slash/graphviz", desc: "插入 Graphviz", md: "/ǀ", cmd: "slash", args: `{"key":"graphviz"}`,
 		want: "```dot\ndigraph G {\n  rankdir=LR\n  A -> B -> C\n}\n```"},
 	vcase{name: "slash/toc", desc: "插入目录", md: "/ǀ", cmd: "slash", args: `{"key":"toc"}`, want: "<toc/>\n\nǀ"},
@@ -142,18 +142,18 @@ var _ = addCases(
 				t.Errorf("没有居中：%v", r.Blocks[0].Attrs)
 			}
 		}},
-	vcase{name: "set_align/image", desc: "图片对齐", md: "![x](a.png)", sel: "node:1/0", cmd: "set_align", args: `{"align":"right"}`, wantSel: "node:b1/0",
+	vcase{name: "set_align/image", desc: "图片对齐", md: "![x](a.png)", sel: "node:1/", cmd: "set_align", args: `{"align":"right"}`, wantSel: "node:b1/",
 		check: func(t *testing.T, r *Result) {
 			if attrStr(&r.Blocks[0], "align") != "right" {
 				t.Errorf("图片没有右对齐：%v", r.Blocks[0].Attrs)
 			}
 		}},
-	vcase{name: "set_attrs/image_src", desc: "上传完成写回图片地址", md: "![](x)", sel: "node:1/0", cmd: "set_attrs", args: `{"attrs":{"src":"lemon://file/f1","width":480}}`,
-		want: "![](lemon://file/f1){width=480}", wantSel: "node:b1/0"},
+	vcase{name: "set_attrs/image_src", desc: "上传完成写回图片地址", md: "![](x)", sel: "node:1/", cmd: "set_attrs", args: `{"attrs":{"src":"lemon://file/f1","width":480}}`,
+		want: "![](lemon://file/f1){width=480}", wantSel: "node:b1/"},
 	vcase{name: "set_attrs/code_language", desc: "改代码语言", md: "```\naǀ\n```", cmd: "set_attrs", args: `{"attrs":{"language":"go"}}`, want: "```go\naǀ\n```"},
 	vcase{name: "set_attrs/callout_icon", desc: "标注框里改图标：作用于标注框", md: "<callout icon=\"icon:info\">\nhiǀ\n</callout>", cmd: "set_attrs", args: `{"attrs":{"icon":"lucide:rocket"}}`,
 		want: "<callout icon=\"lucide:rocket\">\nhiǀ\n</callout>"},
-	vcase{name: "set_attrs/child_page", desc: "建好子页面后写回 pageId", md: "<page id=\"\">x</page>", sel: "node:1/0", cmd: "set_attrs", args: `{"attrs":{"pageId":"p9"}}`,
+	vcase{name: "set_attrs/child_page", desc: "建好子页面后写回 pageId", md: "<page id=\"\">x</page>", sel: "node:1/", cmd: "set_attrs", args: `{"attrs":{"pageId":"p9"}}`,
 		check: func(t *testing.T, r *Result) {
 			if attrStr(&r.Blocks[0], "pageId") != "p9" {
 				t.Errorf("pageId 没写回：%v", r.Blocks[0].Attrs)
@@ -177,9 +177,9 @@ var _ = addCases(
 	vcase{name: "duplicate/item", desc: "列表项复制为同级项", md: "- aǀ\n- b", cmd: "duplicate", want: "- a\n- aǀ\n- b"},
 	vcase{name: "duplicate/blocks", desc: "块选择：复制全部放在后面并选中副本", md: "a\n\nb\n\nc", sel: "blocks:1,2", cmd: "duplicate",
 		want: "a\n\nb\n\na\n\nb\n\nc", wantSel: "blocks:n1,n2"},
-	vcase{name: "duplicate/child_page", desc: "复制子页面块：让界面复制页面", md: "<page id=\"p1\">T</page>", sel: "node:1/0", cmd: "duplicate",
-		wantSel: "node:n1/0", wantSE: "duplicate_page", check: wantSideEffect("duplicate_page", "page_id", "p1")},
-	vcase{name: "duplicate/image", desc: "复制图片", md: "![x](a.png)", sel: "node:1/0", cmd: "duplicate", want: "![x](a.png)\n\n![x](a.png)", wantSel: "node:n1/0"},
+	vcase{name: "duplicate/child_page", desc: "复制子页面块：让界面复制页面", md: "<page id=\"p1\">T</page>", sel: "node:1/", cmd: "duplicate",
+		wantSel: "node:n1/", wantSE: "duplicate_page", check: wantSideEffect("duplicate_page", "page_id", "p1")},
+	vcase{name: "duplicate/image", desc: "复制图片", md: "![x](a.png)", sel: "node:1/", cmd: "duplicate", want: "![x](a.png)\n\n![x](a.png)", wantSel: "node:n1/"},
 
 	// ---------- 删除块 ----------
 	vcase{name: "delete_blocks/unit", desc: "删除光标所在块，光标到上一块末尾", md: "a\n\nbǀ\n\nc", cmd: "delete_blocks", want: "aǀ\n\nc", ids: "b1 b3"},
@@ -249,8 +249,8 @@ var _ = addCases(
 		check: wantSideEffect("open_slash", "block", "n1")},
 	vcase{name: "add_below/blocks", desc: "块选择时插在最后一块下面", md: "a\n\nb", sel: "blocks:1,2", cmd: "add_below", want: "a\n\nb\n\n/ǀ"},
 	vcase{name: "insert_block/child_page", desc: "界面建好子页面后插入：空行时替换", md: "ǀ", cmd: "insert_block", args: `{"node":{"type":"childPage","attrs":{"pageId":"p1"}}}`,
-		want: "<page id=\"p1\"/>", wantSel: "node:b1/0", ids: "b1"},
+		want: "<page id=\"p1\"/>", wantSel: "node:b1/", ids: "b1"},
 	vcase{name: "insert_block/after_text", desc: "有文字时插在下面", md: "aǀ", cmd: "insert_block", args: `{"node":{"type":"childDatabase","attrs":{"pageId":"d1","viewId":"v1"}}}`,
-		wantSel: "node:n1/0", ids: "b1 n1"},
+		wantSel: "node:n1/", ids: "b1 n1"},
 	vcase{name: "insert_block/bad_type", desc: "不能插入行内节点", md: "aǀ", cmd: "insert_block", args: `{"node":{"type":"text","text":"x"}}`, wantErr: true},
 )

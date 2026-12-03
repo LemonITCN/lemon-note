@@ -91,7 +91,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         },
         "cmd": "set_align",
         "args": {
@@ -131,7 +131,7 @@
         "sel": {
           "kind": "node",
           "block": "b1",
-          "leaf": 0
+          "path": []
         }
       }
     }
