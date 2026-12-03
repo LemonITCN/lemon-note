@@ -177,6 +177,7 @@ private fun PhoneShell(store: WorkspaceStore, nav: Navigator) {
         if (nav.drawerOpen) nav.drawerOpen = false else nav.pop()
     }
     val onMenu = { nav.drawerOpen = true }
+    cn.lemonit.note.ui.agent.ClientTools(store, nav)
     ModalNavigationDrawer(
         drawerState = drawer,
         gesturesEnabled = nav.stack.size == 1 || nav.drawerOpen,
@@ -242,6 +243,7 @@ private fun TabletShell(store: WorkspaceStore, nav: Navigator) {
     var sidebar by rememberSaveable { mutableStateOf(true) }
     var agent by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = nav.stack.size > 1) { nav.pop() }
+    cn.lemonit.note.ui.agent.ClientTools(store, nav)
     Row(Modifier.fillMaxSize().background(c.bg)) {
         Column(
             Modifier.width(52.dp).fillMaxHeight().background(c.bgSoft).statusBarsPadding().padding(vertical = 8.dp),
