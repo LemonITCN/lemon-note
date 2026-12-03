@@ -106,7 +106,9 @@ fun GraphView(store: WorkspaceStore, pageId: String?, local: Boolean, modifier: 
     BoxWithConstraints(modifier.background(c.bg)) {
         val w = maxWidth.value.toInt().coerceAtLeast(100)
         val h = maxHeight.value.toInt().coerceAtLeast(100)
-        LaunchedEffect(pageId, local, filters) {
+        // 深浅色 / 强调色变了也重新取（节点颜色由核心按调色板给）
+        val accent = cn.lemonit.note.data.AppState.appearance.accent
+        LaunchedEffect(pageId, local, filters, c.dark, accent) {
             try {
                 val p = HashMap<String, Any?>()
                 p["ws"] = store.ws.id
@@ -115,6 +117,7 @@ fun GraphView(store: WorkspaceStore, pageId: String?, local: Boolean, modifier: 
                 if (local) p["depth"] = 1
                 p["filters"] = mapOf("show_orphans" to true, "show_attachments" to false, "show_tags" to false, "show_unresolved" to false) + filters
                 p["theme"] = if (c.dark) "dark" else "light"
+                p["accent"] = accent
                 p["size"] = mapOf("w" to w, "h" to h)
                 data = parseGraph(
                     try {

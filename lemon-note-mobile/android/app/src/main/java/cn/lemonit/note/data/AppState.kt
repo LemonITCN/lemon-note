@@ -153,6 +153,7 @@ object AppState {
             }
         }
         LemonCore.setTheme(effectiveTheme(), a.accent)
+        cn.lemonit.note.render.Renderer.clear()
     }
 
     fun effectiveTheme(): String = when (appearance.theme) {
