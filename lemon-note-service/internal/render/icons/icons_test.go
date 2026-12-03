@@ -247,3 +247,13 @@ func TestLucideAndFileIcons(t *testing.T) {
 		t.Fatal("Lucide 图标应能画")
 	}
 }
+
+// 白板工具与视图图标（§12.2）三端统一用的名字。
+func TestToolIcons(t *testing.T) {
+	for _, n := range []string{"wb:select", "wb:hand", "wb:rectangle", "wb:diamond", "wb:ellipse", "wb:arrow", "wb:line", "wb:pen",
+		"wb:text", "wb:image", "wb:eraser", "view:fit", "view:fill"} {
+		if ic, ok := Get(n); !ok || len(ic.Parts) == 0 || ic.SW != 2 {
+			t.Errorf("缺工具图标 %s", n)
+		}
+	}
+}

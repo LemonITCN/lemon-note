@@ -343,12 +343,26 @@ func (c *Core) idleLoop() {
 		for _, ws := range idle {
 			// 开了本机 MCP 的仓库照样空闲关闭：MCP 请求到来时再按需打开（§5.2）
 			// 有外箱的：在线时保持打开直到推完；离线时照样关闭，联网后由 outboxLoop 在后台短暂打开推送
-			if c.tasks.busy(ws) || (c.hasPending(ws) && c.syncOnline(ws)) {
+			if c.tasks.busy(ws) || (c.hasPending(ws) && c.syncOnline(ws)) || c.gateBusy(ws) {
 				continue
 			}
 			c.closeEngine(ws, "idle")
 		}
 	}
+}
+
+// gateBusy 引擎上还有进行中的进程内请求（智能体事件流、下载等）：不算空闲。
+func (c *Core) gateBusy(ws string) bool {
+	c.engMu.Lock()
+	s := c.engines[ws]
+	c.engMu.Unlock()
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	g := s.gate
+	s.mu.Unlock()
+	return g != nil && g.busy()
 }
 
 // engineFor 取工作区的本地引擎（本地仓库或云端副本），没打开就打开。

@@ -107,7 +107,7 @@ desktop.lock           单实例锁
 | `page.open` / `page.close` | `{ws, page}` | 实时订阅：云端工作区订阅这一页的块直推与在线状态（经 `api` 读页面时也自动订阅）；本地仓库的引擎消息本来就全部推给界面。不另设 `ws.sub` / `ws.subscribe` |
 | `presence.send` | `{ws, page, state}` | 发送在线状态（§9.5）；收到的 `presence` 消息带发送方的 `conn` |
 | `ws.send` | `{ws, type, data}` | 经实时连接发一条消息（同网页版 WebSocket 的 `{type, data}`）：`presence` 等同 `presence.send`，`client_tool_result`（§7.6）等交给本地引擎或服务器的实时连接；云端没连上回 `server_offline` |
-| `agent.watch` / `agent.unwatch` | `{ws, run_id, after?, conversation_id?}` | 订阅智能体一次运行的事件（读 `/api/agent/runs/{id}/events`），从 `after` 之后补发再实时推；事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}`，结束时 `data.type = "watch_end"`；运行不存在回 `not_found` |
+| `agent.watch` / `agent.unwatch` | `{ws, run_id, after?, conversation_id?}` | 订阅智能体一次运行的事件（读 `/api/agent/runs/{id}/events`），从 `after` 之后补发再实时推；逐条推送，不攒批：流式正文 `{type: "text", data: {id, text}}`、思考 `{type: "reasoning", data: {id, text}}` 的每一小段一到就推（`text` 是增量，界面拼接），界面不需要轮询；事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}`，结束时 `data.type = "watch_end"`；运行不存在回 `not_found` |
 | `api.save` | `{ws, path, query?, to, name?}` | `{path, size}`：把接口的二进制响应（例如导出 `/api/pages/{id}/export`）流式存到本机目录 `to`，不经 base64 |
 | `api` | `{ws, method, path, query?, body?, files?, via?: "auto"\|"local"\|"server"}` | 调用工作区的 REST 接口（就是 `docs/spec.md` 里网页版用的那一套）。返回 `{status, body, headers?}`。路由见 §4.3 |
 | `api.upload` | `{ws, local_path, page_id?, name?}` | 上传本机文件为附件，返回与 `POST /api/files` 相同的结构；本地仓库直接按附件设置复制进仓库（§6.5） |
@@ -857,7 +857,7 @@ Selection（偏移一律 UTF-16）：
 ### 12.2 文案、图标、颜色
 
 - 文案：`internal/desktop/strings/{desktop,macos,windows,linux}.{zh-CN,en}.json`，做法同 Lemi §8.1（公共键放 desktop，平台专属放各自文件，生成器检查键齐全）。网页版已有的界面文案（`lemon-note-console/src/i18n`）是用词基准：同一个概念三端与网页版用同一个词。
-- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。实现只有一份：`internal/render/icons`（生成器读 icons.ts、`lucide.json` 子集与文件类型表；Lucide 与文件类型图标带 `sw: 2` 线宽，`icons.Draw` / `render.icon_bitmap` 照它画）；`core.icons {names?}` 另返回 `file_kinds`（扩展名 → 图标名）与 `default_file`。核心原来的 `internal/desktop/icons` 与 `core.palette` 实现已删除，颜色也只认 `render/theme`（与 `tokens.css` 逐项核对的测试在 `render/palette_css_test.go`）。
+- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。实现只有一份：`internal/render/icons`（生成器读 icons.ts、`lucide.json` 子集与文件类型表；Lucide 与文件类型图标带 `sw: 2` 线宽，`icons.Draw` / `render.icon_bitmap` 照它画）；`core.icons {names?}` 另返回 `file_kinds`（扩展名 → 图标名）与 `default_file`。白板工具与视图图标三端统一用下列名字（不直接写 Lucide 名字）：`wb:select`（选择箭头）、`wb:hand`（抓手）、`wb:rectangle`、`wb:diamond`、`wb:ellipse`、`wb:arrow`、`wb:line`、`wb:pen`（画笔）、`wb:text`、`wb:image`、`wb:eraser`（橡皮）、`view:fit`（适应窗口）、`view:fill`（放大到窗口）。核心原来的 `internal/desktop/icons` 与 `core.palette` 实现已删除，颜色也只认 `render/theme`（与 `tokens.css` 逐项核对的测试在 `render/palette_css_test.go`）。
 - 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
   - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
   - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
@@ -890,7 +890,7 @@ Selection（偏移一律 UTF-16）：
 | `md.parse` / `md.render` | | §4.2（模块 C / I） |
 
 - 缓存：`render.*`（除 `scene_svg` / `scene_png`）与 `code.tokens` 的结果按「方法名 + 原始参数 + 生效的主题、强调色、字体度量」的 SHA-256 缓存编码好的 JSON，LRU 总量 64 MB、单条超过 8 MB 不缓存；出错不缓存；`SetEnv` 换了字体度量时整体清空。客户端缓存目录 `render/`（LRU 256 MB）由核心另做；界面收到 Scene 后只保留可见区域的（§14.8）。
-- 实现补充（模块 C）：磁盘缓存 `<缓存目录>/render/<前两位>/<sha256>.json`，键同内存缓存（方法 + 参数 + 生效的主题、强调色、字体度量指纹），按最近使用（文件 mtime，命中时更新）淘汰到上限的 90%；进磁盘的是 `render.mermaid|graphviz|math|chart|chart_svg|mindmap|markdown|icon_bitmap`，白板、图谱、代码着色随编辑变化太快不进。`core.trim_memory` 调 `render.ClearCache()` 清内存缓存，磁盘缓存不动。核心空导入 `render/graphlink`，引擎的 `/api/graph`（本地仓库、云端副本、服务端同一个二进制）都带公共引擎的布局（`laid_out: true`）；`graph.get` 再给没带颜色的节点按类型上色（页面 `text-2`、局部图谱中心 `accent`、标签 `c-green`、附件 `c-orange`、未解析 `text-3`），参数可带 `theme` / `accent`。
+- 实现补充（模块 C）：磁盘缓存 `<缓存目录>/render/<前两位>/<sha256>.json`，键同内存缓存（方法 + 参数 + 生效的主题、强调色、字体度量指纹），按最近使用（文件 mtime，命中时更新）淘汰到上限的 90%；进磁盘的是 `render.mermaid|graphviz|math|chart|chart_svg|mindmap|markdown|icon_bitmap`，白板、图谱、代码着色随编辑变化太快不进。`core.trim_memory` 调 `render.ClearCache()` 清内存缓存，磁盘缓存不动。核心空导入 `render/graphlink`，引擎的 `/api/graph`（本地仓库、云端副本、服务端同一个二进制）都带公共引擎的布局（`laid_out: true`）；`graph.get` 再给没带颜色的节点按类型上色（页面 `text-2`、局部图谱中心 `accent`、标签 `c-green`、附件 `c-orange`、未解析 `text-3`），参数可带 `theme` / `accent`。节点另带 `label_zoom`（标签显示阈值）：缩放比例（屏幕逻辑像素 / 图谱坐标单位）≥ 它时才画标题，0 表示总是画。规则：节点 ≤ 40 个时全部为 0；否则局部图谱的中心与链接数最多的前 12 个为 0，其余按「平均每个节点占的边长 d = √(外框面积 / 节点数)，标题约 72 逻辑像素宽」算出基准 72 / d，再按链接数排名乘 0.5～1.5，越重要越早出现。三端照它画，不自己定策略。
 
 ### 12.4 绘制指令扩展
 
