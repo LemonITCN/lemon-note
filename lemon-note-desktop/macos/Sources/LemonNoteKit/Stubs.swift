@@ -78,24 +78,6 @@ enum WhiteboardGeometry {
     static func bounds(_ els: [JSON]) -> CGRect? { nil }
     static func drawPreview(_ els: [JSON], in r: NSRect, ctx: CGContext) {}
 }
-final class DatabaseAtom: AtomBase { override func height(forWidth w: CGFloat) -> CGFloat { 40 } }
 
-final class DatabaseView: FlippedView {
-    var header: NSView?
-    var contentX: CGFloat = 0
-    var contentWidth: CGFloat = 0
-    var headerHeight: CGFloat = 0
-    var editable = false
-    init(databaseID: String, editable: Bool, full: Bool) { super.init(frame: .zero) }
-    required init?(coder: NSCoder) { fatalError() }
-    func teardown() {}
-}
-final class RowPropsView: FlippedView {
-    var onHeightChange: (() -> Void)?
-    init(databaseID: String, rowID: String, editable: Bool) { super.init(frame: .zero) }
-    required init?(coder: NSCoder) { fatalError() }
-    func height(forWidth w: CGFloat) -> CGFloat { 0 }
-    func teardown() {}
-}
 enum HistoryWindow { static func show(page: PageViewController) {} }
 enum ShareSheet { static func show(pageID: String, title: String, role: String, in w: NSWindow?) {} }
