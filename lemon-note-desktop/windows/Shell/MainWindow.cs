@@ -314,7 +314,7 @@ internal sealed class MainWindow : Window
         AppCommands.Add("page.lock", "page.lock", "page", "", () => wb.ActivePage?.ToggleFlag("locked"), true, HasPage);
         AppCommands.Add("page.bookmark", "win.bookmark.toggle", "page", "Ctrl+Shift+B", () => wb.ActivePage?.ToggleFavorite(), true, HasPage);
         AppCommands.Add("page.duplicate", "page.duplicate", "page", "", () => wb.ActivePage?.Duplicate(), true, HasPage);
-        AppCommands.Add("page.move", "page.moveTo", "page", "Ctrl+Shift+M", () => wb.ActivePage?.MoveTo(), true, HasPage);
+        AppCommands.Add("page.move", "page.moveTo", "page", "", () => wb.ActivePage?.MoveTo(), true, HasPage);
         AppCommands.Add("page.trash", "page.moveToTrash", "page", "", () => wb.ActivePage?.Trash(), true, HasPage);
         AppCommands.Add("page.reveal", "win.page.reveal", "page", "", () => wb.ActivePage?.RevealInExplorer(), true, () => HasPage() && Workspaces.Active?.IsVault == true);
         AppCommands.Add("page.add_to_chat", "editor.addToChat", "page", "", () => wb.ActivePage?.AddToChat(), true, HasPage);
