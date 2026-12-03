@@ -604,7 +604,7 @@ impl Workbench {
             }
             Some(Node::Leaf(g))
         }
-        let restore = ctx().setting_str("startup.open", "last") == "last";
+        let restore = ctx().setting_str("startup_open", "last_tabs") == "last_tabs";
         let tree = if restore { de(self, &v, &mut focus) } else { None };
         match tree {
             Some(t) => {

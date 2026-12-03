@@ -200,6 +200,24 @@ impl PageEditor {
         ed.virtualize.set(ed.rows.borrow().len() > 80);
         find::install(&ed);
         ed.wire_root(&tail);
+        // 换深浅色 / 强调色：标签颜色、块颜色都是建视图时取的，重建已有的块视图
+        {
+            let w = ed.weak();
+            crate::app::theme::on_change(move || {
+                let Some(ed) = w.upgrade() else { return false };
+                if ed.closed.get() {
+                    return false;
+                }
+                let ids: Vec<String> = ed.rows.borrow().iter().filter(|r| r.view.is_some()).map(|r| r.id.clone()).collect();
+                let w2 = Rc::downgrade(&ed);
+                glib::timeout_add_local_once(Duration::from_millis(150), move || {
+                    if let Some(ed) = w2.upgrade() {
+                        ed.rebuild_rows(&ids);
+                    }
+                });
+                true
+            });
+        }
         ed.relayout();
         ed.load_config();
         ed

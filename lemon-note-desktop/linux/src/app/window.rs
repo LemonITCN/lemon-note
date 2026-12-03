@@ -42,7 +42,7 @@ pub struct MainWindow {
     pub start_controls: gtk::WindowControls,
 }
 
-/// 窗口与布局状态（客户端设置 `ui.linux`）。
+/// 窗口与布局状态（客户端设置 `ui.linux_window`；`ui` 只按第一层合并，所以每样东西用一个第一层键）。
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct UiState {
@@ -65,12 +65,12 @@ impl Default for UiState {
 }
 
 pub fn load_ui() -> UiState {
-    let v = ctx().setting("ui.linux.window");
+    let v = ctx().setting("ui.linux_window");
     serde_json::from_value(v).unwrap_or_default()
 }
 
 pub fn save_ui(st: &UiState) {
-    ctx().update_settings(json!({"ui": {"linux": {"window": st}}}));
+    ctx().update_settings(json!({"ui": {"linux_window": st}}));
 }
 
 impl MainWindow {
@@ -331,11 +331,12 @@ impl MainWindow {
     pub fn on_workspace_opened(self: &Rc<Self>) {
         let ws = ctx().active();
         self.workbench.restore_layout(&ws);
-        let start = ctx().setting_str("startup.open", "last");
+        let start = ctx().setting_str("startup_open", "last_tabs");
         match start.as_str() {
             "daily" => crate::features::obsidian::daily::open_today(false),
             "page" => {
-                let p = ctx().setting_str(&format!("startup.page.{ws}"), "");
+                let sp = ctx().setting_str("startup_page", "");
+                let p = sp.strip_prefix(&format!("{ws}:")).unwrap_or("").to_string();
                 if !p.is_empty() {
                     self.workbench.open_page(&p, false);
                 }

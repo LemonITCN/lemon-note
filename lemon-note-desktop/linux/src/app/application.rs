@@ -277,12 +277,12 @@ pub async fn boot(data: Option<PathBuf>) -> Result<(), String> {
 pub fn apply_appearance(settings: &Value, notify_core: bool) {
     let ap = settings.get("appearance").cloned().unwrap_or(Value::Null);
     let get = |k: &str| ap.get(k).or_else(|| settings.get(k)).cloned().unwrap_or(Value::Null);
-    let mode = get("theme").as_str().unwrap_or("system").to_string();
+    let mode = settings.get("theme").and_then(Value::as_str).unwrap_or("system").to_string();
     let accent = get("accent").as_str().unwrap_or("blue").to_string();
-    let density = get("density").as_str().unwrap_or("default").to_string();
+    let density = get("density").as_str().unwrap_or("comfortable").to_string();
     let font = get("font").as_str().unwrap_or("default").to_string();
-    let ui_font = get("ui_font").as_str().unwrap_or("").to_string();
-    let zoom = get("zoom").as_f64().filter(|z| *z > 0.0).unwrap_or(1.0);
+    let ui_font = get("ui_font_family").as_str().unwrap_or("").to_string();
+    let zoom = settings.get("ui").and_then(|u| u.get("linux_zoom")).and_then(Value::as_f64).filter(|z| *z > 0.0).unwrap_or(1.0);
     let reduce = get("reduce_motion").as_bool().unwrap_or(false);
     let before = (theme::theme_name(), theme::zoom(), palette::accent_name());
     palette::set_accent(&accent);

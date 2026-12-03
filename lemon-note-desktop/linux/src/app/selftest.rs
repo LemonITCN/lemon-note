@@ -438,14 +438,14 @@ pub async fn run(m: Rc<MainWindow>, out: PathBuf, data: PathBuf, vault: Option<P
         w.close();
     }
     // 深色
-    ctx().update_settings(json!({"appearance": {"theme": "dark"}}));
+    ctx().update_settings(json!({"theme": "dark"}));
     super::application::apply_appearance(&ctx().settings(), true);
     if !welcome.is_empty() {
         m.workbench.open_page(&welcome, false);
     }
     settle(m.window.upcast_ref(), 1200).await;
     rep.shot("12-dark", &m.window).await;
-    ctx().update_settings(json!({"appearance": {"theme": "light"}}));
+    ctx().update_settings(json!({"theme": "light"}));
     super::application::apply_appearance(&ctx().settings(), true);
     settle(m.window.upcast_ref(), 600).await;
 

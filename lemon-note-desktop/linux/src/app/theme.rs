@@ -22,7 +22,7 @@ thread_local! {
     static SYSTEM_PREFER: Cell<Option<bool>> = const { Cell::new(None) };
     static BASE_DPI: Cell<i32> = const { Cell::new(0) };
     static ZOOM: Cell<f64> = const { Cell::new(1.0) };
-    static DENSITY: RefCell<String> = RefCell::new(String::from("default"));
+    static DENSITY: RefCell<String> = RefCell::new(String::from("comfortable"));
     static CONTENT_FONT: RefCell<String> = RefCell::new(String::from("default"));
     static UI_FONT: RefCell<String> = RefCell::new(String::new());
     static REDUCE_MOTION: Cell<bool> = const { Cell::new(false) };
@@ -186,10 +186,11 @@ pub fn set_zoom(z: f64) {
 
 
 /// 界面密度：compact / default / comfortable（§14.3 侧栏行高 26 / 28 / 30）。
+/// 核心的取值：compact | comfortable（标准）| spacious（宽松）。
 pub fn set_density(d: &str) {
     let d = match d {
-        "compact" | "comfortable" => d.to_string(),
-        _ => "default".to_string(),
+        "compact" | "spacious" => d.to_string(),
+        _ => "comfortable".to_string(),
     };
     let changed = DENSITY.with(|x| x.replace(d.clone())) != d;
     if changed {
@@ -227,7 +228,7 @@ pub fn reduce_motion() -> bool {
 pub fn sizes() -> (f64, f64, i32) {
     match density().as_str() {
         "compact" => (13.0, 15.0, 26),
-        "comfortable" => (14.5, 17.0, 30),
+        "spacious" => (14.5, 17.0, 30),
         _ => (14.0, 16.0, 28),
     }
 }

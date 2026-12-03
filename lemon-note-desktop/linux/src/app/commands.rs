@@ -309,7 +309,7 @@ pub fn run(m: &Rc<MainWindow>, id: &str) {
         "inbox" => f::sidebar::open_inbox(),
         "theme_toggle" => {
             let dark = super::theme::is_dark();
-            ctx().update_settings(json!({"appearance": {"theme": if dark { "light" } else { "dark" }}}));
+            ctx().update_settings(json!({"theme": if dark { "light" } else { "dark" }}));
         }
         "zoom_in" | "zoom_out" | "zoom_reset" => {
             let levels = super::theme::ZOOM_LEVELS;
@@ -320,7 +320,7 @@ pub fn run(m: &Rc<MainWindow>, id: &str) {
                 "zoom_out" => (i - 1).max(0),
                 _ => 4,
             } as usize;
-            ctx().update_settings(json!({"appearance": {"zoom": levels[n]}}));
+            ctx().update_settings(json!({"ui": {"linux_zoom": levels[n]}}));
         }
         "diagnostics" => f::settings::open(Some("about")),
         "quit" => super::close::quit(m),

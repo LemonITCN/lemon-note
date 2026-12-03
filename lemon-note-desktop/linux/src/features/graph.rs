@@ -240,6 +240,13 @@ impl GraphCanvas {
             adj[*a].push(*b);
             adj[*b].push(*a);
         }
+        let mut nodes = nodes;
+        // 核心还没有布局（laid_out: false，或节点都挤在一点）时先在本地做一次力导向（同网页版的兜底）
+        let laid = v.get("laid_out").and_then(Value::as_bool).unwrap_or(true);
+        let spread = nodes.iter().map(|n| (n.x, n.y)).fold((f64::MAX, f64::MIN), |(lo, hi), (x, y)| (lo.min(x.min(y)), hi.max(x.max(y))));
+        if nodes.len() > 1 && (!laid || spread.1 - spread.0 < 1.0) {
+            fallback_layout(&mut nodes, &edges);
+        }
         let first = self.nodes.borrow().is_empty();
         self.nodes.replace(nodes);
         self.edges.replace(edges);
@@ -657,4 +664,51 @@ pub fn local_graph(page_id: &str) -> gtk::Widget {
         root.set_data("ln-graph-canvas", canvas);
     }
     root.upcast()
+}
+
+
+/// 本地兜底布局：圆周起步的简单力导向（Fruchterman–Reingold），节点多时少迭代几轮。
+fn fallback_layout(nodes: &mut [GNode], edges: &[(usize, usize)]) {
+    let n = nodes.len();
+    let area = (n as f64).sqrt() * 120.0;
+    for (i, nd) in nodes.iter_mut().enumerate() {
+        let a = i as f64 / n as f64 * std::f64::consts::TAU;
+        nd.x = a.cos() * area / 2.0;
+        nd.y = a.sin() * area / 2.0;
+    }
+    let k = area / (n as f64).sqrt().max(1.0);
+    let iters = if n > 1500 { 30 } else if n > 300 { 80 } else { 200 };
+    let mut temp = area / 10.0;
+    for _ in 0..iters {
+        let mut disp = vec![(0.0f64, 0.0f64); n];
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let (dx, dy) = (nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+                let d = (dx * dx + dy * dy).sqrt().max(0.01);
+                let f = k * k / d;
+                disp[i].0 += dx / d * f;
+                disp[i].1 += dy / d * f;
+                disp[j].0 -= dx / d * f;
+                disp[j].1 -= dy / d * f;
+            }
+        }
+        for &(a, b) in edges {
+            let (dx, dy) = (nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y);
+            let d = (dx * dx + dy * dy).sqrt().max(0.01);
+            let f = d * d / k;
+            disp[a].0 -= dx / d * f;
+            disp[a].1 -= dy / d * f;
+            disp[b].0 += dx / d * f;
+            disp[b].1 += dy / d * f;
+        }
+        for (i, nd) in nodes.iter_mut().enumerate() {
+            // 向中心的弱引力，孤立节点不会飞走
+            disp[i].0 -= nd.x * 0.05;
+            disp[i].1 -= nd.y * 0.05;
+            let d = (disp[i].0 * disp[i].0 + disp[i].1 * disp[i].1).sqrt().max(0.01);
+            nd.x += disp[i].0 / d * d.min(temp);
+            nd.y += disp[i].1 / d * d.min(temp);
+        }
+        temp *= 0.96;
+    }
 }

@@ -25,8 +25,8 @@ pub fn page_appearance() -> gtk::Widget {
     let page = util::vbox(0);
     let c = ctx();
     let (sec, body) = section(&tr("settings.appearance"), "");
-    let theme = util::Segmented::new(&[("light", &tr("settings.themeLight")), ("dark", &tr("settings.themeDark")), ("system", &tr("settings.themeSystem"))], &c.setting_str("appearance.theme", "system"));
-    theme.connect_changed(|v| set(json!({"appearance": {"theme": v}})));
+    let theme = util::Segmented::new(&[("light", &tr("settings.themeLight")), ("dark", &tr("settings.themeDark")), ("system", &tr("settings.themeSystem"))], &c.setting_str("theme", "system"));
+    theme.connect_changed(|v| set(json!({"theme": v})));
     body.append(&row(&tr("settings.theme"), "", &theme.widget));
 
     // 强调色：7 个色块，选中的画一圈外环；点击后保存并重画本页
@@ -77,16 +77,16 @@ pub fn page_appearance() -> gtk::Widget {
     font.connect_changed(|v| set(json!({"appearance": {"font": v}})));
     body.append(&row(&tr("settings.font"), "", &font.widget));
 
-    let uif = util::entry(&c.setting_str("appearance.ui_font", ""), &tr("linux.settings.ui_font_default"));
+    let uif = util::entry(&c.setting_str("appearance.ui_font_family", ""), &tr("linux.settings.ui_font_default"));
     uif.set_width_chars(22);
-    uif.connect_activate(|e| set(json!({"appearance": {"ui_font": e.text().trim()}})));
+    uif.connect_activate(|e| set(json!({"appearance": {"ui_font_family": e.text().trim()}})));
     let f = gtk::EventControllerFocus::new();
     let uw = uif.downgrade();
     f.connect_leave(move |_| {
         if let Some(e) = uw.upgrade() {
             let v = e.text().trim().to_string();
-            if v != ctx().setting_str("appearance.ui_font", "") {
-                set(json!({"appearance": {"ui_font": v}}));
+            if v != ctx().setting_str("appearance.ui_font_family", "") {
+                set(json!({"appearance": {"ui_font_family": v}}));
             }
         }
     });
@@ -94,22 +94,22 @@ pub fn page_appearance() -> gtk::Widget {
     body.append(&row(&tr("linux.settings.ui_font"), &tr("linux.settings.ui_font_tip"), &uif));
 
     let density = util::Segmented::new(
-        &[("compact", &tr("settings.densityCompact")), ("default", &tr("settings.densityDefault")), ("comfortable", &tr("settings.densityComfortable"))],
-        &c.setting_str("appearance.density", "default"),
+        &[("compact", &tr("settings.densityCompact")), ("comfortable", &tr("settings.densityDefault")), ("spacious", &tr("settings.densityComfortable"))],
+        &c.setting_str("appearance.density", "comfortable"),
     );
     density.connect_changed(|v| set(json!({"appearance": {"density": v}})));
     body.append(&row(&tr("settings.density"), "", &density.widget));
 
     let levels = crate::app::theme::ZOOM_LEVELS;
     let opts: Vec<(String, String)> = levels.iter().map(|z| (format!("{z}"), format!("{}%", (z * 100.0).round() as i64))).collect();
-    let curz = c.setting_f64("appearance.zoom", 1.0);
+    let curz = c.setting_f64("ui.linux_zoom", 1.0);
     let curk = levels.iter().min_by(|a, b| (*a - curz).abs().total_cmp(&(*b - curz).abs())).map(|z| format!("{z}")).unwrap_or_else(|| "1".into());
     let zoom = util::dropdown(&opts, &curk);
     {
         let opts = opts.clone();
         zoom.connect_selected_notify(move |d| {
             let v: f64 = util::dropdown_value(d, &opts).parse().unwrap_or(1.0);
-            set(json!({"appearance": {"zoom": v}}));
+            set(json!({"ui": {"linux_zoom": v}}));
         });
     }
     body.append(&row(&tr("linux.settings.zoom"), "", &zoom));
@@ -135,12 +135,13 @@ pub fn page_appearance() -> gtk::Widget {
     }
     let tip = if tray_ok { String::new() } else { tr("linux.settings.tray_unsupported") };
     body.append(&row(&tr("linux.settings.close_action"), &tip, &close.widget));
-    let start = util::Segmented::new(&[("last", &tr("linux.settings.startup_last")), ("daily", &tr("linux.settings.startup_daily")), ("page", &tr("linux.settings.startup_page"))], &c.setting_str("startup.open", "last"));
-    start.connect_changed(|v| set(json!({"startup": {"open": v}})));
+    let start = util::Segmented::new(&[("last_tabs", &tr("linux.settings.startup_last")), ("daily", &tr("linux.settings.startup_daily")), ("page", &tr("linux.settings.startup_page"))], &c.setting_str("startup_open", "last_tabs"));
+    start.connect_changed(|v| set(json!({"startup_open": v})));
     body.append(&row(&tr("linux.settings.startup"), &tr("linux.settings.startup_tip"), &start.widget));
     let pick = gtk::Button::with_label(&{
         let ws = ctx().active();
-        let pid = ctx().setting_str(&format!("startup.page.{ws}"), "");
+        let sp = ctx().setting_str("startup_page", "");
+        let pid = sp.strip_prefix(&format!("{ws}:")).unwrap_or("").to_string();
         ctx().page(&pid).map(|p| if p.title.is_empty() { tr("common.untitled") } else { p.title }).unwrap_or_else(|| tr("linux.settings.startup_pick"))
     });
     pick.connect_clicked(|b| {
@@ -148,7 +149,7 @@ pub fn page_appearance() -> gtk::Widget {
         glib::spawn_future_local(async move {
             if let Some(id) = crate::features::obsidian::switcher::pick_page(&tr("linux.settings.startup_pick"), false).await {
                 let ws = ctx().active();
-                set(json!({"startup": {"page": {ws: id.clone()}}}));
+                set(json!({"startup_page": format!("{ws}:{id}")}));
                 b.set_label(&ctx().page(&id).map(|p| p.title).unwrap_or(id));
             }
         });

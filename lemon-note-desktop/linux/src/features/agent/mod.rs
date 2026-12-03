@@ -477,7 +477,7 @@ impl AgentPanel {
         glib::spawn_future_local(async move {
             p.load_models().await;
             p.load_list();
-            let saved = ctx().setting_str(&format!("ui.linux.agent_conv.{ws}"), "");
+            let saved = ctx().setting_str(&format!("ui.linux_agent_conv_{ws}"), "");
             if !saved.is_empty() {
                 if p.open(&saved).await.is_err() {
                     p.new_conversation();
@@ -586,7 +586,7 @@ impl AgentPanel {
                 st.interactions = api::arr(&active, "pending").to_vec();
             }
         }
-        ctx().update_settings(json!({"ui": {"linux": {"agent_conv": {ws: id}}}}));
+        ctx().update_settings(json!({"ui": {format!("linux_agent_conv_{ws}"): id}}));
         self.stick.set(true);
         if !active.is_null() {
             let rid = api::s(&active, "id").to_string();
@@ -631,7 +631,7 @@ impl AgentPanel {
         self.reset_live();
         self.clear_messages();
         let ws = ctx().active();
-        ctx().update_settings(json!({"ui": {"linux": {"agent_conv": {ws: ""}}}}));
+        ctx().update_settings(json!({"ui": {format!("linux_agent_conv_{ws}"): ""}}));
         self.render_all();
         self.input.grab_focus();
     }
@@ -676,7 +676,7 @@ impl AgentPanel {
             let r = api::post(&ws, "/api/agent/conversations", json!({"settings": settings})).await?;
             let id = r.get("conversation").map(|c| api::s(c, "id").to_string()).unwrap_or_default();
             self.st.borrow_mut().current = id.clone();
-            ctx().update_settings(json!({"ui": {"linux": {"agent_conv": {ws.clone(): id}}}}));
+            ctx().update_settings(json!({"ui": {format!("linux_agent_conv_{ws}"): id}}));
         }
         let (cur, refs, images) = {
             let mut st = self.st.borrow_mut();

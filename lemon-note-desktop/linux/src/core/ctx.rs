@@ -340,7 +340,7 @@ impl Ctx {
             if d.ws != ws {
                 return Ok(());
             }
-            let saved = self.setting_str(&format!("ui.linux.space.{ws}"), "");
+            let saved = self.setting_str(&format!("ui.linux_space_{ws}"), "");
             if d.current_space.is_empty() || !list.iter().any(|s| s.space.id == d.current_space) {
                 d.current_space = list.iter().find(|s| s.space.id == saved).or(list.first()).map(|s| s.space.id.clone()).unwrap_or_default();
             }
@@ -353,7 +353,7 @@ impl Ctx {
     pub fn set_space(self: &Rc<Self>, id: &str) {
         self.data.borrow_mut().current_space = id.to_string();
         let ws = self.active();
-        self.update_settings(json!({"ui": {"linux": {"space": {ws: id}}}}));
+        self.update_settings(json!({"ui": {format!("linux_space_{ws}"): id}}));
         self.notify(Topic::Spaces);
         let me = self.clone();
         let id = id.to_string();
@@ -509,7 +509,7 @@ impl Ctx {
 
     // ---------- 页面树展开状态（按工作区记在客户端设置里） ----------
     fn load_expanded(&self, ws: &str) -> HashSet<String> {
-        self.setting(&format!("ui.linux.expanded.{ws}")).as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+        self.setting(&format!("ui.linux_expanded_{ws}")).as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
     }
 
     pub fn is_expanded(&self, id: &str) -> bool {
@@ -534,7 +534,7 @@ impl Ctx {
     fn persist_expanded(self: &Rc<Self>) {
         let ws = self.active();
         let list: Vec<String> = self.expanded.borrow().iter().take(500).cloned().collect();
-        self.update_settings(json!({"ui": {"linux": {"expanded": {ws: list}}}}));
+        self.update_settings(json!({"ui": {format!("linux_expanded_{ws}"): list}}));
     }
 
     /// 展开到某个页面（打开页面时）。
