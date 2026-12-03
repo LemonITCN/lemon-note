@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 相机拍照的临时文件、取回的附件（预览 / 用其他应用打开 / 分享） -->
+    <cache-path name="capture" path="capture/" />
+    <cache-path name="core" path="core/" />
+    <files-path name="downloads" path="downloads/" />
+</paths>
