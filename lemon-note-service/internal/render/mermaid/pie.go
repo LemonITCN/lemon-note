@@ -121,7 +121,7 @@ func (c *ctx) pie(slices []pieSlice, showData bool) *scene.Scene {
 			t += " [" + fmtNum(s.value) + "]"
 		}
 		t += "  " + strconv.FormatFloat(pct, 'f', 1, 64) + "%"
-		legend = append(legend, entry{t, th.SeriesColor(i)})
+		legend = append(legend, entry{t, scene.Alpha(pick(c.p.Pie, i), c.p.PieOpacity)})
 		legendW = math.Max(legendW, m.Width(t, fl))
 	}
 	if total <= 0 {
@@ -134,31 +134,31 @@ func (c *ctx) pie(slices []pieSlice, showData bool) *scene.Scene {
 				continue
 			}
 			a1 := a0 + s.value/total*2*math.Pi
-			col := th.SeriesColor(i)
+			col := scene.Alpha(pick(c.p.Pie, i), c.p.PieOpacity)
 			pct := s.value / total * 100
 			tip := b.AddTip(scene.Tip{Title: s.label, Rows: []scene.TipRow{{Color: col, Label: fmtNum(s.value), Value: strconv.FormatFloat(pct, 'f', 1, 64) + "%"}}})
 			var d []scene.Seg
 			if a1-a0 >= 2*math.Pi-1e-9 {
-				b.Add(&scene.Circle{Base: scene.Base{Tip: tip}, CX: cx, CY: cy, R: r, Fill: col, Stroke: th.Bg, SW: 1.5})
+				b.Add(&scene.Circle{Base: scene.Base{Tip: tip}, CX: cx, CY: cy, R: r, Fill: col, Stroke: c.p.PieStroke, SW: 2})
 			} else {
 				d = scene.P().M(cx, cy).Arc(cx, cy, r, a0, a1, false).Z().D
-				b.Add(&scene.Path{Base: scene.Base{Tip: tip}, D: d, Fill: col, Stroke: th.Bg, SW: 1.5, Join: "round"})
+				b.Add(&scene.Path{Base: scene.Base{Tip: tip}, D: d, Fill: col, Stroke: c.p.PieStroke, SW: 2, Join: "round"})
 			}
 			if a1-a0 > 0.22 {
 				mid := (a0 + a1) / 2
 				lx, ly := cx+math.Cos(mid)*r*0.66, cy+math.Sin(mid)*r*0.66
-				lc := scene.Contrast(col, "#333333", "#ffffff")
-				b.Add(text(lx, ly, pctText(pct), 12, lc, "middle", "middle", true))
+				b.Add(text(lx, ly, pctText(pct), 13, c.p.PieText, "middle", "middle", false))
 			}
 			a0 = a1
 		}
+		b.Add(&scene.Circle{CX: cx, CY: cy, R: r, Stroke: c.p.PieStroke, SW: 2})
 	}
 	lx := cx + r + 36
 	lh := 22.0
 	ly := cy - float64(len(legend))*lh/2
 	for i, e := range legend {
 		y := ly + float64(i)*lh + lh/2
-		b.Add(&scene.Rect{X: lx, Y: y - 7, W: 14, H: 14, R: 2, Fill: e.color})
+		b.Add(&scene.Rect{X: lx, Y: y - 7, W: 14, H: 14, Fill: e.color, Stroke: e.color})
 		b.Add(text(lx+22, y, e.text, 13, th.Diagram.NodeText, "start", "middle", false))
 	}
 	w := lx + 22 + legendW

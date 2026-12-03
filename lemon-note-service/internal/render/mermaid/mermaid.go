@@ -32,7 +32,8 @@ type srcLine struct {
 const margin = 8
 
 type ctx struct {
-	th    *theme.Theme
+	th    *theme.Theme // 主题副本：Diagram 已换成 Mermaid 配色
+	p     *palette
 	maxW  float64 // 调用方给的最大宽度（0 = 不限）
 	title string  // front matter 里的标题
 	kind  string  // 图类型
@@ -45,7 +46,11 @@ func Render(code string, th *theme.Theme, maxWidth float64) (*scene.Scene, *Erro
 		th = theme.Get("light", nil)
 	}
 	lines, title, raw := prepare(code)
-	c := &ctx{th: th, maxW: maxWidth, title: title}
+	p := newPalette(th.Dark)
+	p.Error, p.ErrorBg = th.Diagram.Error, th.Diagram.ErrorBg
+	mt := *th
+	mt.Diagram = p.DiagramColors
+	c := &ctx{th: &mt, p: p, maxW: maxWidth, title: title}
 	if len(lines) == 0 {
 		e := &Error{Line: 1, Message: "图的代码为空"}
 		return errorScene(c, e, raw, false), e

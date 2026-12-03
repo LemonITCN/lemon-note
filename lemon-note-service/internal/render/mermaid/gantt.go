@@ -613,9 +613,9 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 		if secBot[si] <= secTop[si] {
 			continue
 		}
-		fill := scene.Alpha(d.NodeStroke, 0.10)
+		fill := c.p.SectionFill
 		if si%2 == 1 {
-			fill = scene.Alpha(d.NodeStroke, 0.035)
+			fill = c.p.SectionAlt
 		}
 		b.Add(&scene.Rect{X: 0, Y: secTop[si], W: width, H: secBot[si] - secTop[si], Fill: fill})
 		if s != "" {
@@ -630,7 +630,7 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 				a := math.Max(xOf(day), x0)
 				e := math.Min(xOf(day.AddDate(0, 0, 1)), x0+chartW)
 				if e > a {
-					b.Add(&scene.Rect{X: a, Y: 0, W: e - a, H: chartH, Fill: scene.Alpha(d.Muted, 0.12)})
+					b.Add(&scene.Rect{X: a, Y: 0, W: e - a, H: chartH, Fill: c.p.ExcludeFill})
 				}
 			}
 			day = day.AddDate(0, 0, 1)
@@ -665,26 +665,23 @@ func (g *gantt) render(c *ctx) *scene.Scene {
 		b.Add(&scene.Text{X: x, Y: axisY + 8, S: strftime(g.axisFormat, t), Size: 11, Color: d.Muted, Anchor: "middle", Baseline: "top"})
 	}
 	b.Add(&scene.Line{X1: x0, Y1: axisY, X2: x0 + chartW, Y2: axisY, Stroke: d.Muted, SW: 1})
-	// 任务
-	base := th.SeriesColor(0)
+	// 任务（配色同 Mermaid gantt：普通、进行中、完成、关键各一套）
+	pl := c.p
 	for _, r := range rows {
 		t := r.t
-		fill := scene.Mix(base, th.Bg, 0.15)
-		stroke := scene.Mix(base, "#000000", 0.25)
-		tc := scene.Contrast(fill, "#333333", "#ffffff")
+		fill, stroke, tc := pl.TaskFill, pl.TaskStroke, pl.TaskText
 		switch {
 		case t.done && t.crit:
-			fill, stroke = scene.Mix(th.Danger, "#888888", 0.6), th.Danger
+			fill, stroke, tc = pl.DoneFill, pl.CritStroke, pl.DoneText
 		case t.done:
-			fill, stroke = scene.Mix(d.Muted, th.Bg, 0.45), d.Muted
+			fill, stroke, tc = pl.DoneFill, pl.DoneStroke, pl.DoneText
 		case t.crit && t.active:
-			fill, stroke = scene.Mix(th.Danger, th.Bg, 0.55), th.Danger
+			fill, stroke, tc = pl.ActiveFill, pl.CritStroke, pl.ActiveText
 		case t.crit:
-			fill, stroke = th.Danger, scene.Mix(th.Danger, "#000000", 0.25)
+			fill, stroke, tc = pl.CritFill, pl.CritStroke, pl.CritText
 		case t.active:
-			fill, stroke = scene.Mix(base, th.Bg, 0.6), base
+			fill, stroke, tc = pl.ActiveFill, pl.ActiveStroke, pl.ActiveText
 		}
-		tc = scene.Contrast(fill, "#333333", "#ffffff")
 		ys := r.y + (rowH-barH)/2
 		tip := b.AddTip(scene.Tip{Title: t.name, Rows: []scene.TipRow{
 			{Color: fill, Label: "开始", Value: t.start.Format("2006-01-02 15:04")},
