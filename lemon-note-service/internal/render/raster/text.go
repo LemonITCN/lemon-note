@@ -13,7 +13,6 @@ import (
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
-	"golang.org/x/image/vector"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/scene"
 )
@@ -119,9 +118,7 @@ func (p *painter) text(dst *image.RGBA, t *scene.Text, tr mat) {
 		}
 	}
 	t2 := tr.mul(translate(t.X, t.Y)).mul(rotate(t.Rot)).mul(translate(-t.X, -t.Y))
-	b := dst.Bounds()
-	r := vector.NewRasterizer(b.Dx(), b.Dy())
-	r.DrawOp = draw.Over
+	r := newRec()
 	var buf sfnt.Buffer
 	for i, line := range lines {
 		if t.MaxW > 0 {
@@ -156,7 +153,9 @@ func (p *painter) text(dst *image.RGBA, t *scene.Text, tr mat) {
 		cx := x
 		for _, ch := range line {
 			cw := m.Width(string(ch), f)
-			p.glyphRune(r, &buf, fnt, ch, cx, y, cw, t.Size, t.Italic, fakeBold, t2)
+			if !p.glyphRune(r, &buf, fnt, ch, cx, y, cw, t.Size, t.Italic, fakeBold, t2) && fnt != sans.regular && sans.regular != nil {
+				p.glyphRune(r, &buf, sans.regular, ch, cx, y, cw, t.Size, t.Italic, fakeBold, t2) // 等宽字体缺字时退回无衬线体
+			}
 			cx += cw
 		}
 		if t.Deco == "underline" || t.Deco == "line-through" {
@@ -168,21 +167,22 @@ func (p *painter) text(dst *image.RGBA, t *scene.Text, tr mat) {
 			addPath(r, scene.P().M(x, ly-th/2).L(x+w, ly-th/2).L(x+w, ly+th/2).L(x, ly+th/2).Z().D, t2)
 		}
 	}
-	r.Draw(dst, b, image.NewUniform(color.NRGBA{c.R, c.G, c.B, c.A}), image.Point{})
+	r.draw(dst, dst.Bounds(), image.NewUniform(color.NRGBA{c.R, c.G, c.B, c.A}), draw.Over)
 }
 
-func (p *painter) glyphRune(r *vector.Rasterizer, buf *sfnt.Buffer, f *sfnt.Font, ch rune, x, y, cellW, size float64, italic, fakeBold bool, t mat) {
+// glyphRune 画一个字；字体里没有这个字时返回 false。
+func (p *painter) glyphRune(r sink, buf *sfnt.Buffer, f *sfnt.Font, ch rune, x, y, cellW, size float64, italic, fakeBold bool, t mat) bool {
 	if ch == ' ' || ch == '\t' || ch == utf8.RuneError {
-		return
+		return true
 	}
 	gi, err := f.GlyphIndex(buf, ch)
 	if err != nil || gi == 0 {
-		return
+		return false
 	}
 	ppem := fixed.Int26_6(1000 << 6)
 	segs, err := f.LoadGlyph(buf, gi, ppem, nil)
 	if err != nil {
-		return
+		return false
 	}
 	adv, err := f.GlyphAdvance(buf, gi, ppem, font.HintingNone)
 	k := size / 1000
@@ -215,6 +215,7 @@ func (p *painter) glyphRune(r *vector.Rasterizer, buf *sfnt.Buffer, f *sfnt.Font
 	if fakeBold {
 		addPath(r, d, g.mul(translate(18, 0)))
 	}
+	return true
 }
 
 func fx(v fixed.Int26_6) float64 { return float64(v) / 64 }

@@ -21,8 +21,6 @@ import (
 
 	_ "golang.org/x/image/webp"
 
-	"golang.org/x/image/vector"
-
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/scene"
 )
 
@@ -236,16 +234,15 @@ func (p *painter) group(dst *image.RGBA, g *scene.Group, t mat) {
 
 // coverage 把路径（经变换）光栅化成覆盖率蒙版。
 func coverage(b image.Rectangle, d []scene.Seg, t mat) *image.Alpha {
-	r := vector.NewRasterizer(b.Dx(), b.Dy())
-	r.DrawOp = draw.Src
+	r := newRec()
 	addPath(r, d, t)
 	mask := image.NewAlpha(b)
-	r.Draw(mask, b, image.Opaque, image.Point{})
+	r.draw(mask, b, image.Opaque, draw.Src)
 	return mask
 }
 
 // addPath 把路径命令送进扫描器（每个子路径自动闭合）。
-func addPath(r *vector.Rasterizer, d []scene.Seg, t mat) {
+func addPath(r sink, d []scene.Seg, t mat) {
 	open := false
 	var sx, sy float32
 	for _, s := range d {
@@ -305,11 +302,9 @@ func (p *painter) fillPaint(dst *image.RGBA, d []scene.Seg, t mat, fill string, 
 		return
 	}
 	_ = evenodd
-	b := dst.Bounds()
-	r := vector.NewRasterizer(b.Dx(), b.Dy())
-	r.DrawOp = draw.Over
+	r := newRec()
 	addPath(r, d, t)
-	r.Draw(dst, b, src, image.Point{})
+	r.draw(dst, dst.Bounds(), src, draw.Over)
 }
 
 // ---------- 描边 ----------
@@ -339,14 +334,12 @@ func (p *painter) stroke(dst *image.RGBA, d []scene.Seg, t mat, col string, w fl
 			lines = applyDash(lines, ds)
 		}
 	}
-	b := dst.Bounds()
-	r := vector.NewRasterizer(b.Dx(), b.Dy())
-	r.DrawOp = draw.Over
+	r := newRec()
 	hw := width / 2
 	for _, pl := range lines {
 		strokePolyline(r, pl.pts, pl.closed, hw, capS, join)
 	}
-	r.Draw(dst, b, image.NewUniform(c), image.Point{})
+	r.draw(dst, dst.Bounds(), image.NewUniform(c), draw.Over)
 }
 
 type polyline struct {
@@ -468,7 +461,7 @@ func applyDash(in []polyline, dash []float64) []polyline {
 }
 
 // strokePolyline 把一条折线展开：每段一个矩形，拐角按 join 补圆 / 斜接，端点按 cap 补。所有多边形都按同一方向环绕。
-func strokePolyline(r *vector.Rasterizer, pts [][2]float64, closed bool, hw float64, capS, join string) {
+func strokePolyline(r sink, pts [][2]float64, closed bool, hw float64, capS, join string) {
 	// 去掉重复点
 	q := pts[:0:0]
 	for _, p := range pts {
@@ -567,7 +560,7 @@ func circlePts(c [2]float64, r float64) [][2]float64 {
 }
 
 // poly 按固定方向（面积为正）加一个多边形。
-func poly(r *vector.Rasterizer, pts [][2]float64) {
+func poly(r sink, pts [][2]float64) {
 	if len(pts) < 3 {
 		return
 	}
@@ -728,4 +721,13 @@ func (s *sampler) At(px, py int) color.Color {
 	ix = min(max(ix, b.Min.X), b.Max.X-1)
 	iy = min(max(iy, b.Min.Y), b.Max.Y-1)
 	return s.src.At(ix, iy)
+}
+
+// EncodePNG 把位图编码成 PNG。
+func EncodePNG(img image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
