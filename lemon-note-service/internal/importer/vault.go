@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"path"
 	"regexp"
 	"sort"
@@ -32,8 +33,7 @@ func (s *Service) vaultWork(v *vfs, kind, uploadName string) work {
 		if err := b.build(roots); err != nil {
 			return err
 		}
-		pl.reportUnreferenced()
-		return nil
+		return pl.importLoose(roots)
 	}
 }
 
@@ -60,7 +60,7 @@ func pageKind(p string) string {
 
 func planVault(ctx context.Context, b *builder, v *vfs, kind, uploadName string) (*vaultPlan, []*pnode, error) {
 	rootTitle := stripExt(files.CleanName(uploadName))
-	if r := v.singleRoot(); r != "" {
+	if r := v.singleRoot(); r != "" && !b.flatten {
 		v.stripRoot(r)
 		rootTitle = r
 	}
@@ -137,6 +137,16 @@ func planVault(ctx context.Context, b *builder, v *vfs, kind, uploadName string)
 		}
 	}
 	sortTree(root)
+	if pl.obsidian {
+		pl.planBases(ctx, root)
+	}
+	if b.flatten {
+		out := root.children
+		for _, c := range out {
+			c.parent = nil
+		}
+		return pl, out, nil
+	}
 	// 顶层只有一个笔记（或数据库）时不建外层页面，例如单个文件、或本程序导出的「标题.md + 标题/」
 	if len(root.children) == 1 && !strings.HasSuffix(root.children[0].src, "/") {
 		c := root.children[0]
@@ -365,7 +375,7 @@ func (pl *vaultPlan) prepareNoteRow(p string, rowKeys map[string]bool) func(ctx 
 			}
 			return err
 		}
-		props, body := splitFrontmatter(string(raw))
+		fm, body := splitFrontmatterYAML(string(raw))
 		if title, rest := splitTitle(body); title != "" {
 			switch {
 			case !pl.obsidian && n.kind != nDB && !strings.HasSuffix(n.src, "/"):
@@ -377,7 +387,17 @@ func (pl *vaultPlan) prepareNoteRow(p string, rowKeys map[string]bool) func(ctx 
 		if rowKeys != nil {
 			body = stripRowProps(body, rowKeys)
 		}
-		md := frontmatterCallout(props) + pl.convertSyntax(body, n, p)
+		if rowKeys == nil && !n.baseRow {
+			pl.applyFrontmatter(n, fm, p)
+		} else if n.baseRow {
+			pl.applyRowCover(n, fm, p)
+		}
+		md := pl.convertSyntax(body, n, p)
+		if n.cover != "" {
+			md = dropCoverCallout(md)
+		} else {
+			md = strings.ReplaceAll(md, coverMarker, "")
+		}
 		n.blocks, err = pl.linkCtx(n, p).rewrite(mdParse(md))
 		return err
 	}
@@ -498,6 +518,16 @@ func (pl *vaultPlan) convertSyntax(body string, cur *pnode, file string) string 
 			out = append(out, line)
 			continue
 		}
+		if !inComment && strings.HasPrefix(strings.TrimSpace(line), "%%") && (i == 0 || strings.TrimSpace(lines[i-1]) == "") {
+			// 单独成段的注释：写进页面评论（§7.8）
+			if text, next, ok := standaloneComment(lines, i); ok {
+				if strings.TrimSpace(text) != "" {
+					cur.comments = append(cur.comments, text)
+				}
+				i = next
+				continue
+			}
+		}
 		line, inComment = stripComments(line, inComment)
 		if inComment && strings.TrimSpace(line) == "" {
 			continue
@@ -513,13 +543,41 @@ func (pl *vaultPlan) convertSyntax(body string, cur *pnode, file string) string 
 			if !ok {
 				st = [2]string{"icon:info", "gray_background"}
 			}
+			if strings.EqualFold(m[1], "notion-cover") {
+				// obsidian-importer 把 Notion 的封面写成一个只有封面图的标注框：封面已从属性区的 cover 取，这里按原样保留成图片段落，
+				// prepareNote 发现页面有封面时整段去掉
+				out = append(out, "\n"+coverMarker+"\n"+pl.convertSyntax(strings.Join(inner, "\n"), cur, file)+"\n"+coverMarker+"\n")
+				continue
+			}
+			if !ok {
+				pl.b.warn("callout_type", file, m[1], "标注框类型「"+m[1]+"」没有对应样式，按灰色信息框导入")
+			}
 			var b strings.Builder
+			title := strings.TrimSpace(m[3])
+			fold := m[2]
+			if fold != "" {
+				// 可折叠的标注框：折叠块里套标注框（+ 默认展开，- 默认收起）
+				b.WriteString("\n<details")
+				if fold == "+" {
+					b.WriteString(" open")
+				}
+				b.WriteString(">\n<summary>")
+				if title == "" {
+					title = strings.ToUpper(m[1][:1]) + strings.ToLower(m[1][1:])
+				}
+				b.WriteString(pl.inlineSyntax(title, cur, file, false))
+				b.WriteString("</summary>\n")
+				title = ""
+			}
 			b.WriteString("\n<callout icon=\"" + st[0] + "\" color=\"" + st[1] + "\">\n")
-			if t := strings.TrimSpace(m[3]); t != "" {
-				b.WriteString("**" + pl.inlineSyntax(t, cur, file, false) + "**\n\n")
+			if title != "" {
+				b.WriteString("**" + pl.inlineSyntax(title, cur, file, false) + "**\n\n")
 			}
 			b.WriteString(pl.convertSyntax(strings.Join(inner, "\n"), cur, file))
 			b.WriteString("\n</callout>\n")
+			if fold != "" {
+				b.WriteString("</details>\n")
+			}
 			out = append(out, b.String())
 			continue
 		}
@@ -615,8 +673,8 @@ func (pl *vaultPlan) wikilink(bang, inner string, cur *pnode, file string, stand
 	if isAttachment {
 		f := pl.resolveFile(target, file)
 		if f == nil {
-			pl.b.warn("file_missing", file, target, "引用的附件在导入包里找不到")
-			return label
+			pl.b.warn("file_missing", file, target, "引用的附件在库里找不到，保留为未解析链接")
+			return "[" + escapeLinkText(label) + "](lemon://unresolved/" + url.PathEscape(target) + ")"
 		}
 		if bang == "" {
 			return "[" + escapeLinkText(label) + "](" + importRef(f.path) + ")"
@@ -628,8 +686,12 @@ func (pl *vaultPlan) wikilink(bang, inner string, cur *pnode, file string, stand
 		if strings.HasPrefix(target, "#") {
 			return label
 		}
-		pl.b.warn("link_unresolved", file, target, "双链指向的笔记不存在，保留为文字")
-		return label
+		if strings.HasPrefix(target, "../") || strings.HasPrefix(target, "/") {
+			pl.b.warn("link_outside", file, target, "双链指向库外的文件，保留为普通链接")
+			return "[" + escapeLinkText(label) + "](" + escapeLinkDest(target) + ")"
+		}
+		pl.b.warn("link_unresolved", file, target, "双链指向的笔记不存在，保留为未解析链接（点击可新建）")
+		return "[" + escapeLinkText(label) + "](lemon://unresolved/" + url.PathEscape(target) + ")"
 	}
 	if bang != "" {
 		pl.b.warn("embed_note", file, target, "笔记嵌入不支持，已改成页面链接")
