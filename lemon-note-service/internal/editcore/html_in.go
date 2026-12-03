@@ -32,7 +32,7 @@ func HTMLToBlocks(src string) []Node {
 	return c.blocks(root, false)
 }
 
-// HTMLDataImages 返回 HTMLToBlocks 结果里待上传的 data: 图片（按出现顺序，与 src 为空、带 data-pending 的图片块对应）。
+// hconv 是一次 HTML 转换的状态。
 type hconv struct {
 	pending []string
 }
@@ -161,10 +161,7 @@ func (c *hconv) node(r *run, n *xhtml.Node, marks []Mark) {
 	}
 	tag := strings.ToLower(n.Data)
 	if ignoredTags[tag] {
-		if tag == "input" && strings.EqualFold(attrOr(n, "type"), "checkbox") {
-			// 列表项里的复选框由 li 处理
-		}
-		return
+		return // 列表项里的复选框由 list / taskBox 处理
 	}
 	if dt := attrOr(n, "data-type"); dt != "" {
 		if c.dataType(r, n, dt, marks) {

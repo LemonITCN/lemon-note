@@ -152,11 +152,11 @@ func ancestorsOf(p path) []path {
 	return out
 }
 
-// insideIsolating 判断 p 是否在单元格或分栏的列里，返回最近的这样的祖先。
+// nearestIsolating 返回 p 所在最近的隔离容器（单元格、分栏的列、同步块原件）：退格 / 删除合并不跨出它。
 func nearestIsolating(doc *Node, p path) path {
 	for _, q := range ancestorsOf(p) {
 		t := nodeAt(doc, q).Type
-		if isCell(t) || t == tColumn {
+		if isCell(t) || t == tColumn || t == tSyncedBlock {
 			return q
 		}
 	}

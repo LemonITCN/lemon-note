@@ -358,7 +358,7 @@ func (e *ed) backspaceAtStart(p path, n *Node) error {
 				e.caretAt(np, 0)
 				return nil
 			}
-		case ct == tColumn || isCell(ct):
+		case ct == tColumn || isCell(ct) || ct == tSyncedBlock:
 			e.caretAt(p, 0)
 			e.res.Noop = true
 			return nil
@@ -375,7 +375,7 @@ func (e *ed) opaqueAncestor(q, p, scope path) path {
 			break
 		}
 		t := e.at(a).Type
-		if (t == tTable || t == tColumns) && !p.hasPrefix(a) {
+		if (t == tTable || t == tColumns || t == tSyncedBlock) && !p.hasPrefix(a) {
 			best = a
 		}
 	}
