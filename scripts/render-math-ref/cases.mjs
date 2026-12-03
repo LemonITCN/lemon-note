@@ -158,6 +158,49 @@ export const cases = [
   "P(A|B) = \\frac{P(B|A)P(A)}{P(B)}",
   "\\det(A - \\lambda I) = 0",
   "\\binom{n}{k} = \\frac{n!}{k!(n-k)!}",
+  // 宏定义
+  "\\def\\sq#1{#1^2} \\sq{x} + \\sq{y}",
+  "\\newcommand{\\RR}{\\mathbb{R}} f: \\RR \\to \\RR",
+  "\\let\\phi=\\varphi \\phi(x)",
+  "\\def\\pair(#1,#2){\\langle #1, #2 \\rangle} \\pair(a,b)",
+  // 分式变体
+  "\\genfrac(]{0pt}{2}{a+b}{c+d}",
+  "{a \\above 1pt b}",
+  "\\tbinom{n}{k} + {n \\choose k}",
+  // 框、删除线、标志
+  "\\bcancel{x} + \\xcancel{y} + \\sout{z}",
+  "\\fbox{box} + \\colorbox{yellow}{y}",
+  "\\fcolorbox{red}{white}{x}",
+  "\\LaTeX \\text{ and } \\KaTeX",
+  // 更多环境
+  "\\begin{alignedat}{2} x &= 1 &\\quad y &= 2 \\\\ z &= 3 &\\quad w &= 4 \\end{alignedat}",
+  "\\begin{rcases} a & b \\\\ c & d \\end{rcases} \\Rightarrow e",
+  "\\begin{matrix*}[r] -1 & 2 \\\\ 3 & -4 \\end{matrix*}",
+  "\\begin{array}{c:c} a & b \\\\ \\hdashline c & d \\end{array}",
+  "\\begin{Bmatrix} 1 & 0 \\\\ 0 & 1 \\end{Bmatrix}",
+  "\\sum_{\\begin{subarray}{l} i<n \\\\ j<m \\end{subarray}} a_{ij}",
+  // 箭头与关系
+  "A \\xleftrightarrow{abc} B \\xRightarrow{f} C",
+  "a \\hookrightarrow b \\twoheadrightarrow c \\leadsto d",
+  "x \\coloneqq y \\approxeq z \\simeq w",
+  "\\overset{\\text{def}}{\\Longleftrightarrow}",
+  // 其他命令
+  "\\mathop{\\mathrm{lcm}}_{i} x_i",
+  "\\smash{\\frac{a}{b}} + \\raisebox{0.5em}{x}",
+  "\\mathrlap{x}y + \\mathclap{z}",
+  "\\rule{1em}{0.5em} \\rule[-0.2em]{2pt}{1em}",
+  "\\pmb{x} + \\mathring{a} + \\utilde{AB}",
+  "\\textsf{sans} \\texttt{mono} \\emph{em}",
+  "\\vec{\\boldsymbol{v}} \\cdot \\hat{\\mathbf{n}}",
+  "\\iiint_V \\nabla \\cdot \\mathbf{F}\\, dV",
+  "\\oiint_S \\mathbf{E} \\cdot d\\mathbf{A}",
+  "\\lVert x \\rVert_2 \\lvert y \\rvert",
+  "\\Pr(X = k) = \\binom{n}{k} p^k (1-p)^{n-k}",
+  "\\lim_{h \\to 0} \\frac{f(x+h) - f(x)}{h}",
+  "\\mathcal{O}(n \\log n)",
+  "α + β ≤ γ",
+  "\\vcenter{\\hbox{x}} y",
+  "\\left( \\begin{array}{cc} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{array} \\right)",
 ];
 
 // 只在块级公式里出现的环境。
@@ -165,4 +208,7 @@ export const displayOnly = [
   "\\begin{align*} x &= 1 \\\\ y &= 2 \\end{align*}",
   "\\begin{split} a &= b \\\\ &= c \\end{split}",
   "\\begin{gather*} a = b \\\\ c = d \\end{gather*}",
+  "\\begin{align} x &= 1 \\\\ y &= 2 \\end{align}",
+  "\\begin{alignat*}{2} a &= b & c &= d \\end{alignat*}",
+  "\\begin{equation*} E = mc^2 \\end{equation*}",
 ];

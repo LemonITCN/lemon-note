@@ -83,7 +83,7 @@ func (l *layouter) symbolWidth(n *dnode, fs float64) float64 {
 	var fb strings.Builder
 	for _, r := range n.text {
 		if m, ok := fm[r]; ok {
-			w += m.width * fs
+			w += advanceOf(n.font, r, m) * fs
 		} else {
 			fb.WriteRune(r)
 		}
@@ -467,10 +467,10 @@ func (l *layouter) placeSymbol(n *dnode, x, base, fs float64, color string) floa
 					l.glyphs[name] = append([]scene.Seg(nil), segs...)
 				}
 				l.items = append(l.items, &scene.Glyph{G: name, X: x * px, Y: base * px, Size: fs * px, Fill: col})
-				l.addInk(x*px, (base-m.height*fs)*px, (x+m.width*fs)*px, (base+m.depth*fs)*px)
+				l.addInk(x*px, (base-m.height*fs)*px, (x+math.Max(m.width, advanceOf(n.font, r, m))*fs)*px, (base+m.depth*fs)*px)
 			}
 		}
-		x += m.width * fs
+		x += advanceOf(n.font, r, m) * fs
 	}
 	flush()
 	if n.italic > 0 {

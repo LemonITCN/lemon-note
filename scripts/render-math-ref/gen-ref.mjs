@@ -119,10 +119,84 @@ function isWide(cp) {
 
 let warnings = [];
 
+// 浏览器按字体文件（TTF 的 hmtx）里的前进宽度摆字，不用 KaTeX 度量表的 width；两者在少数字形上不同
+// （例如 Size2 的 ∬ ∭、° 等），所以这里直接读字体文件。只解析用得到的表：head、hhea、hmtx、cmap（格式 4 / 12）。
+const ttfCache = new Map();
+
+function readTTF(font) {
+  if (ttfCache.has(font)) return ttfCache.get(font);
+  let info = null;
+  const file = require0(path.join("dist", "fonts", "KaTeX_" + font + ".ttf"));
+  if (fs.existsSync(file)) {
+    const b = fs.readFileSync(file);
+    const tables = {};
+    const n = b.readUInt16BE(4);
+    for (let i = 0; i < n; i++) {
+      const o = 12 + 16 * i;
+      tables[b.toString("latin1", o, o + 4)] = b.readUInt32BE(o + 8);
+    }
+    const upem = b.readUInt16BE(tables.head + 18);
+    const numH = b.readUInt16BE(tables.hhea + 34);
+    const cmap = new Map();
+    const nsub = b.readUInt16BE(tables.cmap + 2);
+    for (let i = 0; i < nsub; i++) {
+      const pid = b.readUInt16BE(tables.cmap + 4 + 8 * i);
+      const st = tables.cmap + b.readUInt32BE(tables.cmap + 8 + 8 * i);
+      const fmt = b.readUInt16BE(st);
+      if (pid !== 3 && pid !== 0) continue;
+      if (fmt === 4) {
+        const seg = b.readUInt16BE(st + 6) / 2;
+        const ends = st + 14;
+        const starts = ends + 2 * seg + 2;
+        const deltas = starts + 2 * seg;
+        const ranges = deltas + 2 * seg;
+        for (let s = 0; s < seg; s++) {
+          const end = b.readUInt16BE(ends + 2 * s);
+          const start = b.readUInt16BE(starts + 2 * s);
+          const delta = b.readInt16BE(deltas + 2 * s);
+          const ro = b.readUInt16BE(ranges + 2 * s);
+          for (let c = start; c <= end && c !== 0xffff; c++) {
+            let g;
+            if (ro === 0) g = (c + delta) & 0xffff;
+            else {
+              g = b.readUInt16BE(ranges + 2 * s + ro + 2 * (c - start));
+              if (g) g = (g + delta) & 0xffff;
+            }
+            if (g && !cmap.has(c)) cmap.set(c, g);
+          }
+        }
+      } else if (fmt === 12) {
+        const ng = b.readUInt32BE(st + 12);
+        for (let k = 0; k < ng; k++) {
+          const o = st + 16 + 12 * k;
+          const s0 = b.readUInt32BE(o);
+          const e0 = b.readUInt32BE(o + 4);
+          const g0 = b.readUInt32BE(o + 8);
+          for (let c = s0; c <= e0; c++) if (!cmap.has(c)) cmap.set(c, g0 + c - s0);
+        }
+      }
+    }
+    const advance = (cp) => {
+      const g = cmap.get(cp);
+      if (!g) return null;
+      const gi = Math.min(g, numH - 1);
+      return b.readUInt16BE(tables.hmtx + 4 * gi) / upem;
+    };
+    info = {advance};
+  }
+  ttfCache.set(font, info);
+  return info;
+}
+
 function charWidth(ch, font) {
   const cp = ch.codePointAt(0);
   const m = fontMetrics[font] && fontMetrics[font][cp];
-  if (m) return m[4];
+  if (m) {
+    const t = readTTF(font);
+    const a = t && t.advance(cp);
+    // 字体单位取整带来的千分之 0.5 em 以内的差别忽略（与 Go 端 gen.go 的 advanceRows 同一阈值）
+    return a == null || Math.abs(a - m[4]) <= 0.0005 ? m[4] : a;
+  }
   if (isWide(cp)) return 1.0;
   warnings.push(`没有度量：${JSON.stringify(ch)} (${cp}) in ${font}`);
   return 0.6;
@@ -153,8 +227,9 @@ function w(node, fs, font, parentClasses) {
     const st = cascadeFont(font, classes, parentClasses);
     const fn = fontName(st);
     let width = symbolWidth(node, fn);
-    if (node.text.length === 1 && Math.abs(width - node.width) > 1e-9 && fontMetrics[fn][node.text.codePointAt(0)]) {
-      warnings.push(`字体层叠结果与 KaTeX 不一致：${node.text} ${fn} ${width} vs ${node.width}`);
+    const fm = node.text.length === 1 && fontMetrics[fn][node.text.codePointAt(0)];
+    if (fm && Math.abs(fm[4] - node.width) > 1e-9) {
+      warnings.push(`字体层叠结果与 KaTeX 不一致：${node.text} ${fn} ${fm[4]} vs ${node.width}`);
     }
     if (node.italic > 0) width += node.italic;
     const sty = node.style || {};
