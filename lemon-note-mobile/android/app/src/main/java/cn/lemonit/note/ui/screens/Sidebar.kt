@@ -154,6 +154,8 @@ fun Sidebar(store: WorkspaceStore, modifier: Modifier = Modifier, onClose: () ->
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             item {
                 SideItem("search", s["nav.search"]) { go(Route.Search) }
+                SideItem("arrow-up-right", s["android.quick.title"]) { onClose(); nav.palette = "quick" }
+                SideItem("terminal", s["android.cmd.title"]) { onClose(); nav.palette = "command" }
                 SideItem("home", s["nav.home"]) { onClose(); nav.tab(Route.Home) }
                 SideItem("inbox", s["android.nav.inbox"], badge = store.unread) { onClose(); nav.tab(Route.Inbox) }
                 SideItem("calendar", s["android.daily.today"]) {

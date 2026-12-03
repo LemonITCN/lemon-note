@@ -117,6 +117,8 @@ fun PageMoreSheet(
         })
         add(MenuItem(s["page.copyLink"], "link") { copyText(ctx, pageLink(store, id)); Toasts.ok(s["common.copied"]) })
         add(MenuItem(s["io.export"], "download") { onOpen("export") })
+        if (canEdit) add(MenuItem(s["android.templates.insert"], "template") { onOpen("template") })
+        add(MenuItem(s["android.cmd.title"], "terminal") { onOpen("command") })
         add(MenuItem(
             if (flags.bool("locked")) s["page.unlock"] else s["page.lock"], if (flags.bool("locked")) "unlock" else "lock",
             disabled = !roleAtLeast(role, "editor"),

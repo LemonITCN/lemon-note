@@ -39,6 +39,12 @@ class Navigator {
     val memos = HashMap<String, PageMemo>()
     var drawerOpen by mutableStateOf(false)
 
+    /** 打开的全局面板：quick（快速切换）/ command（命令面板）/ template_new（从模板新建）。 */
+    var palette by mutableStateOf<String?>(null)
+
+    /** 命令面板里的页面命令（page.*），由当前页面处理后清空。 */
+    var pageCommand by mutableStateOf<String?>(null)
+
     val top: Route get() = stack.last()
     val root: Route get() = stack.first()
 

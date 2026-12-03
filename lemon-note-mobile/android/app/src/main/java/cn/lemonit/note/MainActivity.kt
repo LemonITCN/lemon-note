@@ -3,6 +3,7 @@ package cn.lemonit.note
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,6 +31,23 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         ShareIntake.accept(intent)
+    }
+
+    /** 平板接键盘时的全局快捷键（§13.5：Ctrl+O 快速切换，Ctrl+P / Ctrl+K 命令面板）。 */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && (event.isCtrlPressed || event.isMetaPressed)) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_O -> {
+                    nav.palette = "quick"
+                    return true
+                }
+                KeyEvent.KEYCODE_P, KeyEvent.KEYCODE_K -> {
+                    nav.palette = "command"
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStop() {

@@ -158,6 +158,14 @@ private fun Main(nav: Navigator) {
         val tablet = maxWidth >= 840.dp
         CompositionLocalProvider(LocalNav provides nav, LocalLayout provides LayoutInfo(tablet, maxWidth.value.toInt())) {
             if (tablet) TabletShell(store, nav) else PhoneShell(store, nav)
+            val page = (nav.stack.lastOrNull { it is Route.Page } as? Route.Page)?.id
+            when (nav.palette) {
+                "quick" -> cn.lemonit.note.ui.screens.QuickSwitcher(store, nav) { nav.palette = null }
+                "command" -> cn.lemonit.note.ui.screens.CommandPalette(store, nav, page, { nav.palette = null }) { nav.pageCommand = it }
+                "template_new" -> cn.lemonit.note.ui.screens.TemplatePicker(store, nav, null, { nav.palette = null }) {}
+            }
+            cn.lemonit.note.ui.ShareHandler(store, nav)
+            DailyOnStart(store, nav)
         }
     }
 }
@@ -297,6 +305,16 @@ fun RouteContent(store: WorkspaceStore, route: Route, onMenu: (() -> Unit)?) {
             is Route.Whiteboard -> cn.lemonit.note.ui.heavy.WhiteboardScreen(store, route.pageId, route.blockId)
             is Route.Mindmap -> cn.lemonit.note.ui.heavy.MindmapScreen(store, route.pageId, route.blockId)
             Route.AddServer, Route.Workspaces -> HomeScreen(store, onMenu)
+        }
+    }
+}
+
+/** 启动时打开今天的日记（日记设置里的「启动时打开」，§13.6）。 */
+@Composable
+private fun DailyOnStart(store: WorkspaceStore, nav: Navigator) {
+    LaunchedEffect(store.ws.id) {
+        if (AppState.prefs().getBoolean("daily.open.${store.ws.id}", false) && nav.stack.size == 1) {
+            runCatching { nav.push(Route.Page(cn.lemonit.note.ui.screens.openDaily(store, null))) }
         }
     }
 }

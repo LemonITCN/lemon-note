@@ -439,6 +439,28 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
         }
     }
 
+    // 命令面板里的页面命令
+    LaunchedEffect(nav.pageCommand) {
+        val cmd = nav.pageCommand ?: return@LaunchedEffect
+        nav.pageCommand = null
+        fun open(what: String) { if (layout.tablet && what in setOf("outline", "backlinks", "graph")) panel = what else sheet = what }
+        when (cmd) {
+            "page.insert_template" -> sheet = "template"
+            "page.history" -> sheet = "history"
+            "page.share" -> sheet = "share"
+            "page.export" -> sheet = "export"
+            "page.copy_link" -> { copyText(ctx, pageLink(store, id)); Toasts.ok(s["common.copied"]) }
+            "page.backlinks" -> open("backlinks")
+            "page.outline" -> open("outline")
+            "page.local_graph" -> open("graph")
+            "page.bookmark" -> runCatching { store.setFavorite(id, !store.isFavorite(id)) }
+            "page.full_width" -> patch(mapOf("flags" to (flags + ("full_width" to !flags.bool("full_width")))))
+            "page.lock" -> patch(mapOf("flags" to (flags + ("locked" to !flags.bool("locked")))))
+            "page.move" -> sheet = "move"
+            "page.trash" -> sheet = "trash"
+        }
+    }
+
     // ---------- 面板与菜单 ----------
     when (val sh = sheet) {
         "more" -> PageMoreSheet(store, id, page, flags, role, canEdit, onDismiss = { sheet = null }, onFlag = { k, v -> patch(mapOf("flags" to (flags + (k to v)))) }, onOpen = { what ->
@@ -448,6 +470,8 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
             PagePanels(store, id, ed, sh, { sheet = it }, { sheet = null }, commentDraft, { commentDraft = null })
         }
         "share" -> ShareSheet(store, id, title) { sheet = null }
+        "template" -> cn.lemonit.note.ui.screens.TemplatePicker(store, nav, id, { sheet = null }) { scope.launch { load() } }
+        "command" -> { sheet = null; nav.palette = "command" }
         "history" -> HistorySheet(store, id, canEdit, { sheet = null }) { scope.launch { load() } }
         "export" -> ExportSheet(store, id, data?.arr("children")?.isNotEmpty() == true) { sheet = null }
         "turn" -> ed?.let { TurnIntoSheet(it, sheetSel) { sheet = null } }

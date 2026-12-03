@@ -103,7 +103,8 @@ fun HomeScreen(store: WorkspaceStore, onMenu: (() -> Unit)?) {
     LaunchedEffect(store) { runCatching { store.loadSide() } }
     Column(Modifier.fillMaxSize()) {
         TopBar("", null, onMenu) {
-            IconBtn("search", { nav.push(Route.Search) })
+            IconBtn("terminal", { nav.palette = "command" })
+            IconBtn("search", { nav.palette = "quick" })
         }
         LazyColumn(Modifier.fillMaxSize()) {
             item {
