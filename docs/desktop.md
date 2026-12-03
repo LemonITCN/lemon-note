@@ -929,6 +929,26 @@ Selection（偏移一律 UTF-16）：
 - Obsidian 功能：页面属性、右侧面板（大纲 / 反向链接 / 出链 / 标签 / 局部图谱 / 页面信息）、书签分组、快速切换、命令面板、日记、模板、标签胶囊与标签页、全库图谱页（网页用 Canvas 2D 照核心同一份布局结果画：服务器新增 `GET /api/graph`，由服务端调用同一个布局函数）、散落文件显示。
 - 设置里「登录设备」列出客户端设备令牌。
 
+### 15.1 网页版实现约定（模块 E 落地时补充）
+
+- **块同步**：`put` 同时带 `base_version`（旧服务器用）与 `base_seq`；`base_seq` 取该块最近一次确认的 `seq`。块还没有 CRDT（已确认 `seq` 为 0）时另带 `base_data`（已确认的块内容），服务器据此做三方合并。响应的每条结果读 `{id, version, seq?, data?, conflict?, deleted?}`：有 `data` 就以它作为已确认内容，它与提交内容不同（服务器合并进了别人的字）时把编辑器里的块原地换成它。
+- 已确认内容换进编辑器时只替换真正变了的区间（块展平成记号做最小差异，逐段替换，光标、选区随映射移动）；替换不成立时退一步整段替换，再不行整块替换。输入法组字期间推迟到组字结束。
+- 提交在路上时又打了字：以「提交的内容」为基准，对「当前内容」与「服务器合并结果」做三方合并（任一方删掉的删掉，双方插入都保留，同一处远端在前、本地在后，相同插入只留一份），把结果换进编辑器并接着提交。合不出合法结构时保留本地版本、下次提交，并给「结构性冲突」轻提示。
+- 远端 `blocks` 消息里 `seq` 不大于已确认 `seq` 的直接丢弃；编辑中或提交中的块收到远端改动时不直接替换，而是立即提交本地，用服务器合并结果替换。`conflict: true` 只当作结构性冲突提示，不再有「写者胜」提示。
+- **在线状态**：发送 `{type:"presence", data:{page, state}}`，`state = {block, anchor, head, color, name, anchor_block?}`；`anchor` 与 `head` 不在同一块时 `block` 是 head 所在块、`anchor_block` 是 anchor 所在块。偏移口径（与 CRDT 序列一致）：块内按文档顺序，每个文本块开头计 1（段落标记），每个 UTF-16 码元计 1，每个行内节点（提及、行内公式、换行）计 1，块内原子节点计 1，容器的开头结尾不计；顶层是原子块时偏移恒为 0。每 10 秒重发一次当作心跳，离开页面发 `state: null`；收到陌生连接的在线状态时立即回发一次（不必等心跳），也接受服务器的 `presence.list`。头像只显示别人（同一人多个窗口合并成一个），点头像滚到其光标处。
+- **页面属性**：`PATCH /api/pages/{id}` 带整份 `props: {键: {type, value}}`（不是逐键补丁），响应带回 `props`；`GET /api/pages/{id}` 的 `props` 对普通页面同此结构（只给值时网页按值推断类型）。
+- **书签**：沿用 `/api/favorites` 前缀。`GET /api/favorites` → `{items: [{id, kind, target, title, group_id, position, page?}], groups: [{id, name, position}], pages}`（`pages` 留给旧客户端）；`POST /api/favorites {kind, target, title?, group_id?}` → `{item}`；`PATCH /api/favorites/{id} {title?, group_id?, position?}`；`DELETE /api/favorites/{id}`（`id` 是书签 id，旧数据里页面书签的 id 也可以是页面 id）；分组 `POST /api/favorites/groups {name}` → `{group}`、`PATCH /api/favorites/groups/{id} {name?, position?}`、`DELETE /api/favorites/groups/{id}`（组里的书签移到未分组）。`target`：page `{page}`、block `{page, block}`、search `{query}`、graph `{query: 图谱页地址参数}`。书签变化时服务器推 `{type:"favorites"}`，网页重新拉取。
+- **日记与模板设置**：`GET /api/spaces/{id}/settings` → `{daily: {folder, format, template, open_on_start}, templates: {folder, date_format, time_format}}`，`PUT` 同结构整份保存；`folder` / `template` 是页面 id，空串表示空间根 / 不用模板。「上一篇 / 下一篇日记」网页在页面树里按日期格式解析日记文件夹下的标题自己算，不需要接口。「插入模板」在浏览器里替换变量后插到光标处（随普通块提交）；「从模板新建页面」先建空页面再 `POST /api/templates/apply`，服务器没有这个接口时退回 `POST /api/pages` 的 `template_id`。
+- **链接 / 标签 / 图谱接口的查询参数**：`GET /api/links/{page}` 的 `blocks[].snippet`、`unlinked[].snippet` 按纯文本显示（带标签会被去掉）。`GET /api/tags?space=` 可以给树（`children`）也可以给扁平列表（`tag` 为完整路径）。`GET /api/tags/{tag}/pages?space=` → `{pages: [PageMeta 或 {meta, snippet}]}`。`GET /api/graph?scope=all|local&space=&page=&depth=&tag=…&folder=…&tags=0|1&attachments=0|1&orphans=0|1&unresolved=0|1&w=&h=&pinned=<JSON>` → `{nodes: [{id, title, kind, x, y, r, color?}], edges: [{a, b}]}`；`tags` 是「显示标签节点」开关，过滤用重复的 `tag`。
+- **未链接的提及一键链接**：网页自己做：取那一页、找到块里第一处标题或别名（不在代码、链接里），换成页面提及，带 `base_seq` 经块操作接口提交。
+- **标题搜索**：`GET /api/search?mode=titles&q=&limit=` → `{results: [{meta, alias?, path?}]}`，按相关度排好序；网页再与本地页面树的模糊匹配合并（本地不做拼音）。
+- **散落文件**：`GET /api/spaces/{id}/tree?files=1` 额外返回 `files: [{id, page_id, name, size, mime}]`，`page_id` 为空表示在空间根。预览：图片、音视频直接用 `/api/files/{id}`；PDF 取成 blob 再嵌入（附件接口带沙箱 CSP，浏览器的 PDF 阅读器在里面打不开）；纯文本最多显示 200 KB；下载用 `?download=1`。
+- **快捷键**：命令面板 Mod+K / Mod+Shift+P，快速切换 Mod+O，全文搜索 Mod+Shift+F（原来的 Mod+K 搜索改为命令面板），右侧面板 Mod+Shift+\\。浏览器无法拦截的组合（Mod+Shift+I、Mod+Shift+T 等）不作默认快捷键，命令都能从面板执行。
+- **块比较与提交的紧凑形式**：网页比较块是否变化时，两边都先去掉值为 null 或等于 TipTap 结构默认值的属性再比（原生端 / 编辑语义核心建的紧凑块不会被整块重写）；提交时只去掉 null，默认值照写（避免另一端对缺省值理解不同，例如折叠块的 `open`）。
+- **斜杠菜单与编辑语义对齐（§11.8）**：补上折叠标题 1–3、同步块、提及、日期、行内公式（`editcore/slash.go` 里这 7 项的 `web` 已改为真，只改了这一处）；列表、待办、引用、标注框、折叠块、折叠标题、代码块一律「转换当前块并保留文字」（已经是该类型时不再切换回去；列表项第一段等结构不允许处退回插入新块）；顶层块被包进列表、引用、标注框、折叠块时沿用原顶层 id，里面的段落换新 id。链接标记不向后延续（`inclusive: false`）。
+- **书签、日记模板、图谱的最终接口以服务端为准**（模块 B）：书签 `GET/POST /api/bookmarks`、`PATCH/DELETE /api/bookmarks/{id}`（排序用 `after_id` / `first` / `move`，target 里是 `page_id` / `block_id`）、分组 `/api/bookmark-groups`；日记设置 `GET/PUT /api/daily/settings?space=`（`parent_id, format, template_id, open_on_start`）、模板设置 `/api/templates/settings?space=`（`parent_id, date_format, time_format`）；`POST /api/daily {space, date?, direction?: prev|next, tz}`；`POST /api/templates/apply {template, page? | new_page: {space_id, parent_id, title}, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；图谱参数 `show_orphans / show_attachments / show_tags / show_unresolved / tags=a,b`。本节上面几条里与此不同的写法作废。图谱 `laid_out: false`（公共引擎布局还没接上）时网页在浏览器里先做一次力导向布局；「只看某页面下」在浏览器里筛。
+- **设备令牌**：网页「设置 → 安全 → 客户端设备」用 `GET /api/me/devices` 列出、`DELETE /api/me/devices/{id}` 撤销；「访问令牌」列表不显示 `kind = device` 的令牌。
+
 ## 16. 构建、发布与仓库布局
 
 ```

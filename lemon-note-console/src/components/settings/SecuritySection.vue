@@ -11,7 +11,10 @@ import { api } from '@/api/client'
 import { useSession } from '@/stores/session'
 import { useToast } from '@/stores/toast'
 import { errorText } from '@/i18n'
-import { formatRelative } from '@/lib/time'
+import { formatRelative, formatDate } from '@/lib/time'
+import Icon from '@/components/icons/Icon.vue'
+import { listDevices, revokeDevice, type DeviceToken } from '@/api/notes'
+import { confirmDialog } from '@/lib/confirm'
 
 const { t } = useI18n()
 const s = useSession()
@@ -26,7 +29,15 @@ const codes = ref<string[]>([])
 const busy = ref(false)
 
 async function loadSessions() { try { sessions.value = (await api.get('/api/me/sessions')).sessions } catch {} }
-onMounted(loadSessions)
+const devices = ref<DeviceToken[]>([])
+async function loadDevices() { try { devices.value = await listDevices() } catch {} }
+onMounted(() => { loadSessions(); loadDevices() })
+
+/** 撤销客户端设备令牌：客户端会提示重新登录，未上传的改动留在本机。 */
+async function revokeDev(d: DeviceToken) {
+  if (!(await confirmDialog({ title: t('devices.revoke'), message: t('devices.revokeMsg', { name: d.name }), danger: true, okText: t('devices.revoke') }))) return
+  try { await revokeDevice(d.id); await loadDevices() } catch (e) { toast.error(errorText(e)) }
+}
 
 async function startSetup() {
   busy.value = true
@@ -98,6 +109,17 @@ function copyCodes() { navigator.clipboard?.writeText(codes.value.join('\n')); t
     </div>
     <div><Btn size="sm" @click="revokeOthers">{{ t('settings.revokeOthers') }}</Btn></div>
   </Section>
+  <Section :title="t('devices.title')" :tip="t('devices.tip')">
+    <div v-for="d in devices" :key="d.id" class="sess">
+      <Icon name="device" :size="18" class="dv" />
+      <div class="si">
+        <div class="sn">{{ d.name }}</div>
+        <div class="sm">{{ d.last_used_at ? t('devices.lastUsed', { at: formatRelative(d.last_used_at) }) : t('settings.neverUsed') }} · {{ t('devices.since', { at: formatDate(d.created_at) }) }}<template v-if="d.expires_at"> · {{ t('devices.expires', { at: formatDate(d.expires_at) }) }}</template></div>
+      </div>
+      <Btn size="sm" variant="ghost" @click="revokeDev(d)">{{ t('devices.revoke') }}</Btn>
+    </div>
+    <p v-if="!devices.length" class="p">{{ t('devices.none') }}</p>
+  </Section>
 
   <Modal :open="step !== ''" :title="t('settings.twoFactor')" :width="420" @update:open="(v: boolean) => !v && (step = '')">
     <div class="flow">
@@ -130,6 +152,7 @@ function copyCodes() { navigator.clipboard?.writeText(codes.value.join('\n')); t
 <style scoped>
 .sess { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .si { flex: 1; min-width: 0; }
+.dv { color: var(--text-3); }
 .sn { font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
 .sm { font-size: 12px; color: var(--text-3); }
 .cur { font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 0 5px; }

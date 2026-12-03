@@ -30,6 +30,9 @@ func (s *Server) AccessibleSpaceIDs(r *http.Request) []string {
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) error {
+	if r.URL.Query().Get("mode") == "titles" {
+		return s.handleTitleSearch(w, r)
+	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	limit := atoiDefault(r.URL.Query().Get("limit"), 30)
 	if q == "" || len(q) > 200 {

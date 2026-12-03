@@ -2,14 +2,14 @@
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription, DialogClose } from 'reka-ui'
 import IconBtn from './IconBtn.vue'
 const open = defineModel<boolean>('open', { default: false })
-withDefaults(defineProps<{ title?: string; width?: number | string; padded?: boolean; hideClose?: boolean }>(), { width: 440, padded: true })
+withDefaults(defineProps<{ title?: string; width?: number | string; padded?: boolean; hideClose?: boolean; top?: boolean }>(), { width: 440, padded: true })
 </script>
 
 <template>
   <DialogRoot v-model:open="open">
     <DialogPortal>
-      <DialogOverlay class="overlay" />
-      <DialogContent class="modal" :style="{ width: typeof width === 'number' ? width + 'px' : width }" :aria-describedby="undefined">
+      <DialogOverlay class="overlay" :class="{ top }" />
+      <DialogContent class="modal" :class="{ top }" :style="{ width: typeof width === 'number' ? width + 'px' : width }" :aria-describedby="undefined">
         <div v-if="title || !hideClose" class="head">
           <DialogTitle class="title">{{ title }}</DialogTitle>
           <DialogClose v-if="!hideClose" as-child><IconBtn icon="close" :label="$t('common.close')" /></DialogClose>
@@ -26,6 +26,8 @@ withDefaults(defineProps<{ title?: string; width?: number | string; padded?: boo
 .overlay { position: fixed; inset: 0; background: var(--overlay); z-index: 1000; animation: fade .12s; }
 .modal { position: fixed; left: 50%; top: 12vh; transform: translateX(-50%); max-width: calc(100vw - 24px); max-height: 76vh; display: flex; flex-direction: column;
   background: var(--bg-elev); border-radius: var(--radius-l); box-shadow: var(--shadow-pop); z-index: 1001; outline: none; animation: pop .14s var(--ease); }
+.overlay.top { z-index: 1100; }
+.modal.top { z-index: 1101; }
 .head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 6px 20px; gap: 8px; }
 .title { font-size: 15px; font-weight: 600; margin: 0; }
 .body { padding: 8px 20px 20px; overflow: auto; }
