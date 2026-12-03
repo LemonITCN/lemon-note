@@ -368,6 +368,9 @@ func (v *Vault) place(ctx context.Context, p *model.Page, placed map[string]bool
 		kind = kindNote
 	case s.FolderNote == "inside" && v.hasChildren(p.ID):
 		kind = kindNote
+	case !had && v.hasChildren(p.ID) && v.isBare(ctx, p):
+		// 新页面只有子页面、没有自己的内容（导入的文件夹、外部建的文件夹）：写成文件夹页，不另建空的 .md（§6.1）
+		kind = kindFolder
 	}
 	untitled := v.untitled()
 	want := SafeName(p.Title, untitled)

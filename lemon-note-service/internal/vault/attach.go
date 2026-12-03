@@ -63,12 +63,13 @@ func (a *attachStore) Put(r io.Reader, hint files.Hint, maxSize int64) (string, 
 	sha := hex.EncodeToString(h.Sum(nil))
 	v.fsMu.Lock()
 	defer v.fsMu.Unlock()
-	if rec, ok := v.ix.bySha(sha); ok {
+	rel := a.target(hint)
+	if rec, ok := v.ix.bySha(sha); ok && (hint.Path == "" || strings.EqualFold(rec.Path, rel)) {
+		// 同一内容只存一份（明确给了位置的导入文件除外：照原位置放一份）
 		if st, err := os.Stat(v.abs(rec.Path)); err == nil && st.Size() == n {
 			return sha, n, nil
 		}
 	}
-	rel := a.target(hint)
 	dst := v.abs(rel)
 	if _, err := os.Lstat(dst); err == nil {
 		rel = a.freeAttachName(rel)

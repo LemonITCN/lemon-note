@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"encoding/json"
-	"sync"
 )
 
 // 尚未实现的部分的占位（后续提交逐个替换）。
@@ -11,15 +10,6 @@ import (
 func todo(name string) (any, error) {
 	return nil, Errf(CodeNotImplemented, "%s 还没有实现", name)
 }
-
-type taskList struct {
-	c  *Core
-	mu sync.Mutex
-}
-
-func newTaskList(c *Core) *taskList     { return &taskList{c: c} }
-func (t *taskList) cancelAll()          {}
-func (t *taskList) busy(ws string) bool { return false }
 
 type mcpListener struct{}
 
@@ -41,18 +31,6 @@ func (c *Core) mVaultSecretSet(ctx context.Context, p json.RawMessage) (any, err
 }
 func (c *Core) mVaultSecretGet(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("vault.secret.get")
-}
-func (c *Core) mImportStart(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("import.start")
-}
-func (c *Core) mImportObsidianToVault(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("import.obsidian_to_vault")
-}
-func (c *Core) mTaskList(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("task.list")
-}
-func (c *Core) mTaskCancel(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("task.cancel")
 }
 func (c *Core) mMCPStatus(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("mcp.status")
