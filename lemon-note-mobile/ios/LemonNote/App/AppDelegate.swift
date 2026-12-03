@@ -11,6 +11,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MemoryPressure.handle() }
         }
+        // 动态字体大小变化：重算字体、重画（§19 Dynamic Type）
+        NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Theme.shared.refresh() }
+        }
         Task { await AppCore.shared.start() }
         return true
     }

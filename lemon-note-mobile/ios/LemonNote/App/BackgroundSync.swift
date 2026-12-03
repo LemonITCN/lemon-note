@@ -31,9 +31,15 @@ enum BackgroundSync {
         task.expirationHandler = { work.cancel() }
     }
 
-    /// 对每个有外箱的云端工作区发 sync.now，等到外箱清空或时间用完。
+    /// 把所有云端工作区的外箱推到服务器：优先用核心的 sync.flush_all（§19.2），老核心没有时逐个 sync.now 并轮询。
     static func flushOutboxes(deadline: Date) async {
-        guard AppCore.shared.isReady, let list = try? await AppCore.shared.call("ws.list") else { return }
+        guard AppCore.shared.isReady else { return }
+        let ms = max(1000, Int(deadline.timeIntervalSinceNow * 1000) - 500)
+        if let r = try? await AppCore.shared.call("sync.flush_all", ["timeout_ms": JSON(ms)], timeout: Double(ms) / 1000 + 2) {
+            if !r["done"].boolValue { schedule() }
+            return
+        }
+        guard let list = try? await AppCore.shared.call("ws.list") else { return }
         let ids = list["workspaces"].arrayValue.filter { $0["kind"].str == "server" }.map { $0["id"].str }
         var waiting: [String] = []
         for id in ids {

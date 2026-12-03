@@ -97,6 +97,11 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             MainActor.assumeIsolated { self?.expirePresence() }
         }
         PageSessionRegistry.register(self)
+        Theme.shared.changed.observe(self) { [weak self] in
+            // 外观（字体、密度、动态字体）变了：重画；正在输入时不打断
+            guard let self, self.focused?.isFirstResponder != true else { return }
+            self.tableView.reloadData()
+        }
     }
 
     deinit {
@@ -267,9 +272,26 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
                 let img = r.image { ctx in s.draw(in: ctx.cgContext) }
                 guard let self else { return }
                 self.mathImages[latex] = img
-                self.tableView.reloadData()
+                self.refreshMath(latex)
             }
         }
+    }
+
+    /// 行内公式图片排好后：只重画含这个公式的文字叶子（不重载表格，保住正在输入的焦点）。
+    private func refreshMath(_ latex: String) {
+        for c in tableView.visibleCells.compactMap({ $0 as? BlockCell }) {
+            for tv in c.leafViews.values where tv.markedTextRange == nil {
+                var hit = false
+                tv.attributedText.enumerateAttribute(.lnNode, in: NSRange(location: 0, length: tv.attributedText.length)) { v, _, stop in
+                    if let b = v as? JSONBox, b.value["type"].str == "mathInline", b.value["attrs"]["latex"].str == latex { hit = true; stop.pointee = true }
+                }
+                guard hit, let i = index(of: tv.blockID), let leaf = DocModel.leaves(blocks[i].data)[safe: tv.leaf] else { continue }
+                let sel = tv.anchorHead
+                tv.attributedText = InlineCodec.attributed(Inline.items(leaf.content), style: tv.style, mathImages: mathImages)
+                if tv.isFirstResponder { tv.select(sel.0, sel.1) }
+            }
+        }
+        relayout()
     }
 
     /// 代码块着色（code.tokens，UTF-16 偏移，§12.6）：只改颜色属性，不动文字。

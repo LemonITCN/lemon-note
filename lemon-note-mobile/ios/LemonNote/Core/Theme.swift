@@ -43,6 +43,12 @@ final class Theme {
         }
     }
 
+    /// 动态字体等系统设置变化后重画。
+    func refresh() {
+        Icon.clearCache()
+        notify()
+    }
+
     private func notify() {
         colorCache.removeAll()
         changed.emit(())

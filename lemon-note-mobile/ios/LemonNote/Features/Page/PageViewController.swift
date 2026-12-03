@@ -22,6 +22,7 @@ final class PageViewController: UIViewController {
     private var commentCount = 0
     private let selectionBar = UIToolbar()
     private weak var headerCell: PageHeaderCell?
+    private var headerStrong: PageHeaderCell?
 
     var session: Session? { Session.current }
     var page: JSON { data["page"] }
@@ -103,6 +104,7 @@ final class PageViewController: UIViewController {
         tornDown = true
         saveTitleNow()
         editor?.close()
+        headerStrong = nil
         dbView?.releaseResources()
         session?.unsubscribe("page:" + pageID)
         session?.off(owner: self)
@@ -182,10 +184,15 @@ final class PageViewController: UIViewController {
         let e = EditorController(pageID: pageID, spaceID: page["space_id"].str, blocks: blocks, editable: canEdit)
         e.host = self
         e.pageFlags = flags
-        e.headerProvider = { [weak self] tv in
-            let c = (tv.dequeueReusableCell(withIdentifier: "header") as? PageHeaderCell) ?? PageHeaderCell(style: .default, reuseIdentifier: "header")
-            if let self { c.configure(page: self, compact: false); self.headerCell = c }
-            return c
+        // 页头只有一个，复用同一个单元格（重载表格时标题输入框不丢焦点）
+        let header = PageHeaderCell(style: .default, reuseIdentifier: nil)
+        header.configure(page: self, compact: false)
+        headerCell = header
+        headerStrong = header
+        e.headerProvider = { [weak self] _ in
+            guard let h = self?.headerStrong else { return UITableViewCell() }
+            h.refresh()
+            return h
         }
         editor = e
         let tv = e.tableView
@@ -644,10 +651,16 @@ final class PageHeaderCell: UITableViewCell, UITextViewDelegate {
 
     // MARK: 属性（§13.1 页面属性；数据库行显示行属性）
 
+    private var propsKey = ""
+
     private func buildProps() {
-        props.arrangedSubviews.forEach { $0.removeFromSuperview() }
         guard let p = page else { return }
         let pg = p.page
+        // 内容没变就不重建（数据库行的属性面板会重新查询数据库）
+        let key = pg["database_id"].str + "|" + (pg["props"].isObject ? pg["props"] : p.data["props"]).canonical() + "|\(p.canEdit)"
+        guard key != propsKey else { return }
+        propsKey = key
+        props.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if let dbid = pg["database_id"].string, !dbid.isEmpty {
             let rv = RowPropsView(databaseID: dbid, rowID: p.pageID, editable: p.canEdit)
             props.addArrangedSubview(rv)

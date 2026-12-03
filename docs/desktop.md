@@ -825,3 +825,53 @@ lemon-note/
 - iOS：xcodebuild 构建；本机暂无 iOS 模拟器运行时，先只做构建与单元测试（XCTest 的逻辑部分可在 macOS 目标上跑）；没有签名证书时产出未签名构建。
 - Android：Gradle 构建 APK / AAB；不开模拟器，只做编译与 JVM 单元测试，真机测试由用户插手机时进行。
 - CI：两端都进 `.github/workflows/build.yml`，产物随同一个 Release 发布（Android APK；iOS 有证书时才出 ipa）。
+
+### 19.5 iOS 实现约定（模块 J 定稿，Android 可参照）
+
+**工程与构建**
+
+- 代码：`lemon-note-mobile/ios/LemonNote/`（UIKit 界面）+ `lemon-note-mobile/ios/Packages/LemonNoteShared/`（SwiftPM 纯逻辑包：JSON、RPC 客户端、设计令牌、图标路径、Scene 绘制、分数索引、块文档与行内内容、块同步账本、撤销栈、Markdown 简易解析、模糊匹配、LRU；iOS 与 macOS 共用，`swift test` 在 Mac 上跑单元测试）。
+- 工程由 `lemon-note-mobile/scripts/gen-xcodeproj.py` 生成（不依赖 XcodeGen；用 Xcode 16 起的「文件系统同步文件夹」，增删源文件不用改工程）。`lemon-note-mobile/build/core/LemonNoteCore.xcframework`（`build-mobilecore.sh ios` 产出）存在时才链接，代码里 `#if canImport(LemonNoteCore)`，没有核心时界面照常编译、启动时提示。
+- 一键构建：`lemon-note-mobile/scripts/build-ios.sh [Debug|Release]`（缺核心先编核心 → 生成工程 → 共享包单元测试 → generic iOS 真机与模拟器 SDK 两次 xcodebuild；没有证书时 `CODE_SIGNING_ALLOWED=NO`，设了 `DEVELOPMENT_TEAM` 才签名）。
+- 文案：构建阶段把 `web.*`、`desktop.*`、`ios.*` 三层 JSON 复制进应用包 `strings/`，核心 `core.strings` 就绪前兜底；核心返回的表里缺 `ios.*` 键时用包里的补上。**需要核心把 `ios`、`android` 加进 `strings.go` 的 UIs，合并 `<ui>.<lang>.json`。**
+
+**核心启动配置与密钥（钥匙串）**
+
+- `Start` 的 configJSON 除 §19.2 的字段外还带：`ui: "ios"`、`temp_dir`、`secrets: {键: 值}`。核心忽略不认识的字段。
+- 设备令牌等密钥存 iOS 钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移）。约定：移动模式下核心**不写** `secrets/` 文件，密钥变化时发事件 `secrets.changed {key, value|null}`，界面写入 / 删除钥匙串；下次启动经 configJSON 的 `secrets` 交回核心。（**需要核心实现**，现在 secretStore 还是占位。）
+
+**新增 / 补充的 RPC（需要核心实现，iOS 已按此调用）**
+
+| 方法 / 事件 | 参数 / 内容 | 说明 |
+|---|---|---|
+| `ws.sub` / `ws.unsub` | `{ws, channel}` | 订阅实时频道（`page:<id>` 等，同网页版 realtime.subscribe），之后该页的 `blocks`、`presence`、`comments` 消息才会经 `ws.event` 推来；页面关闭时退订 |
+| `ws.send` | `{ws, msg: {type, data}}` | 经实时连接发消息：`presence`（§9.5）、`client_tool_result`（§7.6） |
+| `agent.watch` / `agent.unwatch` | `{ws, run_id, after, conversation_id?}` | 同 Lemi §4.6：登记后从 `after` 补发，之后实时推；事件经 `ws.event`，`msg.type = "run_event"`，`msg.data = {run_id, seq, type, data}`（内容同网页版 SSE 事件） |
+| `api.save` | `{ws, path, query?, to, name?}` → `{path}` | 把一个接口的二进制响应（导出 `/api/pages/{id}/export`）流式存到本机目录，返回文件路径；界面用系统分享面板保存 |
+| `server.login` | `{ws, username, password, device_name}` → `{stage}` | `stage`：`done` / `mfa`（或 Lemi 的 `totp`）/ `totp_setup` / `must_change_password` |
+| `server.mfa` / `server.totp_setup` / `server.totp_confirm` / `server.change_password` | `{ws, code}` / `{ws}` → `{secret, uri, qr}` / `{ws, code}` → `{recovery_codes, stage}` / `{ws, old, new}` → `{stage}` | 照 Lemi §6 |
+| `server.trust` | `{url, fingerprint}` | 添加前确认自签名证书（`ws.add_server` 回 `tls_untrusted` 时） |
+| `ws.add_server` | `{url, cache_mode, cache_limit_mb?}` → `{ws: Workspace}` | 移动端不传 `folder`；`full` 在移动端是「全部离线可用」，副本放数据目录、**不投影成 Markdown 文件** |
+| `ws.remove` | `{ws, force?}` | 有外箱时回 `pending_changes`（`extra.count`），界面二次确认后带 `force: true` |
+| `import.start` | 另带 `space_id` | 导入到当前空间（`parent_id` 为当前打开的页面，可空） |
+
+**编辑与同步**
+
+- 提交只走块操作接口 `POST /api/pages/{id}/ops`（`put` 同时带 `base_seq` 与旧字段 `base_version`），**不发 `edit.text`**：同一次改动走两条路径会被重复应用。普通打字由 UITextView 改叶子内容，150 ms 合并提交；结果里的 `data`（服务器合并后的内容）在本地没再改时替换进来，光标按文本差异映射。
+- 远端 `blocks` 消息：本地有未提交改动的块不替换，立即提交，由服务器合并（§9.7）后用返回的 `data` 替换；输入法组字期间推迟。
+- `edit.apply` 的参数另带 `context: {ws, page, space, lang}`。结果合并规则：返回的 `blocks` 按顺序替换输入范围；`before` / `after` 出现在结果里表示被改了，否则原样保留；`removed` 里的删除；结果里没 id 的块界面补 id。
+- iOS 发送的 `cmd`（editcore 以此对齐，若命名不同以 editcore 测试向量为准、iOS 跟着改）：`split`、`backspace_start`、`indent`、`outdent`、`input {text}`（Markdown 快捷输入，只在可能触发时发）、`slash {key, range}`、`insert_mention {kind, id, label, date, range}`、`insert_link {page_id, title, range}`、`turn_into {type}`（`paragraph`、`h1`–`h3`、`bulletList`、`orderedList`、`taskList`、`toggle`、`blockquote`、`callout`、`codeBlock`）、`color {color|null}`、`toggle_mark {mark, attrs?, on?}`（含 `comment` 批注标记、`mathInline`）、`set_link {href}`、`clear_format`、`paste {text, html?}`、`copy`（返回 `{markdown, text, html}`，可放在 `clipboard` 字段）、`duplicate`、`delete`、`move_up`、`move_down`、`move {target, position: before|after}`、`insert_block {node}`、`set_attrs {path, attrs}`、`toggle_todo {path}`、`toggle_open {path}`、`remove_comment {thread_id}`、`table_add_row`、`table_add_column`、`table_delete_row`、`table_delete_column`。`range` 是触发字符（`/`、`@`、`[[`）连同查询文字在叶子里的 UTF-16 区间，核心删掉它再插入。
+- `side_effects` 的 `kind`：`create_page {block_id, path, title?, open?}`（界面建子页面后 `set_attrs pageId`）、`create_database {block_id, path, inline}`、`upload {block_id, path, media}`（界面选图 / 文件上传后 `set_attrs src`）、`open_page {page_id, block_id?}`、`open_url {url}`、`copy {text, markdown, html}`。
+- 核心回 `not_implemented` 时，只有不涉及编辑语义的结构操作在界面本地完成：`set_attrs`、`toggle_todo`、`toggle_open`、`delete`、`duplicate`、`insert_block`，以及 `move*`（只改顺序）；其余命令提示错误，不在界面里重复实现编辑语义。
+- 撤销栈按页面在界面里维护（块级前后内容 + 顺序 + 选区，连续输入 500 ms 合并），撤销结果同样经块操作接口提交。
+
+**在线状态**：发送 `presence {page, state: {block, leaf, anchor, head, name, color}}`（偏移是该叶子里的 UTF-16 偏移）；接收的消息需带 `conn`（或 `conn_id`）区分连接，`state: null` 表示离开，30 秒无更新视为离开。
+
+**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；日记上一篇 / 下一篇 `POST /api/daily {space, from_page, step: ±1}`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`；白板缩略图 `render.whiteboard` 的 `viewport` 可写 `{fit: true, w, h}`（核心按内容自适应）；`whiteboard.edit` 用到的 `op`：`create {type, x, y, w, h | points | text}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, style}`、`set_text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 可额外返回 `selected`（新建节点的 id）。
+
+**界面布局**
+
+- 手机：底部「首页 / 搜索 / 收件箱 / 新建」；页面树是左侧抽屉（左边缘右滑打开）；页面全屏，压栈最多保留 8 层（更早的释放）；智能体全屏弹出；右侧面板（大纲、反链、出链、标签、局部图谱、评论、页面信息）在手机上是底部弹出面板；分栏在手机与平板上都纵向排列；内嵌数据库视图高度上限 380 点、内部滚动；表格横向滚动；看板横滑，卡片长按「移到」另一组，也可拖动。
+- 平板：竖条（智能体、搜索、首页、侧栏开关、收件箱、设置）→ 智能体面板 → 侧栏 → 主区（页面内容宽 708）→ 右侧面板；支持硬件键盘（Cmd+K 搜索、Cmd+O 快速切换、Cmd+P 命令面板、Cmd+J 智能体、Cmd+\ 侧栏、Cmd+B/I/U、Tab / Shift+Tab、方向键跨块）。iPad 分屏变窄时自动换成手机布局。
+- 后台：进入后台 `beginBackgroundTask` 内先提交编辑器未提交的块，再调 `sync.flush_all`；`BGAppRefreshTask` 标识 `cn.lemonit.note.refresh`，最早 15 分钟后；没推完再排一次。内存警告：清位图与绘制缓存、调 `core.trim_memory`。
+- 资源计数（§14.8）在「设置 → 关于与诊断」：存活的页面、编辑器、块视图、文字叶子、原子视图、Scene 视图、位图缓存、事件订阅数与内存占用。
