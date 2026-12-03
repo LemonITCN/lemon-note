@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Rail from '@/components/layout/Rail.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
@@ -29,6 +29,8 @@ const toast = useToast()
 const ready = ref(false)
 const router = useRouter()
 const offClient = installClientTools(router)
+// 手机上换页面时收起右侧面板抽屉
+watch(() => router.currentRoute.value.path, () => { ui.mobileRight = false })
 
 function onKey(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey
