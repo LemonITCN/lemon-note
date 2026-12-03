@@ -1,8 +1,10 @@
 package desktop_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -414,5 +416,81 @@ func TestOfflineOutboxBackgroundFlush(t *testing.T) {
 		return x.WS == ws && x.State == "closed"
 	}); err != nil {
 		t.Fatal("推完后应再关掉引擎：", err)
+	}
+}
+
+// §19.5：移动模式的密钥由宿主保管——核心不写 secrets/，变化时发 secrets.changed；下次启动经 Secrets 交回。
+// 移动端的机密主钥由宿主交来（configJSON 的 secrets_key，§19.5）：不生成 master.key；同一把主钥重启后令牌照用，
+// 换了主钥（换机、重装）令牌解不开，工作区回到要登录。ws.list 的 Workspace 带 server 状态。
+func TestMobileSecretsKey(t *testing.T) {
+	srv := newTestServer(t)
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	key := bytes.Repeat([]byte{7}, 32)
+	c, wait := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true, SecretsKey: key})
+	call(t, c, "core.hello", map[string]any{"ui": "ios", "lang": "zh-CN"}, nil)
+	var add struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "full"}, &add)
+	type wsList struct {
+		Workspaces []struct {
+			ID     string `json:"id"`
+			Server *struct {
+				State    string         `json:"state"`
+				Stage    string         `json:"stage"`
+				User     map[string]any `json:"user"`
+				Username string         `json:"username"`
+			} `json:"server"`
+		} `json:"workspaces"`
+	}
+	serverOf := func(c *rpctest.Client) (string, string) {
+		var l wsList
+		call(t, c, "ws.list", nil, &l)
+		for _, w := range l.Workspaces {
+			if w.ID == add.WS.ID && w.Server != nil {
+				return w.Server.State, fmt.Sprint(w.Server.User["username"])
+			}
+		}
+		t.Fatal("ws.list 的服务器工作区缺 server 字段")
+		return "", ""
+	}
+	if st, _ := serverOf(c); st != "auth_required" {
+		t.Fatalf("没登录时 server.state 应为 auth_required：%s", st)
+	}
+	call(t, c, "server.login", map[string]any{"ws": add.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x", "device_name": "测试的 iPhone"}, nil)
+	if st, u := serverOf(c); st != "connected" || u != "alice" {
+		t.Fatalf("登录后应为 connected 且带用户：%s %s", st, u)
+	}
+	if _, err := os.Stat(filepath.Join(data, "secrets", "master.key")); err == nil {
+		t.Fatal("有 secrets_key 时不应生成 master.key")
+	}
+	b, err := os.ReadFile(filepath.Join(data, "secrets", "secrets.json"))
+	if err != nil || !strings.Contains(string(b), add.WS.ID) {
+		t.Fatalf("令牌应加密写进 secrets/secrets.json：%v", err)
+	}
+	var n int
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM api_tokens WHERE kind = 'device' AND name LIKE '%测试的 iPhone%'").Scan(&n)
+	if n != 1 {
+		t.Fatal("设备令牌名称应带界面给的设备名")
+	}
+	waitReady(t, c, add.WS.ID)
+	_ = wait()
+	// 同一把主钥重启：不用重新登录
+	c2, wait2 := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true, SecretsKey: key})
+	call(t, c2, "core.hello", map[string]any{"ui": "ios", "lang": "zh-CN"}, nil)
+	var me map[string]any
+	call(t, c2, "server.me", map[string]any{"ws": add.WS.ID}, &me)
+	if !strings.Contains(fmt.Sprint(me), "alice") {
+		t.Fatalf("同一把主钥重启后令牌应能直接用：%v", me)
+	}
+	_ = wait2()
+	// 换了主钥：令牌解不开，要重新登录
+	c3, _ := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true, SecretsKey: bytes.Repeat([]byte{9}, 32)})
+	call(t, c3, "core.hello", map[string]any{"ui": "android", "lang": "zh-CN"}, nil)
+	if st, _ := serverOf(c3); st != "auth_required" {
+		t.Fatalf("换了主钥应回到 auth_required：%s", st)
 	}
 }

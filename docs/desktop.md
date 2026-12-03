@@ -92,7 +92,7 @@ desktop.lock           单实例锁
 | `core.hello` | 同 Lemi（ui、ui_version、os_version、lang、theme、metrics、install_kind） | `{version, protocol: 1, data_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, updated?, update_error?}` |
 | `core.strings` / `core.icons` / `core.palette` / `core.set_theme` / `core.logs` / `core.shutdown` / `qr.encode` | 同 Lemi | 同 Lemi |
 | `core.settings.get` / `core.settings.set` | — / 部分字段 | 客户端设置（§14.7） |
-| `ws.list` | `{}` | `{workspaces: [Workspace]}` |
+| `ws.list` | `{}` | `{workspaces: [Workspace], active}`；服务器工作区的 Workspace 带 `server: {seq, state, stage, user, username, error}`（与 `server.state` 事件同形） |
 | `ws.open_vault` | `{path, create?: bool}` | `{ws}`：打开或新建本地仓库；文件夹里有 `.obsidian/` 且没有 `.lemon/` 时回 `e.code = "obsidian_vault"`，界面提示走导入（§7.8） |
 | `ws.add_server` | `{url, cache_mode: "full"\|"ondemand", folder?, cache_limit_mb?}` | `{ws, needs_login: true}`；之后用 `server.*` 登录 |
 | `ws.activate` | `{ws}` | `{}`：切换当前工作区（启动它的引擎） |
@@ -102,6 +102,13 @@ desktop.lock           单实例锁
 | `ws.unhost` | `{ws}` | 取消托管，仓库变回纯本地（§8.4） |
 | `ws.reveal` / `ws.open_external` | `{ws, page_id?\|path?}` | 在访达 / 资源管理器 / 文件管理器里显示；用系统默认程序打开 |
 | `server.login` / `server.mfa` / `server.logout` / `server.me` / `server.totp_setup` … | 照 Lemi §6 的远程服务器登录做法 | 设备令牌长期有效、自动续期；服务器信任新证书时走指纹确认 |
+| `server.login` | `{ws, username, password, device_name?}` | `{stage: "done"\|"totp"\|"totp_setup", user?}`；`device_name` 写进设备令牌名称（不给时用本机主机名） |
+| `server.change_password` | `{ws, old, new}` | `{stage: "done"\|"totp"}`：主动修改服务器账号口令（服务器没有「必须改口令」阶段） |
+| `page.open` / `page.close` | `{ws, page}` | 实时订阅：云端工作区订阅这一页的块直推与在线状态（经 `api` 读页面时也自动订阅）；本地仓库的引擎消息本来就全部推给界面。不另设 `ws.sub` / `ws.subscribe` |
+| `presence.send` | `{ws, page, state}` | 发送在线状态（§9.5）；收到的 `presence` 消息带发送方的 `conn` |
+| `ws.send` | `{ws, type, data}` | 经实时连接发一条消息（同网页版 WebSocket 的 `{type, data}`）：`presence` 等同 `presence.send`，`client_tool_result`（§7.6）等交给本地引擎或服务器的实时连接；云端没连上回 `server_offline` |
+| `agent.watch` / `agent.unwatch` | `{ws, run_id, after?, conversation_id?}` | 订阅智能体一次运行的事件（读 `/api/agent/runs/{id}/events`），从 `after` 之后补发再实时推；事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}`，结束时 `data.type = "watch_end"`；运行不存在回 `not_found` |
+| `api.save` | `{ws, path, query?, to, name?}` | `{path, size}`：把接口的二进制响应（例如导出 `/api/pages/{id}/export`）流式存到本机目录 `to`，不经 base64 |
 | `api` | `{ws, method, path, query?, body?, files?, via?: "auto"\|"local"\|"server"}` | 调用工作区的 REST 接口（就是 `docs/spec.md` 里网页版用的那一套）。返回 `{status, body, headers?}`。路由见 §4.3 |
 | `api.upload` | `{ws, local_path, page_id?, name?}` | 上传本机文件为附件，返回与 `POST /api/files` 相同的结构；本地仓库直接按附件设置复制进仓库（§6.5） |
 | `api.download` | `{ws, file_id, to?}` | 把附件取到本机（副本里已有就直接给路径），返回 `{path}`；界面用这个路径做原生预览 |
@@ -131,7 +138,7 @@ desktop.lock           单实例锁
 | `ws.task` | `{ws, task, kind, status, progress, report?}`：导入、托管、迁移等后台任务 |
 | `ws.external_change` | `{ws, pages: [id], files: [path]}`：外部编辑器改了仓库文件，已读回（界面刷新相应页面，提示「已从磁盘重新载入」） |
 | `sync.state` | 同 `sync.status` 的返回，有变化就推 |
-| `server.state` | 照 Lemi |
+| `server.state` | `{ws, seq, state: "connected"\|"connecting"\|"offline"\|"auth_required", stage, user: {id, username, display_name}\|null, username, error}`（状态词照 Lemi；`seq` 递增，界面丢弃旧的） |
 | `core.log` / `core.fatal` | 照 Lemi |
 
 ### 4.3 `api` 的路由
@@ -152,7 +159,7 @@ desktop.lock           单实例锁
   `page.open` / `page.close {ws, page}`（云端工作区订阅块直推与在线状态，经 `api` 读页面时也自动订阅）、`presence.send {ws, page, state}`；`core.trim_memory`、`sync.flush_all`（§19.2，桌面也可用）。
 - `ws.task` 事件：`{task, ws, kind: import|obsidian_to_vault|host, status: running|done|failed|canceled, progress, report?, error?}`；`report` 与服务端导入报告同结构。
 - `ws.event` 里另有 `{type: "tree", data: {pages}}`（页面树变化合并 100 ms）与 `{type: "vault.conflict", data: {page_id, path}}`（读回时发生冲突，界面在页面顶部提示）。
-- 同步引擎的事件（presence、crdt 等）以 `ws.event {ws, msg: {type, data}}` 转发；服务器连接状态推 `server.state {ws, state: online|offline|auth_required}`。
+- 同步引擎的事件（presence、crdt 等）以 `ws.event {ws, msg: {type, data}}` 转发；服务器连接状态推 `server.state`（内容见上表）。
 
 ## 5. 工作区
 
@@ -375,6 +382,7 @@ updated: 2026-12-03T11:20:00+08:00
 - 冲突副本的判定：同一个 `lemon-id` 的另一个文件还在原处时，新文件记为冲突副本（不看文件名），列在 `vault.conflicts`；`take_theirs` 用副本内容覆盖原文件（原内容先存历史 reason=conflict）后读回，`discard` 按 `delete_to` 删除副本。
 - 删除宽限期 2 秒：文件消失后在下一轮对账（宽限期过后自动再跑一次）仍不见、也没有同 `lemon-id` 的新文件出现，页面才进引擎回收站；文件再出现时页面自动恢复。
 - 外部新建的文件带了未知的 `lemon-id` 时沿用这个 id 建页（换仓库、从别的仓库拷文件过来时链接不断）。
+- 大仓库打开：再次打开时 `vault_files` 的 mtime + size 对得上的文件一律跳过，只重算变了的。第一次打开（或本机缓存丢了、换了机器）时文件都没有记录：Markdown 与文件夹照常读回，其他文件的 sha256 前台只现算 64 MB 以内，其余这样处理，`ws.open_vault` 不等它们：引擎数据里已有同名同大小附件的，先按它临时登记（mtime 记 0），页面链接直接对上，后台核对；对不上的留给后台登记。后台核对就是再做一次全量对账，之后正文里还留着 `lemon://unresolved/` 的页面重读一遍，读回时引擎里的未解析链接按当前索引重新解析（嵌入的图片占位按扩展名换成视频、音频或文件块）。关仓库时后台核对中止，下次打开接着做。实测：4.2 GB 的转换仓库本机缓存为空时 `vault.Open` 0.8 秒返回，后台核对 9 秒；缓存在时 `ws.open_vault` 约 0.2 秒，不重算任何文件。
 
 ### 7.4 页面历史与文件恢复
 
@@ -812,63 +820,159 @@ Selection（偏移一律 UTF-16）：
 
 ## 12. 公共引擎（核心）
 
-### 12.1 来源
+### 12.1 来源与包结构
 
-把 Lemi 的 `lemi-service/internal/render` 中可复用部分复制到 `lemon-note-service/internal/render`（`scene`、`theme`、`chart`、`mermaid`、`layout`、`icons` 的基础设施、`markdown` 里能用的部分、`golden` 测试工具），改包路径，删掉数据库相关（erd、explain、grid、lang、report）。绘制指令格式（Scene）与 Lemi §8.4 **完全相同**，三端的 Scene 绘制代码也直接从 lemi-desktop 三端复制。
+把 Lemi 的 `lemi-service/internal/render` 中可复用部分复制到 `lemon-note-service/internal/render`（`scene`、`theme`、`chart`、`mermaid`、`layout`、`icons` 的基础设施、`markdown` 里能用的部分、`golden` 测试工具），改包路径，删掉数据库相关（erd、explain、grid、lang、report）。绘制指令格式（Scene）与 Lemi §8.4 **完全相同**（元素类型字段是 `t`，路径 `d` 是命令数组），三端的 Scene 绘制代码也直接从 lemi-desktop 三端复制，再加上 §12.4 的扩展。
+
+| 包 | 内容 |
+|---|---|
+| `render`（入口） | `Methods()` 方法表、`SetEnv(theme, metrics)`、`SetAccent(accent)`、`Theme(name, accent)`、结果缓存、错误 |
+| `render/scene` | 绘制指令类型、JSON 编解码、SVG 导出、命中测试、文字度量 |
+| `render/theme` | 设计令牌（§14.3）、代码着色配色、图表与图的配色 |
+| `render/chart` | ECharts option 子集（Lemi §8.5 原样） |
+| `render/mermaid`、`render/layout` | Mermaid 全部图类型、分层布局 |
+| `render/graphviz` | DOT 解析与五种引擎 |
+| `render/tex` | 公式排版（契约原写 `internal/render/math`，为免与标准库 `math` 重名改叫 `tex`） |
+| `render/whiteboard`、`render/rough` | Excalidraw 白板渲染 / 命中 / 编辑，roughjs 手绘算法移植 |
+| `render/mindmap` | 思维导图布局、渲染与编辑 |
+| `render/graph`、`render/graphlink` | 图谱布局（纯函数）；`graphlink` 在包初始化时把它接到 `linkindex.Layout`（服务端 `internal/app` 已空导入，`/api/graph` 返回 `laid_out: true`） |
+| `render/code` | 代码着色 |
+| `render/markdown` | 智能体回复的 Markdown → 原生渲染块（口径同网页版 `lib/markdown.ts`：breaks、linkify、允许 `lemon:` 与站内链接） |
+| `render/raster` | Scene → 位图（PNG）：图标位图、调试导出、金样人工检查 |
+| `render/icons` | 图标集（生成器读 `lemon-note-console/src/components/icons/icons.ts`，`go generate`） |
+| `render/golden` | 金样测试工具（`go test ./internal/render/... -update` 重新生成） |
+
+接线（模块 C）：`render.Methods()` 的键就是 RPC 方法名，值处理 params 返回结果（按 JSON 编码作为 `r`）；`core.hello` / `core.set_theme` 时调 `render.SetEnv(theme, metrics)`，外观里换强调色时调 `render.SetAccent`。错误是 `*render.Error{Code, Message, Extra}`：`bad_request`（参数不对）、`render_failed`（渲染代码意外，`extra.stack` 带前 4 KB 调用栈，核心不崩溃）、`canceled`。所有方法都是纯计算，可以并发调用。
 
 ### 12.2 文案、图标、颜色
 
 - 文案：`internal/desktop/strings/{desktop,macos,windows,linux}.{zh-CN,en}.json`，做法同 Lemi §8.1（公共键放 desktop，平台专属放各自文件，生成器检查键齐全）。网页版已有的界面文案（`lemon-note-console/src/i18n`）是用词基准：同一个概念三端与网页版用同一个词。
-- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。
-- 颜色：`core.palette {theme, accent}` 返回 §14.3 的全部令牌（浅 / 深两套 × 7 种强调色）。
+- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。`render.Methods()` 里的 `core.icons` 目前只含网页版 icons.ts 的图标，Lucide 子集与文件类型图标由模块 C 补进生成器的输入。
+- 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
+  - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
+  - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
+  - 代码着色 `syntax.keyword|string|number|comment|function|type|operator|punct`（§12.6），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
 
 ### 12.3 方法清单
 
+缺省值：`theme` 不给时用 `SetEnv` 记下的；`accent` 同理。返回里的 `scene` 都是 §12.4 的绘制指令，`scene.bg` 为空（透明，界面画在自己的底色上），`w`/`h` 是自然大小（界面放不下时自己整体缩放）。
+
 | 方法 | 参数 | 返回 |
 |---|---|---|
-| `render.mermaid` | `{code, theme, width?}` | Scene（流程图、时序图、类图、状态图、ER、甘特、饼图、旅程、思维导图、时间线、象限、git 图；Lemi 已有的直接用，缺的补齐；无法渲染时返回 `{error: {line, message}}`） |
-| `render.graphviz` | `{code, engine: dot\|neato\|circo\|twopi\|fdp, theme}` | Scene（dot 语言解析 + 分层布局复用 mermaid 的布局器；其余引擎用力导向 / 环形 / 放射布局） |
-| `render.math` | `{latex, display: bool, size, color, theme}` | Scene（§12.5） |
-| `render.chart` | `{data（spec §8.4）, ws?, theme, width, height}` | Scene；数据源是数据库时核心先经引擎 `/api/charts/query` 取数 |
-| `render.mindmap` | `{data, layout: "logical"\|"mind"\|"org"\|"tree", theme, selected?, collapsed?}` | `{scene, nodes: [{id, x, y, w, h, editable_text_rect}], links}`：界面按节点框做命中、原生文本框改字；增删拖拽调用 `mindmap.edit` |
-| `mindmap.edit` | `{data, op: add_child\|add_sibling\|delete\|move\|set_text\|set_style\|toggle_collapse\|set_note, args}` | `{data}` |
-| `render.whiteboard` | `{data, theme, viewport: {x, y, zoom, w, h}, selected?: [id], editing?: id}` | Scene（§12.7） |
-| `whiteboard.edit` / `whiteboard.hit` | §12.7 | |
-| `render.graph` | 见 §12.9 | |
-| `render.icon_bitmap` | `{name, size, color, scale}` | PNG（托盘、Dock 菜单等只能用位图的地方） |
-| `code.tokens` | `{lang, text}` | `{tokens}`（§12.6） |
-| `md.parse` / `md.render` | | §4.2 |
+| `render.mermaid` | `{code, theme?, width?（= max_width）}` | `{scene, w, h, error?: {line, message}}`。流程图、时序图、类图、状态图、ER、甘特、饼图、旅程、思维导图、时间线、象限、git 图，另有 xy 图、桑基图、块图、需求图；C4、kanban、architecture 等返回「不支持的图类型」。语法错误时 scene 画出错误信息 |
+| `render.graphviz` | `{code, engine?: dot\|neato\|fdp\|circo\|twopi, theme?, width?}` | `{scene, w, h, error?: {line, message}}`；图里的 `layout=` 属性优先于 engine |
+| `render.math` | `{latex, display, size?（1 em 的像素，缺省 16）, color?, theme?}` | `{scene, w, h, baseline, width, height, depth, left, error?: {pos, message}}`（§12.5） |
+| `render.chart` | `{data（spec §8.4 块数据）, option?, theme?, width?, height?, state?, camera?}` | `{scene}`。数据来源是数据库时核心先经引擎 `POST /api/charts/query`（带 data）取到 `option` 再传进来；没传 option 时回 `bad_request`。静态来源用 `data.source.option`，`data.title` 按网页版 ChartView 的写法补成居中标题。也接受 Lemi 的 `chart` 对象。缺省 640 × 320；`state` / `camera` 同 Lemi §8.5 |
+| `render.chart_svg` | 同上 | `{svg}`（导出用，带主题底色） |
+| `render.mindmap` | `{data, layout?: logical\|mind\|org\|tree, theme?, selected?: id \| [id], collapsed?: [id]}` | `{scene, nodes, links, layout}`（§12.8） |
+| `mindmap.edit` | `{data, op, args}` | `{data, selected?}`（§12.8） |
+| `render.whiteboard` | `{data, theme?, viewport?: {x, y, zoom, w, h}, selected?: [id], editing?: id}` | `{scene, w, h}`（§12.7） |
+| `whiteboard.hit` | `{data, x, y, tolerance?, selected?, zoom?, include_locked?}` | `{id, handle?}`（§12.7） |
+| `whiteboard.edit` | `{data, op, args}` | `{data, changed: [id]}`（§12.7） |
+| `render.graph` | `{nodes: [{id, r?}], edges: [{a, b}], pinned?: {id: [x, y]}, prev?: {id: [x, y]}, iterations?}` | `{nodes: [{id, x, y, r}], bounds: [minX, minY, maxX, maxY]}`（§12.9，纯布局） |
+| `render.icon_bitmap` | `{name, size（逻辑像素）, color?, scale?}` | `{png: base64, w, h}`（像素）：托盘、Dock 菜单等只能用位图的地方 |
+| `render.scene_svg` | `{scene}` | `{svg}` |
+| `render.scene_png` | `{scene, scale?, bg?}` | `{png: base64, w, h}`：调试导出（文字用核心所在机器的系统字体，只求大致像） |
+| `render.markdown` | `{text, tokens?: true}` | `{blocks}`：智能体回复的原生渲染（块结构同 Lemi §8.7，去掉了 Lemi 的 `lemi` 引用块；代码块带 `code.tokens` 的着色；单个换行就是 `br`） |
+| `code.tokens` | `{lang, text}` | `{tokens: [[开始, 长度, 类别]], lang}`（§12.6；`lang` 是网页版认的规范名，不认识为空串） |
+| `core.icons` / `core.palette` | §12.2 | |
+| `selftest.samples` | `{}` | 每类重内容的代表性输入（charts、mermaid、markdown、math、graphviz、mindmap、whiteboard），`--selftest` 与各端「渲染样例」用 |
+| `md.parse` / `md.render` | | §4.2（模块 C / I） |
 
-- 所有 `render.*` 结果按输入哈希缓存在核心（LRU 64 MB）与客户端缓存目录 `render/`（LRU 256 MB）；界面收到 Scene 后自己也只保留可见区域的（§14.8）。
+- 缓存：`render.*`（除 `scene_svg` / `scene_png`）与 `code.tokens` 的结果按「方法名 + 原始参数 + 生效的主题、强调色、字体度量」的 SHA-256 缓存编码好的 JSON，LRU 总量 64 MB、单条超过 8 MB 不缓存；出错不缓存；`SetEnv` 换了字体度量时整体清空。客户端缓存目录 `render/`（LRU 256 MB）由核心另做；界面收到 Scene 后只保留可见区域的（§14.8）。
 
 ### 12.4 绘制指令扩展
 
-在 Lemi Scene 的基础上增加：`{"k":"path", "d":"SVG 路径", "fill", "stroke", "sw", "dash", "rough": {seed, roughness}}`（白板手绘风：核心已把路径抖动好，界面照画，`rough` 只是标记）；`{"k":"image", "src":"file:<附件 id>" | "data:…", x, y, w, h, "clip"?}`；`{"k":"glyph", "font": "math", "cp": 码点, x, y, size}`（公式字形，§12.5）。三端都要支持这三种。
+在 Lemi Scene（§8.4）的基础上增加下列字段与元素类型。**写法与 Lemi 一致**：元素类型在 `t` 字段（契约早先写的 `k` 作废），路径 `d` 是命令数组 `[["M",x,y],["L",x,y],["Q",x1,y1,x,y],["C",x1,y1,x2,y2,x,y],["Z"]]`（不是 SVG 路径字符串，三端不需要 SVG 解析器）；数值两位小数；缺省值省略。三端都要支持：
+
+| 位置 | 字段 | 含义 |
+|---|---|---|
+| `path` | `rule?: "evenodd"` | 填充规则，缺省 nonzero（**WPF 的 PathGeometry 默认 EvenOdd，要显式设 Nonzero**） |
+| `path` | `rough?: {seed, roughness}` | 白板手绘风标记：核心已把路径抖动好，界面照常画，只是标记（可用于调试或导出时识别） |
+| `text` | `italic?: true`、`deco?: "underline"\|"line-through"`、`lh?`（行高，逻辑像素） | 斜体、装饰线、显式行高（多行时每行占 lh，基线规则同 Lemi，只是行高换成 lh）。`font` 新增取值 `hand`（白板手写体；界面没有 Excalifont / Virgil 时用无衬线体） |
+| `group` | `clip_r?` | 裁剪矩形的圆角 |
+| 新元素 `image` | `{t:"image", src, x, y, w, h, crop?: [x, y, w, h], clip?: [x, y, w, h], r?, opacity?, rot?, flip_x?, flip_y?}` | 把图片缩放画进 (x, y, w, h)。`src`：`file:<附件 id>`（界面经 `api.download` 取到本机路径后解码）、`data:image/…;base64,…`、`https://…`（按需加载，加载前画浅灰占位）。`crop` 是原图上的取景框（原图像素）；`r` 圆角；`rot` 绕图片中心旋转（度，顺时针）、`flip_x` / `flip_y` 绕中心翻转（先翻转后旋转）；`clip` 与 `r` 在图片自身（旋转前）的坐标里。按显示尺寸解码（§14.8） |
+| 新元素 `glyph` | `{t:"glyph", g, x, y, size, fill}` | 公式字形：画场景级字形表 `scene.glyphs[g]`，先缩放 size/1000、再平移到 (x, y)（基线左端），用 fill 非零环绕填充 |
+| 场景 | `glyphs?: {名字: 路径命令}` | 本场景用到的字形轮廓，单位千分之一 em，原点在基线左端，y 向下；名字形如 `Main-Regular:61`。界面按场景缓存成系统路径，同一字形多次出现只建一次 |
+
+命中测试：`image` 按矩形，`glyph` 按基线上 0.8 em、下 0.2 em 的方框。
 
 ### 12.5 公式
 
-- 核心实现 TeX 数学排版子集（`internal/render/math`）：KaTeX 支持的常用命令——上下标、分式 `\frac` `\dfrac` `\tfrac`、根号、`\sum` `\int` `\prod` `\lim` 等大型运算符与上下限、括号自动伸缩 `\left` `\right`、矩阵与 `cases` `aligned` `array`、希腊字母与常用符号、`\text` `\mathrm` `\mathbf` `\mathbb` `\mathcal`、重音 `\hat` `\bar` `\vec` `\dot`、`\overline` `\underbrace` 等、颜色 `\color`。不认识的命令以红色原文显示，不报错。
-- 字体：内嵌开源数学字体（Latin Modern Math 或 STIX Two Math，OFL 许可）的字形轮廓到核心（`go:embed`，只取用到的字形子集），Scene 里直接输出路径（`k: path`），三端不需要装字体。正文字母用 TeX 斜体轮廓，中文 `\text{}` 用系统字体（输出 `k: text`）。
-- 测试：与 KaTeX 渲染结果对比尺寸（允许 5% 误差）的金样例 ≥ 100 条。
+- `render/tex` 是 KaTeX 0.16.47（与网页版同版本）排版算法的 Go 移植：解析（含宏展开 `\def` `\newcommand` 等）→ 排版树 → 按 katex.css 的规则摆放成 Scene。覆盖：KaTeX 认得的 976 个命令里只缺 `\includegraphics`（保持红色）；38 个环境里只缺 `CD`（交换图，报「没有这个环境」）。不认识的命令只把该命令画成红色原文，其余照常排；真正的语法错误（括号不配对等）返回 `error: {pos, message}`，同时整条原文用危险色画出来。
+- 字体：**改用 KaTeX 自带字体**（SIL OFL 1.1，契约原写 Latin Modern Math / STIX Two Math）：与网页版 KaTeX 同一套字形与度量，尺寸对齐最准。生成器 `tex/gen.go`（`//go:build ignore`）从 KaTeX 发行包抽出度量表（`zdata.go`）与度量表里出现的全部字形轮廓（`glyphs.bin`，压缩后约 240 KB，`go:embed`，首次用到时解压一次）。字形按 §12.4 的 `glyph` 元素 + 场景字形表输出；分数线等用 `rect`，根号、伸缩括号、宽重音等用 `path`（KaTeX 的 SVG 几何）。KaTeX 字体里没有的字符（`\text{中文}` 等）输出 `text`（无衬线体，宽度按界面字体度量）。许可证见 `tex/OFL.txt`、`tex/LICENSE-KaTeX.txt`。
+- 返回：`w`/`h` 是场景大小（KaTeX 盒子与实际墨迹的并集，积分号、斜体伸出盒子的部分不会被裁），`baseline` 是基线到场景上边的距离（行内公式按它与正文基线对齐），`width`/`height`/`depth` 是 KaTeX 盒子（像素），`left` 是盒子左边在场景里的横坐标。`size` 是 1 em 的像素数：网页版 KaTeX 的 `.katex` 字号是正文的 1.21 倍，界面要与网页版一样大就传 正文字号 × 1.21。
+- `\tag` 编号：核心不知道容器宽度，编号排在公式右边隔 2 em，包成 `id: "tag"` 的 group；界面要贴容器右边时单独平移这个 group。环境外的 `\\` 排成多行（块级居中、行内左对齐）。
+- 保护：输入上限 100 KB、分组嵌套 120 层、宏展开 2 万次、单条 2 秒超时。性能：普通公式约 0.1 ms。
+- 测试：与 KaTeX 对比宽、高、深（参考数据由 `scripts/render-math-ref` 用 node 跑 katex 生成，提交在 `tex/testdata/katex_ref.json`；高、深直接取 KaTeX，宽按 katex.css 规则模拟）的 364 条全部在 5% 内；25 条 SVG 金样。
 
 ### 12.6 代码着色
 
-- 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别映射到 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，颜色在调色板里（与网页版 hljs 配色一致）。偏移是 UTF-16。语言名别名表与网页版 lowlight 一致。
+- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
+- 归类以网页版 hljs 配色为准：hljs 的 keyword / literal / type 同色 → `keyword`；title / function / section / 标签名 → `function`；built_in / variable 与类名、类型关键字 → `type`；string、属性名、JSON / YAML 的键、diff 新增行 → `string`；number 与预处理（hljs meta）→ `number`；comment → `comment`。
+- 语言名：先按网页版 lowlight common 集合（37 种）的名字与别名表认（例如 `js` `ts` `golang` `c#` `yml` `toml` `html` `svg`），认出来的就是网页版会着色的语言；网页版不认识的名字再交给 chroma 自己的表（原生端多着色一些语言，例如 dockerfile，网页版显示为纯文本）；`text` / `plaintext` 与不认识的不着色。超过 512 KB 的代码不着色。
 
 ### 12.7 白板
 
-- 数据就是 spec §8.3 的 Excalidraw 数据。核心负责：渲染（矩形、椭圆、菱形、箭头含绑定与弯折、线、自由绘制、文字、图片、框架；手绘风 roughjs 算法移植到 Go，种子取元素 `seed`，三端结果一致）、命中测试 `whiteboard.hit {data, x, y, tolerance}` → `{id, handle?}`、编辑 `whiteboard.edit {data, op, args}`（新建元素、移动、缩放、旋转、改样式、改文字、连线绑定、对齐分布、层级、编组、删除、复制）→ `{data, changed: [id]}`。
+- 数据就是 spec §8.3 的 Excalidraw 数据，核心负责渲染、命中、编辑；roughjs 4.6.6 生成器（含它依赖的 path-data-parser、points-on-curve、points-on-path、hachure-fill）与 perfect-freehand 移植到 Go（`render/rough`、`whiteboard/freehand.go`），种子取元素 `seed`，与原版逐点一致（三角函数用 fdlibm 移植，避开平台差异），三端结果一致。
+- 渲染：rectangle、diamond、ellipse（含圆角）、arrow（直线 / 曲线 / 折线 elbowed，全部箭头样式）、line（含闭合填充）、freedraw、text（含容器内文字与连线标签）、image（`files[fileId].dataURL`；`lemon://file/<id>` 转成 `file:<id>`；crop、翻转、旋转）、frame / magicframe（名字标签、圆角裁剪子元素）、embeddable / iframe（占位框加网址）；描边样式、粗细、roughness、opacity、angle、填充 hachure / cross-hatch / solid / zigzag / dots 等，参数照 Excalidraw 的 generateRoughOptions。深色主题按 Excalidraw 的画布滤镜 invert(93%) hue-rotate(180deg) 换算颜色（图片不换）。`viewport` 给了时场景为 w × h，只输出与视口相交的元素（坐标已换算到屏幕）；不给时画全部（缩略图），场景 = 内容外框 + 16 边距。`selected` 画选中框、8 个缩放点与旋转点（线 / 箭头画各点），多选另画虚线公共框；`editing` 的文字不画（界面在那里放原生文本框，指向容器时容器里的文字也不画）。
+- `whiteboard.hit {data, x, y, tolerance?, selected?, zoom?, include_locked?}`（画布坐标）→ `{id, handle?}`：先查选中元素的控制点（`n s e w ne nw se sw rotation`，线的 `start` `end` `point:<i>`），再按 z 序从上往下查元素；`tolerance` 缺省 10/zoom；锁定的元素缺省不命中；容器里的文字、连线标签命中时返回容器 / 连线的 id；编组由界面按 groupIds 扩选。
+- `whiteboard.edit {data, op, args}` → `{data, changed}`（坐标为画布坐标，角度为弧度；ids 里给绑定文字等于给它的容器）：
+
+| op | args |
+|---|---|
+| `add` | `{type, x, y, w\|width, h\|height, points?, text?, containerId?, fileId?, elbowed?, pressures?, simulatePressure?, id?, 样式字段}`，文字自动算宽高 |
+| `move` | `{ids, dx, dy}`，绑定文字、框架里的元素、连线端点跟着动 |
+| `resize` | `{id, handle, x, y, keepRatio?}`（把控制点拖到 (x, y)）或 `{id, x, y, w, h}`；多个 ids 时按公共外框等比缩放 |
+| `rotate` | `{ids, angle, cx?, cy?, absolute?}` |
+| `style` | `{ids, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, roundness("round"\|"sharp"\|null), fontSize, fontFamily, textAlign, verticalAlign, lineHeight, startArrowhead, endArrowhead, arrowType(sharp\|round\|elbow), link, locked, name, angle, frameId, groupIds}` |
+| `text` | `{id, text}`：容器或连线没有文字时新建，空文字删除文字元素 |
+| `bind` | `{id, start?, end?}`（元素 id 或 null），端点吸到图形边上留 5 |
+| `align` | `{ids, align: left\|center\|right\|top\|middle\|bottom}` |
+| `distribute` | `{ids, direction: horizontal\|vertical}` |
+| `order` | `{ids, order: front\|back\|forward\|backward}` |
+| `group` / `ungroup` | `{ids}` |
+| `delete` | `{ids, hard?}`：缺省软删除（isDeleted），容器连带文字、框架连带其中元素，连线解绑 |
+| `duplicate` | `{ids, dx?, dy?}`（缺省偏移 10） |
+
+  每次改动 version + 1、versionNonce 换新、updated 记毫秒；appState、files 与元素里不认识的字段原样保留；有分数索引 `index` 时保持递增（`internal/fracidx`）。
 - 界面负责：画布平移缩放（视口变化只重新请求 Scene，限频 60 fps，核心按视口裁剪）、工具栏（与 Excalidraw 同样的工具集合与快捷键：V 选择、R 矩形、D 菱形、O 椭圆、A 箭头、L 线、P 画笔、T 文字、I 图片、E 橡皮）、拖动时的临时外框用原生绘制即时跟手，松手再提交 `whiteboard.edit`。
-- 白板块在页面里显示为缩略图（Scene），点击进入全屏编辑。
+- 白板块在页面里显示为缩略图（不带 viewport 的 Scene），点击进入全屏编辑。
+- 与 Excalidraw 已知差异：连线标签下垫画布底色（Excalidraw 用遮罩挖掉线段）；编辑时文字按度量估宽（网页版加载时会按真实字体重算）；dots 填充用元素种子（原版每次随机）；绑定吸附不做焦点计算，肘形箭头只走简单三段直角线；没画链接小图标、协作者选中色、绑定高亮。
 
 ### 12.8 思维导图
 
-- 布局与渲染在核心（逻辑结构图、思维导图（左右分布）、组织结构图、目录树四种，与网页版 simple-mind-map 的四种布局对应），界面负责命中、原生文本框改字、键盘操作（Tab 子节点、回车同级、Delete 删除、方向键移动选中、空格编辑、拖动改父节点）。
+- `render/mindmap`：布局与渲染在核心，四种布局与网页版 simple-mind-map 对应：`logical` = logicalStructure（向右展开）、`mind` = mindMap（根的孩子前一半在右、后一半在左）、`org` = organizationStructure（向下展开）、`tree` = catalogOrganization（目录组织图：二级横排、更深的竖排缩进）；`layout` 参数也认 simple-mind-map 的名字，不给时取数据里的 layout。尺寸、间距、配色取 simple-mind-map 的 default 主题（深色取网页版 MindmapView.vue 覆盖的那组颜色），连线是带 5 像素圆角的折线；文字超过 500 自动折行。节点 `style` 里的 simple-mind-map 字段生效：fillColor、color、borderColor、borderWidth、borderRadius、borderDasharray、fontSize、fontWeight、fontStyle、textDecoration、lineColor、lineWidth、lineDasharray；有备注的节点带备注图标与悬停提示。
+- `render.mindmap` 返回 `{scene, nodes: [{id, x, y, w, h, editable_text_rect: [x, y, w, h], depth, parent, children, side?, toggle?: [x, y, w, h]}], links: [{from, to}], layout}`：界面按节点框命中、在 editable_text_rect 放原生文本框改字；`toggle` 是展开 / 折叠按钮的位置（有孩子的节点才有；折叠时场景里画出带子孙数的圆钮并挂 `toggle_node` 动作，展开时由界面悬停才画）；`selected` 的节点画强调色选中框；`collapsed` 是界面临时折叠的 id（与数据里的 `collapsed` 合并）。场景里 `__links` group 是全部连线，每个节点一个 `id` = 节点 id 的 group。
+- 没有 id 的节点（例如 Markdown 解析出来的）按位置给路径 id `p:0/1/2`（从根数第几个孩子），`mindmap.edit` 同样认；任何一次编辑后所有节点都补上真 id（26 位 ULID）。
+- `mindmap.edit {data, op, args}` → `{data, selected?}`（selected 是编辑后建议选中的节点）：
+
+| op | args |
+|---|---|
+| `add_child` | `{id, text?, index?}`（缺省末尾，父节点自动展开） |
+| `add_sibling` | `{id, text?, before?}`（根不能加兄弟） |
+| `add_parent` | `{id, text?}` |
+| `delete` | `{ids}` 或 `{id}`（根不能删；selected 依次取后一个兄弟、前一个兄弟、父节点） |
+| `move` | `{id, parent, index?}`（不能挪进自己的子树） |
+| `set_text` | `{id, text}` |
+| `set_style` | `{ids, style: {键: 值\|null}}`（null 删除该键） |
+| `toggle_collapse` | `{id, collapsed?}`（缺省取反） |
+| `set_note` | `{id, note}`（空串删除） |
+| `set_layout` | `{layout}`（写回 simple-mind-map 的名字） |
+
+- 界面负责命中、原生文本框改字、键盘操作（Tab 子节点、回车同级、Delete 删除、方向键移动选中、空格编辑、拖动改父节点）。
 
 ### 12.9 图谱
 
-- `graph.get {ws, scope, page_id?, depth?, filters: {tags?, folders?, show_orphans, show_attachments, show_tags, show_unresolved}, size: {w, h}}` → `{nodes: [{id, title, kind: page|tag|file|unresolved, x, y, r, color}], edges: [{a, b}], bounds}`：核心从链接索引（§13.2）取图，力导向布局（Barnes–Hut，节点超过 2000 时先粗化），给出最终坐标与节点大小（按连接数）。
+- 布局纯函数 `render/graph.Layout(nodes, edges, options)`：d3-force 口径的力导向（连线弹簧距离 40 + 两端半径、Barnes–Hut 多体斥力 θ = 0.9、向心力、碰撞），结果确定（同样输入同样坐标）。节点超过 2000 时先按边匹配两两合并粗化，排好粗图再逐级展开细化（5000 节点约 1.4 秒）。`pinned` 的节点不动、其余围绕它们排；`prev` 给上次位置时增量重排（只小步调整，不整体平移）。没有固定节点与初值时重心在原点。节点半径缺省 4 + 2√度数（与 linkindex 一致）。
+- 服务端 `/api/graph`：`render/graphlink` 包初始化时设置 `linkindex.Layout`（`internal/app` 空导入），网页版、核心、服务端用同一个布局结果。
+- `graph.get {ws, scope, page_id?, depth?, filters: {tags?, folders?, show_orphans, show_attachments, show_tags, show_unresolved}, size: {w, h}, pinned?}` → `{nodes: [{id, title, kind: page|tag|file|unresolved, x, y, r, color}], edges: [{a, b}], bounds}`：核心（模块 C）从链接索引（§13.2）取图后调 `graph.Layout`；节点颜色由核心按 kind 取调色板。坐标是布局空间的原始坐标（不按 size 缩放，`bounds` 给外框，界面自己适配视口），这样 `pinned` 带回来的坐标前后一致。
 - 界面原生绘制、平移缩放、悬停高亮邻居、点击打开页面、拖动节点（本地移动，松手后 `graph.get` 带 `pinned: {id: [x, y]}` 重新布局）。全库图谱是一个标签页，局部图谱在右侧面板。
+
+### 12.10 测试与金样
+
+- `go test ./internal/render/...`：金样（`-update` 重新生成，数值允许 ±0.02）——图表 47（含 3 个深色）、Mermaid 77（含 14 个深色）、Graphviz 37（含 5 个深色）、公式 25 + 364 条 KaTeX 尺寸对比、白板 24（含深色）+ roughjs 64 条逐点比对 + perfect-freehand 7 条、思维导图 12（含 3 个深色）、图谱布局 10、代码着色 14 种语言、图标 1、Markdown 5；入口的方法表、调色板全部令牌、缓存、错误、并发测试。
+- 位图：`render/raster` 把 Scene 画成 PNG（纯 Go），是三端原生绘制的参考实现（坐标、线宽、圆角、虚线、文字基线口径一致，不追求与各平台像素一致）。
 
 ## 13. Obsidian 功能（本地仓库、云端工作区、网页版都有）
 
@@ -1023,6 +1127,42 @@ Selection（偏移一律 UTF-16）：
 - 核心：引擎按 §5.2 关闭；同步、投影、渲染的 goroutine 都有退出条件；`render` 缓存有上限；大文件（附件、导入）一律流式处理。
 - 自测（§17）：脚本打开 / 关闭同一个大页面 50 次、切换工作区 20 次，前后内存差 < 10 MB。
 
+### 14.9 Windows 实现约定（模块 G 的决定）
+
+工程与构建
+- `lemon-note-desktop/windows/LemonNote.csproj`：net48、C# 12（PolySharp 补语言特性）、AnyCPU 一个 exe 跑 x64 与 ARM64；第三方只有 AvalonEdit；PDF 预览用系统自带的 `Windows.Data.Pdf`（经 `Microsoft.Windows.SDK.Contracts` 引用，不带额外 DLL）。清单声明 PerMonitorV2、长路径、Windows 10 1809 起。
+- 文案 `internal/desktop/strings/windows.{zh-CN,en}.json`（`win.*` 键，用词同 desktop.* 与网页版），编译时拷到 `Resources\strings`，核心起不来时启动失败页从这里取。
+- 纯逻辑（JSON、RPC 帧、分数索引、块账本、撤销、文本差异、高度索引、快捷键、模糊匹配、时区）在 `windows.tests`（.NET 8 xunit，链接同一份源码）里测；界面在 macOS 上只做编译检查。
+- `scripts/build-windows.sh`：交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
+- 自测 `--selftest-ui <目录> [--vault <仓库>] [--rounds 50] [--switches 20]`：用临时数据目录启动真核心，主窗口放屏幕外，遍历页面、同一个大页面开关 50 次、切换工作区 20 次，前后完整 GC 比较私有内存（差 < 10 MB）与资源计数（页面视图、块视图、文本视图、Scene、位图、标签页回到起点），结果写 `report.json`，退出码 0 为通过。
+
+窗口与布局
+- `WindowChrome` 自绘标题栏：侧栏与标签栏延伸到顶部，右上角三个窗口按钮共 138 px，最大化按钮回 `HTMAXBUTTON` 以支持 Windows 11 贴靠布局；标签栏在标题栏里，空白处可拖动窗口。
+- 右侧面板一个面板多个页签（大纲 / 反向链接 / 出链 / 标签 / 局部图谱 / 评论 / 页面信息），宽 320 可拖；状态按工作区记在 `client.json` 的布局里。
+- 轻提示在窗口底部居中，3 秒消失；需要处理的（核心退出、磁盘上的文件被改、同步盘冲突）放页面顶部横条。
+- 托盘：关闭行为选「最小化到通知区域」时关窗只隐藏，第一次弹气泡说明；托盘菜单：打开、今天的日记、快速切换、同步状态、退出。任务栏跳转列表：最近仓库（`--open-vault`）与最近页面（`--open-page <ws> <page>`），资源管理器传来的文件夹 / .md 路径直接打开。
+
+与核心的约定（界面侧）
+- 实时消息：打开页面 `page.open {ws, page}`（引用计数，同一页最后一个视图关闭才 `page.close`）；发消息 `ws.send {ws, type, data}`（`presence`、`client_tool_result`）。
+- 导出用 `api.save {ws, path, query, to, name}`；保存对话框已确认覆盖时先删旧文件，免得核心另存为「 (2)」。
+- 智能体运行事件用 `agent.watch {ws, run_id, after}`，事件经 `ws.event` 的 `run_event` 到达，`watch_end` 后运行还没结束就按最后的 `seq` 重新订阅；核心没有这个方法时每秒拉一次会话。
+- 登录按 `server.login` 返回的 `stage` 走：`totp` → `server.mfa`；`totp_setup` → `server.totp_setup` 取密钥与二维码（核心编好的 `qr` 原生绘制）→ `server.totp_confirm`，完成后显示恢复码；`device_name` 传计算机名。
+- 书签用 §15.1 最终口径 `/api/bookmarks`、`/api/bookmark-groups`（target 写 `page_id` / `block_id`），第一次 404 时退回 `/api/favorites`；日记与模板设置用 `/api/daily/settings`、`/api/templates/settings`，上级页面与模板用页面选择器选；`tz` 传 IANA 名（.NET Framework 没有转换函数，界面内置常用时区表，表外按整点偏移给 `Etc/GMT±N`）。
+- 未链接的提及一键链接照 §15.1 在界面里做：取那一页，在匹配的块里把第一处标题或别名（不在代码、链接、代码块里）换成页面提及，带 `base_version` / `base_seq` / `base_data` 经块操作接口提交。
+- 块提交按 §9.7 / §15.1 带 `base_version`、`base_seq` 与 `base_data`（块账本里记的上次确认内容），确认后以响应的 `data` 为准；`edit.text` 细粒度输入不受影响。
+- 命令 id 用界面自带的表（`app.*`、`page.*`、`tab.*`、`pane.*`、`nav.*`、`view.*`、`right.*`、`daily.*`、`template.*`、`graph.open`、`agent.toggle`、`sidebar.toggle`、`editor.replace` 等），`cmd.list` 里 id 对得上的用核心的名字与默认快捷键覆盖。
+- `edit.apply` 回 `not_implemented` 时，块级操作（在下面添加、删除、复制、上下移动、移到某处、粘贴纯文本与文件）在界面里做简化处理并照常提交，同时轻提示一次「核心还不支持」；文本内命令不做本地兜底。
+- `render.*`、`mindmap.edit`、`whiteboard.edit / hit`、`code.tokens` 回 `not_implemented` 时：重内容显示源码与「这个构建还不能在本机绘制」占位（可编辑源码），代码块不着色；接上后无需改界面。
+- Scene 指令额外认 `t`（文字）、`k`（字形）与 SVG 路径字符串 `d`；白板编辑操作名按 `whiteboard.edit`：`create / move / resize / rotate / set_style / set_text / delete / duplicate / group / ungroup / layer / align / distribute`。
+- 在线状态偏移按 §15.1 口径从叶子编号与叶子内 UTF-16 偏移换算，行内原子按 U+FFFC 计 1；顶层原子块偏移恒为 0。
+
+数据库与智能体
+- 行内数据库总显示标题行；筛选值格式同网页版；有排序时不允许拖动排序（同网页版）；画廊每次加载 60 张。
+- 智能体面板第一次展开才连接；消息列表虚拟化，只为可见消息建视图；运行中的消息按帧合并重绘。
+
+内存（§14.8）
+- 资源计数种类：`page_view`、`block_view`、`text_view`、`scene`、`bitmap`、`bitmap_bytes`、`event`、`timer`、`window`、`tab`、`agent_store`，在「设置 → 关于 → 诊断」里显示，可开调用位置记录；位图缓存 LRU 64 MB，按显示尺寸解码，页面关闭时按页面令牌释放。
+
 ## 15. 网页版改动（lemon-note-console）
 
 - 块同步（`components/editor/blockSync.ts`）：提交带 `base_seq`，收到响应用合并后的 `data` 更新已确认状态；编辑中的块收到远端改动：提交本地改动后用服务器合并结果替换（保持光标，用文本差异映射光标位置），保证不丢本地输入。
@@ -1063,7 +1203,7 @@ lemon-note/
     internal/sync/                        服务端同步接口 + 客户端同步引擎（client 子包）
     internal/editcore/                    编辑语义
     internal/linkindex/                   链接、标签索引、图谱数据
-    internal/render/                      公共引擎（自 Lemi 复制并扩展：math、graphviz、whiteboard、mindmap、graph、code）
+    internal/render/                      公共引擎（自 Lemi 复制并扩展：tex（公式）、graphviz、whiteboard、rough、mindmap、graph、code、raster）
   lemon-note-desktop/
     macos/  windows/  linux/  scripts/    三端界面与打包脚本（结构同 lemi-desktop）
   .github/workflows/build.yml             增加三端客户端构建与打包
@@ -1110,8 +1250,9 @@ lemon-note/
 
 - Go 核心用 gomobile bind 编成库（iOS `LemonNoteCore.xcframework`、Android `lemon-note-core.aar`），在应用进程内运行。包 `lemon-note-service/mobile/mobilecore`：`Start(configJSON string, listener Listener) error`、`Send(line string)`、`Stop()`；`Listener.OnMessage(line string)`。消息就是 §4 的 NDJSON 行（请求、响应、事件格式完全相同），所以 RPC 客户端逻辑与桌面端一致。
 - 移动模式（`core.hello` 的 `ui` 为 `ios` / `android`）关闭：本地仓库、文件监视、仓库投影、本机 MCP、对外服务、在线升级。数据目录由宿主传入：iOS `Application Support/LemonNote`（标记不备份到 iCloud 的缓存放 `Caches`），Android `filesDir` / `cacheDir`。
-- 构建：`lemon-note-mobile/scripts/build-mobilecore.sh [ios|android|all]`（gomobile bind；输出到 `lemon-note-mobile/build/core/`：`LemonNoteCore.xcframework` 含真机 arm64 与模拟器 arm64/x86_64，最低 iOS 16；`lemon-note-core.aar` 含 arm64-v8a、armeabi-v7a、x86_64，最低 API 26，Java 包 `cn.lemonit.note.core.mobilecore`）。`Start` 的 `configJSON`：`{"data_dir": 必填, "cache_dir"?, "lang"?: "zh-CN"|"en", "hostname"?: 设备令牌名称里的设备名}`；`OnMessage` 在核心的协程里调用，宿主自己切回主线程；`Stop` 刷外箱、关引擎后返回（最多 10 秒）。
+- 构建：`lemon-note-mobile/scripts/build-mobilecore.sh [ios|android|all]`（gomobile bind；输出到 `lemon-note-mobile/build/core/`：`LemonNoteCore.xcframework` 含真机 arm64 与模拟器 arm64/x86_64，最低 iOS 16；`lemon-note-core.aar` 含 arm64-v8a、armeabi-v7a、x86_64，最低 API 26，Java 包 `cn.lemonit.note.core.mobilecore`）。`Start` 的 `configJSON`：`{"data_dir": 必填, "cache_dir"?, "lang"?: "zh-CN"|"en", "hostname"?: 设备令牌名称里的设备名}`；另认 `ui`（`ios` / `android`）、`temp_dir`（宿主临时目录）、`secrets_key`（base64 的 32 字节机密主钥，见下）；`OnMessage` 在核心的协程里调用，宿主自己切回主线程；`Stop` 刷外箱、关引擎后返回（最多 10 秒）。
 - 移动模式下桌面专属方法（`ws.open_vault`、`ws.take_over`、`ws.host`、`ws.unhost`、`ws.reveal`、`ws.open_external`、`vault.*`、`import.obsidian_to_vault`、`mcp.*`、`update.*`）回 `e.code = "unsupported"`；`core.hello` 返回 `mobile: true`。
+- 机密（统一做法，两端相同）：宿主生成 32 字节机密主钥，存在钥匙串 / Keystore（不随备份迁移），每次 `Start` 经 configJSON 的 `secrets_key` 交给核心；核心用它代替 `secrets/master.key`，以 AES-256-GCM 加密 `secrets/secrets.json` 里的设备令牌、证书指纹、只存本机的模型密钥（相当于桌面 Windows 的 DPAPI；macOS / Linux 桌面仍是 0600 的 `master.key`）。换机、重装后主钥变了，旧令牌解不开，服务器工作区回到 `auth_required`，重新登录即可。没给 `secrets_key` 时退回生成 `master.key`。不做明文 `secrets` 传入，也没有 `secrets.changed` 事件。
 - 移动端专用方法：`core.trim_memory {level?}` → `{closed: [ws], heap_mb, freed_mb}`（关闭非当前工作区的引擎、调公共引擎的 `render.trim` 释放绘制缓存、把空闲内存还给系统）；`sync.flush_all {timeout_ms?: 默认 25000}` → `{done, pending, errors: [{ws, message}]}`（把所有云端工作区的外箱推到服务器，`done` 表示全部推完；后台任务据此决定是否还要再排一次）。桌面端也可以调用。
 - 后台：iOS 进入后台时用 `beginBackgroundTask` 刷完外箱，另注册 `BGAppRefreshTask` 定期推送；Android 用 WorkManager（有网络约束）在联网后补传。收到内存警告（iOS `didReceiveMemoryWarning`、Android `onTrimMemory`）时核心释放渲染缓存、关闭非当前工作区的引擎。
 
@@ -1130,8 +1271,82 @@ lemon-note/
 - 编辑语义同样走 `edit.apply`（§11），绘制同样照 Scene（§12，iOS 用 CoreGraphics，Android 用 Canvas）。
 - 内存：同 §14.8 的原则（虚拟化列表、离屏释放、位图按显示尺寸解码与 LRU 上限，手机上限 32 MB）。
 
+- 核心实现（模块 C，与 iOS 约定 §19.5 对应）：
+  - 文案：`ios`、`android` 与桌面三端一样合并 `<ui>.<lang>.json`、处理平台后缀键，生成器同样检查中英文键齐全。
+  - 机密：configJSON 的 `secrets_key`（见 §19.2）；不做明文 `secrets` 与 `secrets.changed`。
+  - 实时：用 `page.open` / `page.close` / `presence.send`（§4.2），不设 `ws.sub` / `ws.subscribe`；通用的 `ws.send {ws, type, data}`。直连服务器的请求带同步引擎实时连接的 `X-Lemon-Conn`，服务器发来的 `client_tool`、`notifications` 以 `ws.event` 转给界面。
+  - `agent.watch` / `agent.unwatch {ws, run_id, after?, conversation_id?}`、`api.save`、`server.change_password`、`server.login` 的 `device_name`：见 §4.2；两步验证阶段名是 `totp`。
+  - `ws.list` 的服务器工作区带 `server: {seq, state, stage, user, username, error}`，`server.state` 事件同形且带 `ws`。
+  - 在线状态消息来自服务器，已带 `conn`（服务器发出时附上连接 id）。
+  - 移动模式下 `server.*`、`ws.add_server`、`ws.remove`、`sync.*`、`import.start`（带 `space_id`）都是完整实现；`EngineMethods()` 含编辑语义全部方法，`core.icons` / `core.palette` 是核心内置方法。
+
 ### 19.4 构建与验证
 
 - iOS：xcodebuild 构建；本机暂无 iOS 模拟器运行时，先只做构建与单元测试（XCTest 的逻辑部分可在 macOS 目标上跑）；没有签名证书时产出未签名构建。
 - Android：Gradle 构建 APK / AAB；不开模拟器，只做编译与 JVM 单元测试，真机测试由用户插手机时进行。
 - CI：两端都进 `.github/workflows/build.yml`，产物随同一个 Release 发布（Android APK；iOS 有证书时才出 ipa）。
+
+### 19.5 iOS 实现约定（模块 J 定稿，Android 可参照）
+
+**工程与构建**
+
+- 代码：`lemon-note-mobile/ios/LemonNote/`（UIKit 界面）+ `lemon-note-mobile/ios/Packages/LemonNoteShared/`（SwiftPM 纯逻辑包：JSON、RPC 客户端、设计令牌、图标路径、Scene 绘制、分数索引、块文档与行内内容、块同步账本、撤销栈、Markdown 简易解析、模糊匹配、LRU；iOS 与 macOS 共用，`swift test` 在 Mac 上跑单元测试）。
+- 工程由 `lemon-note-mobile/scripts/gen-xcodeproj.py` 生成（不依赖 XcodeGen；用 Xcode 16 起的「文件系统同步文件夹」，增删源文件不用改工程）。`lemon-note-mobile/build/core/LemonNoteCore.xcframework`（`build-mobilecore.sh ios` 产出）存在时才链接，代码里 `#if canImport(LemonNoteCore)`，没有核心时界面照常编译、启动时提示。
+- 一键构建：`lemon-note-mobile/scripts/build-ios.sh [Debug|Release]`（缺核心先编核心 → 生成工程 → 共享包单元测试 → generic iOS 真机与模拟器 SDK 两次 xcodebuild；没有证书时 `CODE_SIGNING_ALLOWED=NO`，设了 `DEVELOPMENT_TEAM` 才签名）。
+- 文案：构建阶段把 `web.*`、`desktop.*`、`ios.*` 三层 JSON 复制进应用包 `strings/`，核心 `core.strings` 就绪前兜底；核心返回的表里缺 `ios.*` 键时用包里的补上。**需要核心把 `ios`、`android` 加进 `strings.go` 的 UIs，合并 `<ui>.<lang>.json`。**
+
+**核心启动配置与密钥（钥匙串）**
+
+- `Start` 的 configJSON 除 §19.2 的字段外还带：`ui: "ios"`、`temp_dir`、`secrets_key`。核心忽略不认识的字段。
+- （已统一为 §19.2 的 `secrets_key` 做法）机密主钥存 iOS 钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移），核心用它加密 `secrets/`。
+
+**新增 / 补充的 RPC（需要核心实现，iOS 已按此调用）**
+
+| 方法 / 事件 | 参数 / 内容 | 说明 |
+|---|---|---|
+| `page.open` / `page.close` | `{ws, page}` | （统一后代替 `ws.sub` / `ws.unsub`）订阅一页的块直推与在线状态；页面关闭时退订 |
+| `ws.send` | `{ws, type, data}` | 经实时连接发消息：`presence`（§9.5）、`client_tool_result`（§7.6） |
+| `agent.watch` / `agent.unwatch` | `{ws, run_id, after, conversation_id?}` | 同 Lemi §4.6：登记后从 `after` 补发，之后实时推；事件经 `ws.event`，`msg.type = "run_event"`，`msg.data = {run_id, seq, type, data}`（内容同网页版 SSE 事件） |
+| `api.save` | `{ws, path, query?, to, name?}` → `{path}` | 把一个接口的二进制响应（导出 `/api/pages/{id}/export`）流式存到本机目录，返回文件路径；界面用系统分享面板保存 |
+| `server.login` | `{ws, username, password, device_name}` → `{stage}` | `stage`：`done` / `mfa`（或 Lemi 的 `totp`）/ `totp_setup` / `must_change_password` |
+| `server.mfa` / `server.totp_setup` / `server.totp_confirm` / `server.change_password` | `{ws, code}` / `{ws}` → `{secret, uri, qr}` / `{ws, code}` → `{recovery_codes, stage}` / `{ws, old, new}` → `{stage}` | 照 Lemi §6 |
+| `server.trust` | `{url, fingerprint}` | 添加前确认自签名证书（`ws.add_server` 回 `tls_untrusted` 时） |
+| `ws.add_server` | `{url, cache_mode, cache_limit_mb?}` → `{ws: Workspace}` | 移动端不传 `folder`；`full` 在移动端是「全部离线可用」，副本放数据目录、**不投影成 Markdown 文件** |
+| `ws.remove` | `{ws, force?}` | 有外箱时回 `pending_changes`（`extra.count`），界面二次确认后带 `force: true` |
+| `import.start` | 另带 `space_id` | 导入到当前空间（`parent_id` 为当前打开的页面，可空） |
+
+**编辑与同步（按 §9.7、§11、§15.1 对齐）**
+
+- 提交走块操作接口 `POST /api/pages/{id}/ops`：`put` 一律带合并基准 `base_data`（该块上次确认的内容，新块没有）以及 `base_seq` / `base_version`；不带基准会把别人刚合并进来的字当成删掉（副本引擎上只认 `base_data`）。普通打字由 UITextView 改叶子内容，150 ms 合并提交；结果里的 `data`（服务器合并后的内容）在本地没再改时替换进来，光标按文本差异映射。**提交在路上时本地又改了**：以「提交的内容」作已确认基准（不采用这次的 `data`），下一次 `put` 的 `base_data` 就是它，服务器把「提交 → 本地」的改动合到它那边的最新内容上。iOS 不发 `edit.text`（同一改动走两条路径会重复应用）。
+- 远端 `blocks` 消息：`seq` 不大于已确认的丢弃；本地有未提交改动的块不替换，立即提交，用服务器合并结果替换；输入法组字期间推迟。
+- 全部编辑命令按 §11.2 的命令名与参数调 `edit.apply`（`split`、`soft_break`、`backspace`（只在叶子开头发）、`indent`、`outdent`、`input`、`slash {key, range}`、`pick {kind, id?, date?, title?, range}`、`turn_into {type}`、`set_color`、`set_attrs {attrs}`（节点选区）、`toggle_task` / `toggle_open`（单元第一个叶子上的文本选区）、`duplicate`、`delete_blocks`、`move_up` / `move_down`、`move_to {target, side}`（窗口取源到目标整段）、`toggle_mark`、`set_mark`（批注 `comment`）、`set_link`、`clear_format`、`inline_math`、`paste`、`insert_block`、`table {op}`）；复制用 `edit.copy`（内部块放进剪贴板类型 `cn.lemonit.note.blocks`，粘贴时作 `paste.blocks`），撤销三方合并用 `edit.merge3`。请求带 `marks`（当前继续输入标记）与 `lang`；结果 `noop` 时不动，`marks` 用作光标处继续输入的格式。
+- 快捷输入：只有 `edit.config.input_triggers` 里的字符（空格、`* _ ~ \` $ -`、不换行空格）且本地判断「可能触发规则」时才把这个字符交给 `input`（核心负责插入并套规则），否则本地直接输入，打字不等往返。`/`、`@`、`[[` 由界面识别后打开选择器，选中后 `slash` / `pick`（`[[` 新页面用 `pick {kind: new_page}`，按副作用建好页面再 `pick {kind: page}`）。
+- 副作用按 §11.3 处理：`choose_file` / `upload`（选图片 / 文件上传后 `set_attrs` 写回 `src`）、`edit_node`（网址弹输入框，公式与代码类进源码编辑）、`open_slash`、`open_picker`、`create_page` / `create_database`（按 `then` 调 `insert_block` 或 `pick`）、`duplicate_page`、`move_to_page`（块操作接口追加到目标页面末尾，新 id）。
+- 核心回 `not_implemented` 时只有不涉及编辑语义的结构操作在界面本地完成：`set_attrs`、`toggle_task`、`toggle_open`、`delete_blocks`、`duplicate`、`insert_block`，以及 `move*`（只改顺序）；其余命令提示错误。删除评论线程后去掉正文里的批注标记由界面只去这一个线程的标记（不影响别的线程），作为普通编辑提交。
+- 撤销栈按 §11.6：一步记受影响块的前后内容、页面顺序与选区（连续输入 500 ms 合并），撤销时现在仍等于「之后」就直接换回，否则 `edit.merge3`，合不干净的块放弃撤销并轻提示；结果经块操作接口提交。
+
+**在线状态**：按 §15.1 的口径发送 `presence {page, state: {block, anchor, head, name, color}}`（偏移是块内序列偏移：每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子节点计 1，共享包 `DocModel.blockOffset` / `leafOffset` 换算），每 10 秒重发当心跳，离开页面发 `state: null`，收到陌生连接立即回发；也接受 `presence.list`。接收的消息需带 `conn`（或 `conn_id`）区分连接，30 秒无更新视为离开。
+
+**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；书签用 `/api/bookmarks`（老服务器退回 `/api/favorites`），侧栏按分组显示，块菜单可「添加到书签」；日记 `POST /api/daily {space, date?, direction?, tz}`（上一篇 / 下一篇以当前日记标题为日期）；模板 `GET /api/templates?space=`、插入 `POST /api/templates/apply {template, page, tz}`、新建 `{template, new_page, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；客户端设备 `GET/DELETE /api/me/devices`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`（服务器没有时按 §15.1 由界面改写块，iOS 暂未做这条退路）；白板缩略图 `render.whiteboard` 的 `viewport` 可写 `{fit: true, w, h}`（核心按内容自适应）；`whiteboard.edit` 用到的 `op`：`create {type, x, y, w, h | points | text}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, style}`、`set_text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 可额外返回 `selected`（新建节点的 id）。
+
+**界面布局**
+
+- 手机：底部「首页 / 搜索 / 收件箱 / 新建」；页面树是左侧抽屉（左边缘右滑打开）；页面全屏，压栈最多保留 8 层（更早的释放）；智能体全屏弹出；右侧面板（大纲、反链、出链、标签、局部图谱、评论、页面信息）在手机上是底部弹出面板；分栏在手机与平板上都纵向排列；内嵌数据库视图高度上限 380 点、内部滚动；表格横向滚动；看板横滑，卡片长按「移到」另一组，也可拖动。
+- 平板：竖条（智能体、搜索、首页、侧栏开关、收件箱、设置）→ 智能体面板 → 侧栏 → 主区（页面内容宽 708）→ 右侧面板；支持硬件键盘（Cmd+K 搜索、Cmd+O 快速切换、Cmd+P 命令面板、Cmd+J 智能体、Cmd+\ 侧栏、Cmd+B/I/U、Tab / Shift+Tab、方向键跨块）。iPad 分屏变窄时自动换成手机布局。
+- 后台：进入后台 `beginBackgroundTask` 内先提交编辑器未提交的块，再调 `sync.flush_all`；`BGAppRefreshTask` 标识 `cn.lemonit.note.refresh`，最早 15 分钟后；没推完再排一次。内存警告：清位图与绘制缓存、调 `core.trim_memory`。
+- 资源计数（§14.8）在「设置 → 关于与诊断」：存活的页面、编辑器、块视图、文字叶子、原子视图、Scene 视图、位图缓存、事件订阅数与内存占用。
+### 19.6 Android 实现说明（模块 K 的决定）
+
+- **工程**：`lemon-note-mobile/android`（Gradle Wrapper 8.13、AGP 8.10、Kotlin 2.1.20、Compose BOM 2025.04.01，minSdk 26 / targetSdk 36，包名 `cn.lemonit.note`），依赖只有 AndroidX、Compose、WorkManager 与 kotlinx-coroutines；JSON 自带极简解析器（不用 org.json，便于 JVM 测试）。`lemon-note-mobile/scripts/build-android.sh [debug|release|bundle|test]` 先跑 `build-mobilecore.sh android` 把 aar 放进 `app/libs/`（不进仓库），再出 APK / AAB 到 `lemon-note-mobile/build/android/`；只打 arm64-v8a、armeabi-v7a。核心类经反射加载（`cn.lemonit.note.core.mobilecore.Mobilecore`），没有 aar 时照常编译，启动显示「核心未打包」。release 开 R8（保留 `cn.lemonit.note.core.mobilecore.**`、`go.**`）。发布签名读环境变量 `LEMON_NOTE_KEYSTORE`（PKCS12 文件）、`LEMON_NOTE_KEYSTORE_PASSWORD`、`LEMON_NOTE_KEY_ALIAS`（`scripts/make-signing-key.sh` 生成），没有时用调试签名。版本号 `0.1.<提交数>`，versionCode `1000 + 提交数`。
+- **Start 的 configJSON**：另加 `secrets_key`（base64 的 32 字节机密主钥）。主钥由 Android Keystore 里不可导出的 AES-256-GCM 密钥包裹后存在应用的 `noBackupFilesDir`，核心用它加密 `secrets/` 里的设备令牌（相当于 Windows 的 DPAPI）；换机、恢复备份都解不开，令牌失效后重新登录。`hostname` 取「厂商 型号」。数据目录 `filesDir/core`、缓存 `cacheDir/core`；云备份与设备迁移排除全部数据。
+- **界面需要核心提供、契约里没写全的方法**（与桌面端共用，签名照 Lemi）：`server.login {ws, username, password}` / `server.mfa {ws, code}` / `server.totp_setup {ws}` / `server.totp_confirm {ws, code}` / `server.change_password {ws, old, new}` / `server.logout {ws}` / `server.trust {url, fingerprint}`，返回 `{stage}`；`server.state` 事件带 `ws`；`ws.list` 的 Workspace 带 `server: {state, stage, user, username}`。实时订阅用 `page.open` / `page.close {ws, page}`（统一后代替 `ws.subscribe` / `ws.unsubscribe`）、`ws.send {ws, type, data}`（发 `presence`、`client_tool_result`）。`agent.watch` / `agent.unwatch {ws, run_id, after, conversation_id?}`，运行事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}` 推来；没有时界面每 1.5 秒拉一次会话。
+- **文案**：`internal/desktop/strings/android.{zh-CN,en}.json`（键前缀 `android.`），其余直接用网页版词条。核心合并文案时需要把 `android` / `ios` 加进平台列表（目前只认 macos / windows / linux）；核心没接上前用打包进 assets 的同一份 JSON 兜底，图标同理（解析网页版 `icons.ts`）。JVM 测试检查源码用到的键在两个文件里齐全。
+- **编辑器**：每个文本叶子一个 `EditText`（AndroidView），按叶子展开成行（列表标记、折叠箭头、引用竖线、标注框底色；平板上分栏并排、手机竖排；表格是可横向滚动的网格）。输入回车 / 行首退格 / 行尾 Delete / Tab 走 `edit.apply`；软键盘的 `commitText("\n")` 与硬件键都拦截。快捷输入：只有输入的字符在 `input_triggers` 里且本地预判可能命中时，才以「按键前的块」调 `input`，结果有 `rule` 且这期间没有再输入才套用。`/`、`@`、`[[` 在本地按 `edit.trigger` 的规则识别，选中后调 `slash` / `pick`（带 `range`）。不发 `edit.text`（核心每个请求一个协程，细粒度输入的顺序无法保证），改为 150 ms 合并后 `put`，**每个 put 带 `base_data`（上次确认的块内容）与 `base_seq`**；结果带 `data` 时以它为已确认内容，与提交不同就原地换成它（光标按文字差异映射）。顶层块拖动排序在界面本地改顺序，位置由提交时的最长递增子序列重新分配。远端改动：本地没提交的块不替换，输入法组字期间推迟到组字结束。撤销栈界面持有，与 §11.6 一致（他人改过的块走 `edit.merge3`）。
+- **在线状态**：`presence` 的 `state` 为 `{block, leaf, anchor, head, name, color}`（多了 `leaf`：偏移是该文本叶子里的 UTF-16 偏移）；协作者光标画在 EditText 上，顶栏显示头像，点头像滚到对方所在块。
+- **重内容**：Scene 用 `android.graphics.Canvas` 画（含 `image`、`glyph`、`rule: evenodd`）。调用约定：`render.math {latex, display, size, color, theme}`；`render.whiteboard` 的 `viewport` 缩略图用 `{fit: true, w, h}`；`whiteboard.edit` 用到的 op：`create {type, x, y, w, h, points?, text?}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, strokeColor}`；`mindmap.edit` 用到 `add_child` / `add_sibling` / `delete` / `set_text` / `toggle_collapse`（args `{id, text?}`），`render.mindmap` 返回 `{scene, nodes}`。思维导图在核心没接上绘制时退回大纲编辑（本地改同一份 `{root}` 数据）。`graph.get` 没接上时直接调服务器 `GET /api/graph`，布局没注入（`laid_out: false`）时先排成圆。
+- **附件**：相册 / 文件用系统文件选择器（GetContent），相机用 TakePicture（FileProvider，不申请相机权限），先复制到 `cacheDir/core/upload/` 再 `api.upload`；预览：图片（双指缩放）、PDF（PdfRenderer 逐页按屏宽渲染）、音视频（系统 VideoView + MediaController）、文本；其余「用其他应用打开」（复制到 `cacheDir/core/share/` 经 FileProvider）。从别的应用分享文字 / 文件进来存成新页面。
+- **导出**用 `api`（`via: "server"`）取 `GET /api/pages/{id}/export`，按 `$base64` / `$text` 解码后用系统「保存到」写文件；导入用 `import.start {ws, kind, source_path, parent_id, space_id}`，源文件从文件选择器复制到缓存目录。
+- **内存**（§14.8、§19.3）：位图按显示尺寸解码，LRU 上限 32 MB，按页面登记，离开页面立即释放；Scene 缓存 24 张；`onTrimMemory`（Activity 与 Application）清位图与 Scene 缓存并调 `core.trim_memory`。「设置 → 关于 → 诊断」显示存活的页面视图、块视图、Scene、位图数量与核心日志。
+- **后台补传**：应用进入后台（`onStop`）排一次 WorkManager 任务（要求联网、指数退避），任务里必要时在后台拉起核心，调 `sync.flush_all {timeout_ms: 25000}`，没推完就重试。
+- **版式**：宽度 ≥ 840 dp 用桌面式三栏（竖条 52 + 智能体面板 380 + 侧栏 272 + 主区 + 右侧面板 320），否则手机版式（底部首页 / 搜索 / 收件箱 / 新建，左侧抽屉页面树）。菜单在手机与平板上一律是底部面板。平板接键盘时 Ctrl+O 快速切换、Ctrl+P / Ctrl+K 命令面板，文本里 Ctrl+B/I/U/E/Z/Y/D、Tab、Shift+Tab、方向键跨块。
+- **书签**按 §13.7.1 用 `/api/bookmarks` 与 `/api/bookmark-groups`（种类 page / block / search / graph），旧服务器退回 `/api/favorites`；日记 `POST /api/daily {space, date?, direction?, tz}`、设置 `GET|PUT /api/daily/settings`、`/api/templates/settings`。

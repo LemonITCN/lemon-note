@@ -40,6 +40,7 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/pages"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/persist"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/realtime"
+	_ "github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/graphlink" // 图谱布局接到 /api/graph（docs/desktop.md §12.9）
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/search"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/settings"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/share"

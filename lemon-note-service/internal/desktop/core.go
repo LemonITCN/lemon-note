@@ -57,6 +57,9 @@ type Options struct {
 	// Mobile 移动端（§19.2）：只连服务器，关闭本地仓库、文件监视、投影、本机 MCP、在线升级。
 	// core.hello 的 ui 为 ios / android 时也会进入移动模式。
 	Mobile bool
+	// SecretsKey 移动端宿主交来的 32 字节机密主钥（存在钥匙串 / Keystore，§19.5）：用它加密 secrets/ 下的文件，
+	// 不生成 secrets/master.key。为空时桌面端照常用 master.key（Windows 再经 DPAPI）。
+	SecretsKey []byte
 }
 
 // Core 是一个运行中的核心。
@@ -162,7 +165,7 @@ func Run(ctx context.Context, opts Options) error {
 	if c.ws, err = loadWorkspaces(filepath.Join(dir, workspacesFileName)); err != nil {
 		c.log.Warn("读取工作区列表失败", "err", err)
 	}
-	if c.secrets, err = openSecrets(filepath.Join(dir, secretsDirName)); err != nil {
+	if c.secrets, err = openSecrets(filepath.Join(dir, secretsDirName), opts.SecretsKey); err != nil {
 		c.log.Warn("打开本机密钥库失败", "err", err)
 	}
 	c.tasks = newTaskList(c)

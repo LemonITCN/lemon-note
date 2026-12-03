@@ -1,0 +1,7 @@
+# Swift 包与 Xcode 的构建输出
+ios/Packages/*/.build/
+ios/Packages/*/.swiftpm/
+ios/build/
+ios/DerivedData/
+*.xcuserstate
+xcuserdata/

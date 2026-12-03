@@ -216,8 +216,12 @@ func (w *svgw) item(b *strings.Builder, it Item) {
 		closeN := 0
 		if x.Clip != nil {
 			id := w.id("c")
+			rx := ""
+			if x.ClipR > 0 {
+				rx = `" rx="` + FormatNum(x.ClipR)
+			}
 			w.defs.WriteString(`<clipPath id="` + id + `"><rect x="` + FormatNum(x.Clip[0]) + `" y="` + FormatNum(x.Clip[1]) +
-				`" width="` + FormatNum(x.Clip[2]) + `" height="` + FormatNum(x.Clip[3]) + `"/></clipPath>`)
+				`" width="` + FormatNum(x.Clip[2]) + `" height="` + FormatNum(x.Clip[3]) + rx + `"/></clipPath>`)
 			b.WriteString(`<g clip-path="url(#` + id + `)">`)
 			closeN++
 		}
@@ -320,6 +324,20 @@ func (w *svgw) image(b *strings.Builder, im *Image) {
 		return
 	}
 	closeN := 0
+	if im.Rot != 0 || im.FlipX || im.FlipY {
+		// 绕中心：先翻转再旋转
+		cx, cy := im.X+im.W/2, im.Y+im.H/2
+		sx, sy := 1.0, 1.0
+		if im.FlipX {
+			sx = -1
+		}
+		if im.FlipY {
+			sy = -1
+		}
+		b.WriteString(`<g transform="translate(` + FormatNum(cx) + ` ` + FormatNum(cy) + `) rotate(` + FormatNum(im.Rot) + `) scale(` +
+			FormatNum(sx) + ` ` + FormatNum(sy) + `) translate(` + FormatNum(-cx) + ` ` + FormatNum(-cy) + `)">`)
+		closeN++
+	}
 	if im.Clip != nil || im.R > 0 {
 		id := w.id("c")
 		cx, cy, cw, ch := im.X, im.Y, im.W, im.H

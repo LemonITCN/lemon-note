@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/version"
@@ -32,12 +33,13 @@ type remote struct {
 	tr     *http.Transport
 	client *http.Client
 
-	mu      sync.Mutex
-	jar     *cookiejar.Jar // 只在登录流程里用
-	csrf    string
-	stage   string // "" | totp | totp_setup
-	online  bool
-	lastErr string
+	mu         sync.Mutex
+	jar        *cookiejar.Jar // 只在登录流程里用
+	csrf       string
+	stage      string // "" | totp | totp_setup
+	deviceName string // 登录时界面给的设备名
+	online     bool
+	lastErr    string
 }
 
 // normalizeServerURL 服务器地址只能是 http(s)://主机[:端口]（可带路径前缀以外的都不行）；默认端口去掉。
@@ -196,7 +198,7 @@ func (r *remote) do(ctx context.Context, method, path string, query url.Values, 
 	r.setOnline(true, "")
 	if resp.StatusCode == 401 && !session {
 		// 设备令牌失效（被撤销或过期）：界面提示重新登录，外箱保留
-		r.c.emitServerState(r.ws, "auth_required", "")
+		r.c.emitServerState(r.ws, srvAuthRequired, "")
 	}
 	return resp, nil
 }
@@ -215,9 +217,9 @@ func (r *remote) setOnline(on bool, msg string) {
 	r.online, r.lastErr = on, msg
 	r.mu.Unlock()
 	if changed {
-		st := "online"
+		st := srvConnected
 		if !on {
-			st = "offline"
+			st = srvOffline
 		}
 		r.c.emitServerState(r.ws, st, msg)
 	}
@@ -259,12 +261,70 @@ func (r *remote) json(ctx context.Context, method, path string, in, out any, ses
 	return nil
 }
 
-func (c *Core) emitServerState(ws, state, msg string) {
-	p := map[string]any{"ws": ws, "state": state}
-	if msg != "" {
-		p["error"] = msg
+// 服务器连接状态（照 Lemi：connected / connecting / offline / auth_required / error）。
+const (
+	srvConnected    = "connected"
+	srvConnecting   = "connecting"
+	srvOffline      = "offline"
+	srvAuthRequired = "auth_required"
+)
+
+// serverView 是 ws.list 的 Workspace.server 与 server.state 事件的内容（§4.2）：
+// {seq, state, stage, user: {id, username, display_name} | null, username, error}。
+// stage 是登录流程走到哪一步："" 表示不在登录流程里，totp / totp_setup 表示等两步验证。
+type serverView struct {
+	Seq      int64          `json:"seq"`
+	State    string         `json:"state"`
+	Stage    string         `json:"stage"`
+	User     map[string]any `json:"user"`
+	Username string         `json:"username"`
+	Error    string         `json:"error"`
+}
+
+var serverSeq atomic.Int64
+
+func (c *Core) serverViewOf(it wsItem, state, msg string) serverView {
+	v := serverView{Seq: serverSeq.Add(1), State: state, Username: it.Username, Error: msg}
+	c.srvMu.Lock()
+	r := c.remotes[it.ID]
+	c.srvMu.Unlock()
+	if r != nil {
+		r.mu.Lock()
+		v.Stage = r.stage
+		if state == "" {
+			switch {
+			case r.online:
+				state = srvConnected
+			case r.lastErr != "":
+				state, v.Error = srvOffline, r.lastErr
+			}
+		}
+		r.mu.Unlock()
 	}
-	c.emit("server.state", p)
+	if c.secrets.get("token", it.ID) == "" {
+		state = srvAuthRequired
+	} else if it.UserID != "" {
+		v.User = map[string]any{"id": it.UserID, "username": it.Username, "display_name": it.DisplayName}
+	}
+	if state == "" {
+		state = srvConnecting
+		if st, _ := c.engineState(it.ID); st == engClosed {
+			state = srvOffline // 引擎没开、还没连过：当离线显示，打开时再连
+		}
+	}
+	v.State = state
+	return v
+}
+
+func (c *Core) emitServerState(ws, state, msg string) {
+	it, ok := c.ws.get(ws)
+	if !ok {
+		c.emit("server.state", map[string]any{"ws": ws, "state": state, "error": msg})
+		return
+	}
+	v := c.serverViewOf(it, state, msg)
+	c.emit("server.state", map[string]any{"ws": ws, "seq": v.Seq, "state": v.State, "stage": v.Stage, "user": v.User,
+		"username": v.Username, "error": v.Error})
 }
 
 // ---------- 方法 ----------
@@ -386,9 +446,10 @@ func (c *Core) serverItem(ws string) (wsItem, *remote, error) {
 // server.login {ws, username, password} → {stage: "done"|"totp"|"totp_setup", user?}
 func (c *Core) mServerLogin(ctx context.Context, p json.RawMessage) (any, error) {
 	var in struct {
-		WS       string `json:"ws"`
-		Username string `json:"username"`
-		Password string `json:"password"`
+		WS         string `json:"ws"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		DeviceName string `json:"device_name"` // 设备令牌名称里的设备名（移动端传「某某的 iPhone」）
 	}
 	if err := bind(p, &in); err != nil {
 		return nil, err
@@ -399,7 +460,7 @@ func (c *Core) mServerLogin(ctx context.Context, p json.RawMessage) (any, error)
 	}
 	jar, _ := cookiejar.New(nil)
 	r.mu.Lock()
-	r.jar, r.csrf, r.stage = jar, "", ""
+	r.jar, r.csrf, r.stage, r.deviceName = jar, "", "", strings.TrimSpace(in.DeviceName)
 	r.mu.Unlock()
 	if _, err := r.probe(ctx); err != nil {
 		return nil, err
@@ -523,9 +584,15 @@ func (c *Core) mServerTOTPConfirm(ctx context.Context, p json.RawMessage) (any, 
 
 // finishLogin 会话已通过：换设备令牌、记下用户、注销会话、启动副本引擎与同步。
 func (c *Core) finishLogin(ctx context.Context, it wsItem, r *remote) (any, error) {
-	name := c.hostname() + " 上的 Lemon Note"
+	host := c.hostname()
+	r.mu.Lock()
+	if r.deviceName != "" {
+		host = r.deviceName
+	}
+	r.mu.Unlock()
+	name := host + " 上的 Lemon Note"
 	if c.effectiveLang() == "en" {
-		name = "Lemon Note on " + c.hostname()
+		name = "Lemon Note on " + host
 	}
 	var tok struct {
 		Token string `json:"token"`
@@ -560,12 +627,13 @@ func (c *Core) finishLogin(ctx context.Context, it wsItem, r *remote) (any, erro
 		if tok.User.Username != "" {
 			x.Username = tok.User.Username
 		}
+		x.DisplayName = tok.User.DisplayName
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	c.emitServerState(it.ID, "online", "")
+	c.emitServerState(it.ID, srvConnected, "")
 	// 引擎在后台打开（完整副本第一次要下载全部内容）
 	go func() {
 		if _, err := c.openReplicaEngine(context.Background(), it); err != nil {
@@ -595,7 +663,7 @@ func (c *Core) mServerLogout(ctx context.Context, p json.RawMessage) (any, error
 	c.stopSyncer(it.ID)
 	_ = c.secrets.set("token", it.ID, "")
 	_ = c.secrets.set("device", it.ID, "")
-	c.emitServerState(it.ID, "auth_required", "")
+	c.emitServerState(it.ID, srvAuthRequired, "")
 	return map[string]any{}, nil
 }
 
@@ -661,4 +729,56 @@ func (c *Core) mServerReconnect(ctx context.Context, p json.RawMessage) (any, er
 		return nil, err
 	}
 	return map[string]any{}, nil
+}
+
+// server.change_password {ws, old, new} → {stage: "done"}：修改服务器账号的口令。
+// 服务器只允许会话修改口令：登录流程里直接用当前会话；已经换成设备令牌时先用旧口令登录一次（要两步验证时回 stage = totp，
+// 界面走 server.mfa 后再调一次本方法）。
+func (c *Core) mServerChangePassword(ctx context.Context, p json.RawMessage) (any, error) {
+	var in struct {
+		WS  string `json:"ws"`
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	if err := bind(p, &in); err != nil {
+		return nil, err
+	}
+	it, r, err := c.serverItem(in.WS)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	hasSession := r.jar != nil && r.stage == ""
+	r.mu.Unlock()
+	if !hasSession {
+		jar, _ := cookiejar.New(nil)
+		r.mu.Lock()
+		r.jar, r.csrf = jar, ""
+		r.mu.Unlock()
+		var out struct {
+			CSRF        string `json:"csrf"`
+			MFARequired bool   `json:"mfa_required"`
+		}
+		if err := r.json(ctx, "POST", "/api/auth/login", map[string]string{"username": it.Username, "password": in.Old}, &out, true); err != nil {
+			return nil, err
+		}
+		r.mu.Lock()
+		r.csrf = out.CSRF
+		r.mu.Unlock()
+		if out.MFARequired {
+			r.setStage("totp")
+			return map[string]any{"stage": "totp"}, nil
+		}
+	}
+	if err := r.json(ctx, "POST", "/api/me/password", map[string]string{"old_password": in.Old, "new_password": in.New}, nil, true); err != nil {
+		return nil, err
+	}
+	// 只为改口令建的会话用完就注销（登录流程中的会话由 finishLogin 注销）
+	if !hasSession && r.token() != "" {
+		_ = r.json(ctx, "POST", "/api/auth/logout", nil, nil, true)
+		r.mu.Lock()
+		r.jar, r.csrf = nil, ""
+		r.mu.Unlock()
+	}
+	return map[string]any{"stage": "done"}, nil
 }

@@ -22,6 +22,8 @@ type wsView struct {
 	Spaces any    `json:"spaces,omitempty"`
 	MCPOn  bool   `json:"mcp_enabled"`
 	Exists *bool  `json:"exists,omitempty"` // 本地仓库文件夹是否还在
+	// Server 服务器工作区的连接状态（与 server.state 事件同形，§4.2）
+	Server *serverView `json:"server,omitempty"`
 }
 
 func (c *Core) wsView(ctx context.Context, it wsItem) wsView {
@@ -38,6 +40,8 @@ func (c *Core) wsView(ctx context.Context, it wsItem) wsView {
 	case wsServer:
 		v.Sync = c.syncStatus(it)
 		v.Spaces = c.serverSpacesSummary(it)
+		sv := c.serverViewOf(it, "", "")
+		v.Server = &sv
 	}
 	return v
 }

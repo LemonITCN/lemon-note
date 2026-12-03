@@ -342,6 +342,9 @@ func (v *Vault) readOtherFile(ctx context.Context, rel string, e scanEntry, cs *
 	if strings.HasPrefix(rel, MetaDir+"/") {
 		return nil
 	}
+	if v.deferHash && !v.hashNow(ctx, rel, e) {
+		return nil
+	}
 	sha, size, err := hashFile(v.abs(rel))
 	if err != nil {
 		return err
@@ -385,6 +388,36 @@ func (v *Vault) readOtherFile(ctx context.Context, rel string, e scanEntry, cs *
 	v.ix.put(ctx, fileRec{Path: rel, PageID: dirOwner, Kind: kindLoose, SHA256: sha, Size: size, MtimeNS: e.mtime})
 	cs.files[rel] = true
 	return nil
+}
+
+// hashNow 打开仓库时的对账里决定这个文件现在算不算 sha256（见 start）：预算内现算；
+// 已有记录（内容可能变了）留给后台核对；没有记录的先按「文件名 + 大小」对上已有附件临时登记（mtime 记 0，后台一定会核对），
+// 对不上的留给后台登记。
+func (v *Vault) hashNow(ctx context.Context, rel string, e scanEntry) bool {
+	if e.size <= v.hashBudget {
+		v.hashBudget -= e.size
+		return true
+	}
+	v.deferredAny = true
+	if _, had := v.ix.get(rel); had {
+		return false
+	}
+	var f struct {
+		SHA256 string `db:"sha256"`
+		Loose  bool   `db:"loose"`
+	}
+	err := v.svc.Inst.Store.Get(ctx, &f, "SELECT sha256, loose FROM files WHERE name = ? AND size = ? AND deleted_at IS NULL ORDER BY loose LIMIT 1", path.Base(rel), e.size)
+	if err == nil && f.SHA256 != "" {
+		owner, _ := v.ownerOfDir(dirOf(rel))
+		kind := kindAttach
+		if f.Loose {
+			kind = kindLoose
+		}
+		v.ix.put(ctx, fileRec{Path: rel, PageID: owner, Kind: kind, SHA256: f.SHA256, Size: e.size, MtimeNS: 0})
+		return false
+	}
+	v.deferredNew++
+	return false
 }
 
 // registerLoose 散落文件记一条 files 行（同一页面下同名同内容已有就复用）。
@@ -827,6 +860,11 @@ func (v *Vault) bodyBlocks(ctx context.Context, pageID, body string, lc *linkCtx
 		}
 		rest = append(rest, n)
 		prev = attrString(n, "id")
+	}
+	// 引擎里还留着的未解析链接（当时文件还没登记，例如打开仓库时留给后台的大文件）：按现在的索引再解析一次，
+	// 否则对齐时渲染结果相同会沿用旧节点，链接永远接不上
+	for i := range rest {
+		lc.relinkUnresolved(&rest[i])
 	}
 	merged, err := lnmd.ReconcileParsed(rest, conv, v.renderOpts(lc))
 	if err != nil {

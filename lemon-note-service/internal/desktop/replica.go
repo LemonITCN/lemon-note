@@ -131,9 +131,20 @@ func (c *Core) syncEvent(ws string, ev client.Event) {
 		}
 		c.emit("ws.task", p)
 	default:
-		c.emit("ws.event", map[string]any{"ws": ws, "msg": map[string]any{"type": ev.Kind, "data": ev.Data}})
+		kind := ev.Kind
+		if rest, ok := strings.CutPrefix(kind, "ws:"); ok {
+			// 服务器实时连接上的其他消息：只转发副本引擎自己不会产生的（智能体的界面工具、收件箱）；
+			// 页面、块、评论等变化由同步拉回副本后经引擎的实时消息推给界面，不重复转发
+			if !forwardedServerMsgs[rest] {
+				return
+			}
+			kind = rest
+		}
+		c.emit("ws.event", map[string]any{"ws": ws, "msg": map[string]any{"type": kind, "data": ev.Data}})
 	}
 }
+
+var forwardedServerMsgs = map[string]bool{"client_tool": true, "notifications": true}
 
 func (c *Core) syncerOf(ws string) *client.Syncer {
 	c.engMu.Lock()
@@ -344,6 +355,12 @@ func (c *Core) serverAPI(ctx context.Context, it wsItem, call *apiCall, via stri
 	hdr := map[string]string{}
 	for k, v := range call.headers {
 		hdr[http.CanonicalHeaderKey(k)] = v
+	}
+	// 直连请求带上同步引擎实时连接的 id：智能体的界面工具（client_tool）经这条连接发回来（§7.6）
+	if sy := c.syncerOf(it.ID); sy != nil {
+		if id := sy.ConnID(); id != "" {
+			hdr["X-Lemon-Conn"] = id
+		}
 	}
 	return r.do(ctx, call.method, call.path, call.query, body, call.ctype, hdr, false)
 }
