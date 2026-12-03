@@ -1,0 +1,92 @@
+{
+ "name": "网页版按旧基准改格式",
+ "desc": "网页版不会取消它没见过的加粗。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abcdef"
+  ]
+ },
+ "steps": [
+  {
+   "r": "s",
+   "snap": "v1"
+  },
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "abc",
+      "marks": [
+       {
+        "type": "bold"
+       }
+      ]
+     },
+     "def"
+    ]
+   }
+  },
+  {
+   "r": "a",
+   "push": true
+  },
+  {
+   "r": "s",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "abc",
+     {
+      "type": "text",
+      "text": "def",
+      "marks": [
+       {
+        "type": "italic"
+       }
+      ]
+     }
+    ]
+   },
+   "at": "v1"
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "abc",
+    "marks": [
+     {
+      "type": "bold"
+     }
+    ]
+   },
+   {
+    "type": "text",
+    "text": "def",
+    "marks": [
+     {
+      "type": "italic"
+     }
+    ]
+   }
+  ]
+ }
+}

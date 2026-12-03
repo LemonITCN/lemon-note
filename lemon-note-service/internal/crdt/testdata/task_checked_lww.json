@@ -1,0 +1,125 @@
+{
+ "name": "并发勾选与取消勾选",
+ "desc": "a 勾上；b 勾上后又取消（写入更晚），同一属性后写者胜。",
+ "base": {
+  "type": "taskList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "taskItem",
+    "attrs": {
+     "checked": false
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "t"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "taskList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "taskItem",
+      "attrs": {
+       "checked": true
+      },
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "t"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "taskList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "taskItem",
+      "attrs": {
+       "checked": true
+      },
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "t"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "taskList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "taskItem",
+      "attrs": {
+       "checked": false
+      },
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "t!"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "taskList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "taskItem",
+    "attrs": {
+     "checked": false
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "t!"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

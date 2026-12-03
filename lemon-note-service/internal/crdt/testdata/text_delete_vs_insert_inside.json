@@ -1,0 +1,42 @@
+{
+ "name": "一方删除一段另一方在里面打字",
+ "desc": "被删范围里新打的字保留。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abcde"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    4,
+    ""
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    3,
+    3,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "aXe"
+  ]
+ }
+}

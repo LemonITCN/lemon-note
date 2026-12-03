@@ -1,0 +1,63 @@
+{
+ "name": "加粗一个词另一方在词尾输入",
+ "desc": "词尾输入的字加粗，后面原有的字不受影响。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "hello world"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "hello",
+      "marks": [
+       {
+        "type": "bold"
+       }
+      ]
+     },
+     " world"
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    5,
+    5,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "helloX",
+    "marks": [
+     {
+      "type": "bold"
+     }
+    ]
+   },
+   " world"
+  ]
+ }
+}
