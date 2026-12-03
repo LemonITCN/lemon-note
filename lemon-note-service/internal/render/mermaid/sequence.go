@@ -16,6 +16,8 @@ type seqActor struct {
 	w, h      float64
 	x         float64 // 生命线 x
 	box       int     // 所在 box 分组，-1 = 没有
+	created   bool    // create 声明：头像画在第一条与它有关的消息处
+	destroyed bool    // destroy：生命线在之后第一条与它有关的消息处结束，画一个叉
 }
 
 type seqBox struct {
@@ -33,6 +35,8 @@ type seqEvent struct {
 	number   int    // 自动编号，0 = 不编号
 	activate int    // 消息后激活的参与者（-1 = 没有）
 	deact    int    // 消息后取消激活的参与者
+	create   int    // 这条消息处创建的参与者（-1 = 没有）
+	destroy  int    // 这条消息处销毁的参与者（-1 = 没有）
 	no       int
 }
 
@@ -53,6 +57,8 @@ type seqParser struct {
 	title   string
 	depth   int
 	stackNo []int
+	pendC   map[int]bool // 等着第一条消息的 create
+	pendD   map[int]bool // 等着下一条消息的 destroy
 }
 
 func (p *seqParser) actor(id string) *seqActor {
@@ -70,7 +76,7 @@ func (p *seqParser) actor(id string) *seqActor {
 }
 
 func renderSequence(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
-	p := &seqParser{byID: map[string]*seqActor{}, inBox: -1, step: 1, next: 1}
+	p := &seqParser{byID: map[string]*seqActor{}, inBox: -1, step: 1, next: 1, pendC: map[int]bool{}, pendD: map[int]bool{}}
 	for _, l := range lines[1:] {
 		if err := p.line(l); err != nil {
 			return nil, err
@@ -113,10 +119,24 @@ func (p *seqParser) line(l srcLine) *Error {
 	case "create":
 		w2 := strings.ToLower(firstWord(rest))
 		if w2 == "participant" || w2 == "actor" {
-			return p.declare(strings.TrimSpace(rest[len(w2):]), w2 == "actor", l.no)
+			a, err := p.declareActor(strings.TrimSpace(rest[len(w2):]), w2 == "actor", l.no)
+			if err != nil {
+				return err
+			}
+			a.created = true
+			p.pendC[a.idx] = true
+			return nil
 		}
 		return &Error{Line: l.no, Message: "create 后面应是 participant 或 actor"}
-	case "destroy", "links", "link", "properties", "details", "acctitle", "accdescr":
+	case "destroy":
+		if rest == "" {
+			return &Error{Line: l.no, Message: "destroy 缺少参与者"}
+		}
+		a := p.actor(rest)
+		a.destroyed = true
+		p.pendD[a.idx] = true
+		return nil
+	case "links", "link", "properties", "details", "acctitle", "accdescr":
 		return nil
 	case "box":
 		if p.inBox >= 0 {
@@ -124,6 +144,15 @@ func (p *seqParser) line(l srcLine) *Error {
 		}
 		b := &seqBox{first: len(p.actors), last: len(p.actors) - 1}
 		parts := strings.SplitN(rest, " ", 2)
+		if low := strings.ToLower(rest); strings.HasPrefix(low, "rgb") || strings.HasPrefix(low, "hsl") {
+			// rgb(1, 2, 3) 里有空格：取到右括号为止
+			if e := strings.IndexByte(rest, ')'); e > 0 {
+				parts = []string{rest[:e+1]}
+				if t := strings.TrimSpace(rest[e+1:]); t != "" {
+					parts = append(parts, t)
+				}
+			}
+		}
 		if len(parts) > 0 && parts[0] != "" && isColorWord(parts[0]) && !strings.EqualFold(parts[0], rest) {
 			b.color = parts[0]
 			if len(parts) > 1 {
@@ -218,7 +247,17 @@ func (p *seqParser) line(l srcLine) *Error {
 	}
 	a := p.actor(m[1])
 	b := p.actor(m[4])
-	ev := &seqEvent{kind: "msg", from: a.idx, to: b.idx, arrow: m[2], text: cleanLabel(m[5]), activate: -1, deact: -1, no: l.no}
+	ev := &seqEvent{kind: "msg", from: a.idx, to: b.idx, arrow: m[2], text: cleanLabel(m[5]), activate: -1, deact: -1, create: -1, destroy: -1, no: l.no}
+	for _, k := range []int{b.idx, a.idx} {
+		if p.pendC[k] && ev.create < 0 {
+			ev.create = k
+			delete(p.pendC, k)
+		}
+		if p.pendD[k] && ev.destroy < 0 {
+			ev.destroy = k
+			delete(p.pendD, k)
+		}
+	}
 	switch m[3] {
 	case "+":
 		ev.activate = b.idx
@@ -234,8 +273,19 @@ func (p *seqParser) line(l srcLine) *Error {
 }
 
 func (p *seqParser) declare(rest string, isActor bool, no int) *Error {
+	_, err := p.declareActor(rest, isActor, no)
+	return err
+}
+
+func (p *seqParser) declareActor(rest string, isActor bool, no int) (*seqActor, *Error) {
+	// 新写法 participant A@{ "type": "database" }：类型忽略，按方框画
+	if i := strings.Index(rest, "@{"); i > 0 {
+		if j := strings.LastIndexByte(rest, '}'); j > i {
+			rest = strings.TrimSpace(rest[:i] + rest[j+1:])
+		}
+	}
 	if rest == "" {
-		return &Error{Line: no, Message: "缺少参与者名字"}
+		return nil, &Error{Line: no, Message: "缺少参与者名字"}
 	}
 	id, alias := rest, ""
 	if i := strings.Index(rest, " as "); i > 0 {
@@ -247,7 +297,7 @@ func (p *seqParser) declare(rest string, isActor bool, no int) *Error {
 	if alias != "" {
 		a.label = cleanLabel(alias)
 	}
-	return nil
+	return a, nil
 }
 
 // ---------- 排版 ----------
@@ -380,6 +430,8 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 
 	// 纵向排各事件
 	y := y0 + topH + 20
+	createdAt := map[int]float64{} // 新建参与者方框的中心 y
+	lifeEnd := map[int]float64{}   // 被销毁参与者生命线的终点
 	type actState struct{ starts []float64 }
 	acts := make([]actState, n)
 	type activation struct {
@@ -440,6 +492,12 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 				tht = 0
 			}
 			y += tht + 6
+			var ca *seqActor
+			if ev.create >= 0 {
+				ca = p.actors[ev.create]
+				y += ca.h/2 - 4
+				createdAt[ev.create] = y
+			}
 			col := d.Line
 			dashed := strings.HasPrefix(ev.arrow, "--") || strings.HasPrefix(ev.arrow, "<<--")
 			var dash []float64
@@ -483,6 +541,14 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 				toRight := ev.to > ev.from
 				x1 := edgeX(ev.from, toRight)
 				x2 := edgeX(ev.to, !toRight)
+				if ca != nil && ev.to == ev.create {
+					// 箭头落在新建参与者的方框边上
+					if toRight {
+						x2 = x[ev.to] - ca.w/2
+					} else {
+						x2 = x[ev.to] + ca.w/2
+					}
+				}
 				if ev.activate == ev.to && ev.activate >= 0 {
 					// 消息让目标激活：箭头落在新激活条的外沿
 					k := float64(len(acts[ev.to].starts))
@@ -522,6 +588,16 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 			}
 			if ev.deact >= 0 {
 				deactivate(ev.deact, y)
+			}
+			if ev.destroy >= 0 {
+				k := ev.destroy
+				lifeEnd[k] = y
+				dx := 9.0
+				front = append(front, &scene.Line{X1: x[k] - dx, Y1: y - dx, X2: x[k] + dx, Y2: y + dx, Stroke: d.Line, SW: 2.5, Cap: "round"},
+					&scene.Line{X1: x[k] - dx, Y1: y + dx, X2: x[k] + dx, Y2: y - dx, Stroke: d.Line, SW: 2.5, Cap: "round"})
+			}
+			if ca != nil {
+				y += ca.h/2 - 4
 			}
 			y += 18
 		case "note":
@@ -643,12 +719,27 @@ func (p *seqParser) render(c *ctx) *scene.Scene {
 	// 参与者与生命线
 	var lifelines []scene.Item
 	for _, a := range p.actors {
-		lifelines = append(lifelines, &scene.Line{X1: a.x, Y1: y0 + topH, X2: a.x, Y2: bottomY, Stroke: scene.Alpha(d.Line, 0.45), SW: 1, Dash: []float64{3, 3}})
+		ly0, ly1 := y0+topH, bottomY
+		if cy, ok := createdAt[a.idx]; ok {
+			ly0 = cy + a.h/2
+		}
+		if ey, ok := lifeEnd[a.idx]; ok {
+			ly1 = ey
+		}
+		if ly1 > ly0 {
+			lifelines = append(lifelines, &scene.Line{X1: a.x, Y1: ly0, X2: a.x, Y2: ly1, Stroke: scene.Alpha(d.Line, 0.45), SW: 1, Dash: []float64{3, 3}})
+		}
 	}
 	var heads []scene.Item
 	for _, a := range p.actors {
-		heads = append(heads, drawActor(c, a, a.x, y0+topH-a.h, false)...)
-		heads = append(heads, drawActor(c, a, a.x, bottomY, true)...)
+		if cy, ok := createdAt[a.idx]; ok {
+			heads = append(heads, drawActor(c, a, a.x, cy-a.h/2, false)...)
+		} else {
+			heads = append(heads, drawActor(c, a, a.x, y0+topH-a.h, false)...)
+		}
+		if _, gone := lifeEnd[a.idx]; !gone {
+			heads = append(heads, drawActor(c, a, a.x, bottomY, true)...)
+		}
 	}
 	// box 分组
 	for _, bx := range p.boxes {
