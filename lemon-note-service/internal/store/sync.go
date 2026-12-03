@@ -562,6 +562,10 @@ func (tx *Tx) LoadTombstone(table, id string) (*Tombstone, error) {
 
 func (tx *Tx) writeTombstone(table, id, hlc string, old Row) error {
 	space, page := RowScope(table, old)
+	if space == "" && page != "" {
+		// 块、评论等只记了页面：顺手查出空间，页面被彻底删除之后拉取时仍能按空间判断可见性
+		_ = tx.QueryRow("SELECT space_id FROM pages WHERE id = ?", page).Scan(&space)
+	}
 	rowJSON, _ := json.Marshal(old)
 	t, _ := TableByName("sync_tombstones")
 	row := Row{"id": tombKey(table, id), "t": table, "row_id": id, "hlc": hlc, "row_data": string(rowJSON),
@@ -613,6 +617,9 @@ func (tx *Tx) markOp(table, id string, merged bool, row Row, delHLC string) {
 		tx.syncInfo = map[string]*opSync{}
 	}
 	space, page := RowScope(table, row)
+	if space == "" && page != "" && delHLC != "" {
+		_ = tx.QueryRow("SELECT space_id FROM sync_tombstones WHERE id = ?", tombKey(table, id)).Scan(&space)
+	}
 	tx.syncInfo[table+"\x00"+id] = &opSync{merged: merged, space: space, page: page, del: delHLC}
 }
 
