@@ -83,6 +83,37 @@ enum SelfTest {
                     for t in ["outline", "backlinks", "info", "comments", "graph"] { w.showRightPanel(t); await wait(1.2); png(root, to: "\(outDir)/right-\(t).png") }
                 case "agent": w.toggleAgent(); await wait(1.5); png(root, to: "\(outDir)/agent.png"); w.toggleAgent()
                 case "split": w.workbench.split(.horizontal); await wait(1.5); png(root, to: "\(outDir)/split.png")
+                case "mindmap":
+                    // 思维导图编辑器：示例数据（自测夹具），四种布局各出一张
+                    let data: JSON = ["layout": "logicalStructure", "root": ["text": "柠檬笔记", "children": [
+                        ["text": "编辑器", "children": [["text": "块列表"], ["text": "TextKit"], ["text": "撤销栈"]]],
+                        ["text": "重内容", "children": [["text": "公式"], ["text": "Mermaid"], ["text": "白板"]]],
+                        ["text": "同步", "children": [["text": "外箱"], ["text": "拒收列表"]]], ["text": "设置"]]]]
+                    let mw = MindmapWindow(data: data, editable: true) { _ in }
+                    for l in ["logical", "mind", "org", "tree"] {
+                        mw.canvas.edit("set_layout", ["layout": JSON(l)])
+                        await wait(0.8)
+                        mw.canvas.fit()
+                        mw.canvas.command("add_child")
+                        await wait(0.6)
+                        mw.canvas.commitText()
+                        if let v = mw.window?.contentView { png(v, to: "\(outDir)/mindmap-\(l).png") }
+                    }
+                    mw.close()
+                case "whiteboard":
+                    let wb = WhiteboardWindow(data: ["type": "excalidraw", "elements": []], title: "白板", editable: true) { _ in }
+                    wb.window?.setContentSize(NSSize(width: 1200, height: 800))
+                    let c = wb.canvas
+                    for a in [["type": "rectangle", "x": 40, "y": 40, "width": 220, "height": 120] as JSON, ["type": "ellipse", "x": 320, "y": 60, "width": 180, "height": 110],
+                              ["type": "diamond", "x": 560, "y": 40, "width": 160, "height": 140], ["type": "arrow", "x": 260, "y": 100, "points": [[0, 0], [60, 10]]],
+                              ["type": "text", "x": 60, "y": 220, "text": "白板文字 Whiteboard"], ["type": "freedraw", "x": 360, "y": 240, "points": [[0, 0], [20, 30], [50, 10], [80, 40], [120, 5]]]] {
+                        c.edit("add", a)
+                        await wait(0.3)
+                    }
+                    c.fit()
+                    await wait(1)
+                    if let v = wb.window?.contentView { png(v, to: "\(outDir)/whiteboard.png"); png(v, to: "\(outDir)/whiteboard-dark.png", dark: true) }
+                    wb.close()
                 case "prefs":
                     // 设置窗口逐页出图（离屏）
                     let c = PreferencesWindowController(offscreen: true)

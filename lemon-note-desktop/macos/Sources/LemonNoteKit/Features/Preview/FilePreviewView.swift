@@ -17,6 +17,7 @@ final class FilePreviewView: FlippedView, TabContent {
         self.tab = tab
         super.init(frame: .zero)
         addSubview(bar)
+        bar.translatesAutoresizingMaskIntoConstraints = true
         bar.add(NSTextField.label(tab.title, font: Theme.font(14, .semibold)))
         bar.flexible()
         bar.add(TextButton(tr("mac.file.openDefault"), icon: "external-link") { [weak self] in if let p = self?.path { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } })

@@ -61,6 +61,7 @@ nonisolated public extension JSON {
     var isNull: Bool { if case .null = self { return true }; return false }
     var isObject: Bool { if case .object = self { return true }; return false }
     var isArray: Bool { if case .array = self { return true }; return false }
+    var isNumber: Bool { if case .number = self { return true }; return false }
     var isString: Bool { if case .string = self { return true }; return false }
 
     var string: String? { if case .string(let s) = self { return s }; return nil }
