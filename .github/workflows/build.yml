@@ -574,8 +574,7 @@ jobs:
           "$APP/Contents/Helpers/lemon-note-core" desktop --selftest
       - name: 公证（证书与公证密钥都配置了才做）
         if: env.APPLE_NOTARY_KEY_P8 != '' && env.MACOS_SIGN_IDENTITY != ''
-        # 公证要求安全时间戳；客户端打包脚本目前用 --timestamp=none 签名，公证失败时先不挡发布（只出警告）
-        continue-on-error: true
+        # 打包脚本在有证书时用安全时间戳与 hardened runtime 签名，满足公证要求
         run: |
           echo "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
           V="$(scripts/version.sh)"
