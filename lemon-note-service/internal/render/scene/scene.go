@@ -175,6 +175,9 @@ type Image struct {
 	Clip       *[4]float64
 	R          float64
 	Opacity    float64
+	Rot        float64 // 绕图片中心旋转的角度（度，顺时针为正）；先翻转再旋转
+	FlipX      bool    // 水平翻转（绕图片中心）
+	FlipY      bool    // 竖直翻转
 }
 
 // Glyph 字形（Lemon Note 扩展，公式用）：画 Scene.Glyphs[G]，先缩放 Size/1000、再平移到 (X, Y)（基线左端），用 Fill 填充（非零环绕）。
@@ -221,6 +224,7 @@ type Group struct {
 	Base
 	Items   []Item
 	Clip    *[4]float64
+	ClipR   float64 // 裁剪矩形的圆角（Lemon Note 扩展）
 	Opacity float64
 	TX, TY  float64
 }

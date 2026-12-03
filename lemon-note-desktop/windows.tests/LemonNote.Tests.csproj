@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Windows 客户端里不依赖 WPF 的纯逻辑（RPC 分帧、JSON、分数索引、块差异、撤销栈、虚拟化高度索引、行内模型、快捷键、资源计数）的单元测试。
+    直接引用界面工程的同一份源码文件（不复制），在 macOS / Linux 上也能 dotnet test。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>LatestMajor</RollForward>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>LemonNote.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);CS8981</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\windows\App\GlobalUsings.cs" Link="Src\GlobalUsings.cs" />
+    <Compile Include="..\windows\App\Log.cs" Link="Src\Log.cs" />
+    <Compile Include="..\windows\App\ResourceCounter.cs" Link="Src\ResourceCounter.cs" />
+    <Compile Include="..\windows\Core\Json.cs" Link="Src\Json.cs" />
+    <Compile Include="..\windows\Logic\*.cs" Link="Src\Logic\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

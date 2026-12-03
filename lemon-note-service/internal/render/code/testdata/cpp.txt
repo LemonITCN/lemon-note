@@ -1,0 +1,2 @@
+#include <vector>
+template <typename T> int size(const std::vector<T>& v) { return (int)v.size(); }

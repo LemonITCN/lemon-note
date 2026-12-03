@@ -1,0 +1,19 @@
+digraph html {
+  node [shape=plaintext]
+  t1 [label=<
+    <table border="0" cellborder="1" cellspacing="0">
+      <tr><td bgcolor="lightblue" colspan="2"><b>users</b></td></tr>
+      <tr><td port="id" align="left">id</td><td>bigint</td></tr>
+      <tr><td port="name" align="left">name</td><td>varchar(64)</td></tr>
+      <tr><td align="left">created_at</td><td><font color="gray40">timestamp</font></td></tr>
+    </table>>]
+  t2 [label=<
+    <table border="0" cellborder="1" cellspacing="0">
+      <tr><td bgcolor="#ffe4b5" colspan="2"><b>orders</b></td></tr>
+      <tr><td port="uid" align="left">user_id</td><td>bigint</td></tr>
+      <tr><td align="left">amount</td><td>decimal</td></tr>
+    </table>>]
+  rich [shape=box, label=<第一行 <b>粗体</b><br/><i>斜体</i> 与 <font color="red" point-size="18">大红字</font><br align="left"/>左对齐>]
+  t2:uid -> t1:id
+  t1 -> rich
+}
