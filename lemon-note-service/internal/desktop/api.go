@@ -173,6 +173,7 @@ type apiCall struct {
 	path    string
 	query   url.Values
 	body    []byte
+	reader  io.Reader // 流式正文（上传附件用），优先于 body
 	ctype   string
 	headers map[string]string
 }
@@ -263,7 +264,9 @@ func (c *Core) engineDo(ctx context.Context, s *engineSlot, call *apiCall) (*htt
 		return nil, err
 	}
 	var body io.Reader
-	if call.body != nil {
+	if call.reader != nil {
+		body = call.reader
+	} else if call.body != nil {
 		body = bytes.NewReader(call.body)
 	}
 	req, err := http.NewRequestWithContext(ctx, call.method, u, body)

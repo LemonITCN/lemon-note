@@ -105,3 +105,14 @@ func (v *Vault) ResolveConflict(ctx context.Context, rel, action string) error {
 
 // AbsPath 仓库内相对路径 → 本机绝对路径。
 func (v *Vault) AbsPath(rel string) string { return v.abs(rel) }
+
+// AllFiles 全部非笔记文件。
+func (v *Vault) AllFiles() []FileInfo {
+	var out []FileInfo
+	for _, r := range v.ix.all() {
+		if r.Kind == kindLoose || r.Kind == kindAttach {
+			out = append(out, recInfo(r))
+		}
+	}
+	return out
+}

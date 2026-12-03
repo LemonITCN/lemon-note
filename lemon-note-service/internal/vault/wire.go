@@ -306,6 +306,7 @@ func (r *reader) loop(watch bool) {
 			r.run()
 		case <-full.C:
 			r.run()
+			r.v.pruneAutoVersions(context.Background())
 		case <-fire:
 			fire = nil
 			r.run()

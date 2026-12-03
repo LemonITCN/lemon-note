@@ -265,6 +265,9 @@ func (v *Vault) project(ctx context.Context, dirty, dbDirty map[string]bool) err
 			continue
 		}
 		note(v.writePage(ctx, p, lc))
+		if dirty[id] {
+			v.maybeAutoVersion(ctx, id)
+		}
 	}
 	return firstErr
 }

@@ -96,12 +96,6 @@ func (c *Core) mServerSpaces(ctx context.Context, p json.RawMessage) (any, error
 func (c *Core) mServerReconnect(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("server.reconnect")
 }
-func (c *Core) mAPIUpload(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("api.upload")
-}
-func (c *Core) mAPIDownload(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("api.download")
-}
 func (c *Core) mSyncStatus(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("sync.status")
 }
@@ -117,24 +111,6 @@ func (c *Core) mSyncIssues(ctx context.Context, p json.RawMessage) (any, error) 
 }
 func (c *Core) mSyncResolve(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("sync.resolve")
-}
-func (c *Core) mVaultSettingsGet(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.settings.get")
-}
-func (c *Core) mVaultSettingsSet(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.settings.set")
-}
-func (c *Core) mVaultFiles(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.files")
-}
-func (c *Core) mVaultConflicts(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.conflicts")
-}
-func (c *Core) mVaultResolveConflict(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.resolve_conflict")
-}
-func (c *Core) mVaultRecovery(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("vault.recovery")
 }
 func (c *Core) mVaultSecretSet(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("vault.secret.set")
