@@ -465,7 +465,7 @@ func (l *layouter) placeSymbol(n *dnode, x, base, fs float64, color string) floa
 		flush()
 		if draw {
 			name := glyphName(n.font, r)
-			if segs, ok := fd().glyphs[name]; ok {
+			if segs, ok := glyphSegs(name); ok {
 				if _, have := l.glyphs[name]; !have {
 					l.glyphs[name] = append([]scene.Seg(nil), segs...)
 				}

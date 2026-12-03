@@ -52,7 +52,9 @@ type symInfo struct {
 type fontData struct {
 	metrics map[string]map[rune]charMetrics // 字体名 → 码点 → 度量
 	symbols [2]map[string]symInfo           // 0 数学 1 文本
-	glyphs  map[string][]scene.Seg          // "字体:十六进制码点" → 轮廓
+	glyphRaw   []byte         // 解压后的字形表
+	glyphAt    map[string]int // "字体:十六进制码点" → 在 glyphRaw 里的位置
+	glyphCache sync.Map       // "字体:十六进制码点" → 已解析的轮廓（[]scene.Seg）
 	paths   map[string][]scene.Seg          // 已解析的静态 SVG 路径
 	advance map[string]map[rune]float64     // 字体文件的前进宽度与度量表不同的字形
 }
@@ -65,7 +67,7 @@ var (
 // fd 返回全局字体数据（只解码一次）。
 func fd() *fontData {
 	dataOnce.Do(func() {
-		d := &fontData{metrics: map[string]map[rune]charMetrics{}, glyphs: map[string][]scene.Seg{}, paths: map[string][]scene.Seg{}}
+		d := &fontData{metrics: map[string]map[rune]charMetrics{}, paths: map[string][]scene.Seg{}}
 		for _, r := range metricRows {
 			name := fontNames[r.font]
 			m := d.metrics[name]
@@ -102,12 +104,15 @@ func glyphName(font string, cp rune) string {
 	return font + ":" + strconv.FormatInt(int64(cp), 16)
 }
 
+// decodeGlyphs 解压字形表并记下每个字形在解压数据里的位置；轮廓本身用到时才解析（glyphSegs）。
 func decodeGlyphs(d *fontData) {
 	r := flate.NewReader(bytes.NewReader(glyphsBin))
 	raw, err := io.ReadAll(r)
 	if err != nil {
 		return
 	}
+	d.glyphRaw = raw
+	d.glyphAt = map[string]int{}
 	br := bytes.NewReader(raw)
 	nf, err := binary.ReadUvarint(br)
 	if err != nil {
@@ -120,43 +125,84 @@ func decodeGlyphs(d *fontData) {
 		for g := 0; g < int(ng); g++ {
 			dcp, _ := binary.ReadUvarint(br)
 			cp += int(dcp)
+			at := len(raw) - br.Len()
 			nc, _ := binary.ReadUvarint(br)
-			var segs []scene.Seg
-			var px, py int64
+			if nc > 0 {
+				d.glyphAt[glyphName(name, rune(cp))] = at
+			}
 			for c := 0; c < int(nc); c++ {
 				op, err := br.ReadByte()
 				if err != nil {
 					return
 				}
-				var s scene.Seg
-				n := 0
-				switch op {
-				case 0:
-					s.Op, n = 'M', 1
-				case 1:
-					s.Op, n = 'L', 1
-				case 2:
-					s.Op, n = 'Q', 2
-				case 3:
-					s.Op, n = 'C', 3
-				default:
-					s.Op = 'Z'
+				for i := 0; i < 2*opPoints(op); i++ {
+					if _, err := binary.ReadVarint(br); err != nil {
+						return
+					}
 				}
-				for i := 0; i < n; i++ {
-					dx, _ := binary.ReadVarint(br)
-					dy, _ := binary.ReadVarint(br)
-					px += dx
-					py += dy
-					s.V[2*i] = float64(px) / 2
-					s.V[2*i+1] = float64(py) / 2
-				}
-				segs = append(segs, s)
-			}
-			if len(segs) > 0 {
-				d.glyphs[glyphName(name, rune(cp))] = segs
 			}
 		}
 	}
+}
+
+// opPoints 是字形表里一条命令带的点数（0 M、1 L、2 Q、3 C、其余 Z）。
+func opPoints(op byte) int {
+	switch op {
+	case 0, 1:
+		return 1
+	case 2:
+		return 2
+	case 3:
+		return 3
+	}
+	return 0
+}
+
+// glyphSegs 返回字形轮廓（千分之一 em、y 向下、原点在基线左端）；第一次用到时解析并缓存。
+// 返回的切片是共享的，调用方不能修改。
+func glyphSegs(name string) ([]scene.Seg, bool) {
+	d := fd()
+	if v, ok := d.glyphCache.Load(name); ok {
+		return v.([]scene.Seg), true
+	}
+	at, ok := d.glyphAt[name]
+	if !ok {
+		return nil, false
+	}
+	br := bytes.NewReader(d.glyphRaw[at:])
+	nc, _ := binary.ReadUvarint(br)
+	segs := make([]scene.Seg, 0, nc)
+	var px, py int64
+	for c := 0; c < int(nc); c++ {
+		op, err := br.ReadByte()
+		if err != nil {
+			break
+		}
+		var s scene.Seg
+		switch op {
+		case 0:
+			s.Op = 'M'
+		case 1:
+			s.Op = 'L'
+		case 2:
+			s.Op = 'Q'
+		case 3:
+			s.Op = 'C'
+		default:
+			s.Op = 'Z'
+		}
+		for i := 0; i < opPoints(op); i++ {
+			dx, _ := binary.ReadVarint(br)
+			dy, _ := binary.ReadVarint(br)
+			px += dx
+			py += dy
+			s.V[2*i] = float64(px) / 2
+			s.V[2*i+1] = float64(py) / 2
+		}
+		segs = append(segs, s)
+	}
+	v, _ := d.glyphCache.LoadOrStore(name, segs)
+	return v.([]scene.Seg), true
 }
 
 // extraCharacterMap 与 KaTeX fontMetrics.ts 一致：没有度量的字母借用形近字母的度量。
