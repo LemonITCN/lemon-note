@@ -49,9 +49,16 @@ fn os_version() -> String {
 }
 
 /// 安装方式（在线升级据此选包，§16）：打包脚本在程序旁边放一个 `install-kind` 文件（deb / rpm / tarball），
+/// 在 AppImage 里运行（运行时设了 `APPIMAGE` 与 `APPDIR`，程序在 `APPDIR` 下）时报告 appimage。
 /// 开发运行时没有这个文件，不报告（不能在线升级）。
 pub fn install_kind() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
+    if let (Some(img), Some(dir)) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR")) {
+        let dir = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.into());
+        if !img.is_empty() && exe.starts_with(&dir) {
+            return Some("appimage".into());
+        }
+    }
     let k = std::fs::read_to_string(exe.parent()?.join("install-kind")).ok()?;
     let k = k.trim().to_string();
     matches!(k.as_str(), "deb" | "rpm" | "tarball").then_some(k)

@@ -19,7 +19,7 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <provides>
-    <binary>lemon-note</binary>
+    <binary>lemon-note-desktop</binary>
   </provides>
   <releases>
     <release version="@VERSION@" date="@DATE@"/>

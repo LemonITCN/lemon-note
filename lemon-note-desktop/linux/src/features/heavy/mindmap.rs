@@ -205,7 +205,7 @@ fn open_editor(st: &Rc<BlockState>) {
         b.set_sensitive(st.editable);
         hb.pack_start(b);
     }
-    let fit = util::icon_button("expand", &tr("linux.heavy.fit"));
+    let fit = util::icon_button("view:fit", &tr("linux.heavy.fit"));
     hb.pack_end(&fit);
     let tip = util::info_tip(&tr("linux.heavy.mm_keys"));
     hb.pack_end(&tip);

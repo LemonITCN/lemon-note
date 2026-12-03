@@ -16,7 +16,7 @@ use crate::core::ctx::ctx;
 use crate::core::rpc::call;
 use crate::core::{api, tr};
 use crate::trf;
-use crate::widgets::{dialogs, util};
+use crate::widgets::{dialogs, pageicon, util};
 
 fn vault_settings(r: &Value) -> Value {
     r.get("settings").cloned().filter(|v| v.is_object()).unwrap_or_else(|| r.clone())
@@ -329,94 +329,132 @@ fn recovery_dialog() {
 // ---------- 日记与模板（§13.6） ----------
 
 pub fn page_daily() -> gtk::Widget {
+    // 日记与模板设置只有一个真源：引擎的空间设置（§6.7），本地仓库与服务器一样走 /api/daily/settings、
+    // /api/templates/settings；vault.json 里的 daily / templates 由核心投影，不在这里写。
     let page = util::vbox(0);
     let gen = super::generation();
     let holder = page.clone();
-    let vault = super::is_vault();
     glib::spawn_future_local(async move {
-        // 本地仓库：vault.json；云端工作区：当前空间的 settings
         let space = ctx().current_space().map(|s| s.space.id).unwrap_or_default();
-        let s: Value = if vault {
-            match call("vault.settings.get", json!({"ws": ws()})).await {
-                Ok(r) => vault_settings(&r),
-                Err(e) => {
-                    if super::alive(gen) {
-                        holder.append(&util::message_box("error", &e.text()));
-                    }
-                    return;
-                }
-            }
-        } else {
-            api::get(&ws(), "/api/spaces").await.ok().and_then(|r| api::arr(&r, "spaces").iter().find(|x| x.get("space").map(|s| api::s(s, "id") == space).unwrap_or(false)).and_then(|x| x.get("settings").cloned())).unwrap_or(json!({}))
-        };
+        let q = format!("?space={}", api::enc(&space));
+        let (d, t) = (api::get(&ws(), &format!("/api/daily/settings{q}")).await, api::get(&ws(), &format!("/api/templates/settings{q}")).await);
         if !super::alive(gen) {
             return;
         }
-        let st: Rc<RefCell<Value>> = Rc::new(RefCell::new(s.clone()));
-        let save: Rc<dyn Fn(&str, &str, Value)> = {
-            let st = st.clone();
-            let space = space.clone();
-            Rc::new(move |group: &str, key: &str, v: Value| {
-                {
-                    let mut s = st.borrow_mut();
-                    if !s.is_object() {
-                        *s = json!({});
-                    }
-                    if !s[group].is_object() {
-                        s[group] = json!({});
-                    }
-                    s[group][key] = v;
-                }
-                if vault {
-                    save_vault(json!({group: st.borrow()[group].clone()}));
-                } else {
-                    let body = json!({"settings": st.borrow().clone()});
-                    let space = space.clone();
-                    glib::spawn_future_local(async move {
-                        if let Err(e) = api::patch(&ws(), &format!("/api/spaces/{}", api::enc(&space)), body).await {
-                            util::toast_error(&e.text());
+        let (daily, tpl) = match (d, t) {
+            (Ok(d), Ok(t)) => (d.get("settings").cloned().unwrap_or(json!({})), t.get("settings").cloned().unwrap_or(json!({}))),
+            (Err(e), _) | (_, Err(e)) => {
+                holder.append(&util::message_box("error", &e.text()));
+                return;
+            }
+        };
+        // 改一项就整体 PUT（接口是整体替换），成功后以返回的设置为准
+        let put: Rc<dyn Fn(&'static str, Rc<RefCell<Value>>, &str, Value)> = {
+            let q = q.clone();
+            Rc::new(move |kind: &'static str, st: Rc<RefCell<Value>>, key: &str, v: Value| {
+                st.borrow_mut()[key] = v;
+                let body = st.borrow().clone();
+                let path = format!("/api/{kind}/settings{q}");
+                glib::spawn_future_local(async move {
+                    match api::put(&ws(), &path, body).await {
+                        Ok(r) => {
+                            if let Some(s) = r.get("settings").filter(|s| s.is_object()) {
+                                *st.borrow_mut() = s.clone();
+                            }
                         }
-                    });
-                }
+                        Err(e) => util::toast_error(&e.text()),
+                    }
+                });
             })
         };
-        let daily = s.get("daily").cloned().unwrap_or(json!({}));
         let t = |k: &str| tr(&format!("linux.settings.daily.{k}"));
+        let ds = Rc::new(RefCell::new(if daily.is_object() { daily } else { json!({}) }));
+        let ts = Rc::new(RefCell::new(if tpl.is_object() { tpl } else { json!({}) }));
+
         let (sec, body) = section(&tr("linux.daily.title"), &t("tip"));
         {
-            let save = save.clone();
-            text_row(&body, &t(if vault { "folder" } else { "parent" }), &t("folder_tip"), api::s(&daily, "folder"), "", move |v| save("daily", "folder", json!(v)));
+            let (put, st) = (put.clone(), ds.clone());
+            let cur = api::s(&ds.borrow(), "parent_id").to_string();
+            body.append(&row(&t("parent"), &t("parent_tip"), &page_button(&cur, &tr("io.spaceRoot"), true, move |id| put("daily", st.clone(), "parent_id", json!(id)))));
         }
         {
-            let save = save.clone();
-            text_row(&body, &t("format"), &t("format_tip"), if api::s(&daily, "format").is_empty() { "YYYY-MM-DD" } else { api::s(&daily, "format") }, "YYYY-MM-DD", move |v| save("daily", "format", json!(v)));
+            let (put, st) = (put.clone(), ds.clone());
+            let cur = api::s(&ds.borrow(), "format").to_string();
+            text_row(&body, &t("format"), &t("format_tip"), if cur.is_empty() { "YYYY-MM-DD" } else { &cur }, "YYYY-MM-DD", move |v| put("daily", st.clone(), "format", json!(v)));
         }
         {
-            let save = save.clone();
-            text_row(&body, &t("template"), &t("template_tip"), api::s(&daily, "template"), "", move |v| save("daily", "template", json!(v)));
+            let (put, st) = (put.clone(), ds.clone());
+            let cur = api::s(&ds.borrow(), "template_id").to_string();
+            body.append(&row(&t("template"), &t("template_tip"), &page_button(&cur, &t("no_template"), true, move |id| put("daily", st.clone(), "template_id", json!(id)))));
         }
-        if vault {
-            let save = save.clone();
-            body.append(&row(&t("open_on_start"), "", &switch(api::b(&daily, "open_on_start"), move |v| save("daily", "open_on_start", json!(v)))));
+        {
+            let (put, st) = (put.clone(), ds.clone());
+            let on = api::b(&ds.borrow(), "open_on_start");
+            body.append(&row(&t("open_on_start"), "", &switch(on, move |v| put("daily", st.clone(), "open_on_start", json!(v)))));
         }
         holder.append(&sec);
-        let tpl = s.get("templates").cloned().unwrap_or(json!({}));
+
         let (sec, body) = section(&tr("linux.templates.title"), &t("templates_tip"));
         {
-            let save = save.clone();
-            text_row(&body, &t(if vault { "templates_folder" } else { "templates_parent" }), "", api::s(&tpl, "folder"), "", move |v| save("templates", "folder", json!(v)));
+            let (put, st) = (put.clone(), ts.clone());
+            let cur = api::s(&ts.borrow(), "parent_id").to_string();
+            body.append(&row(&t("templates_parent"), "", &page_button(&cur, &tr("io.spaceRoot"), true, move |id| put("templates", st.clone(), "parent_id", json!(id)))));
         }
         {
-            let save = save.clone();
-            text_row(&body, &t("date_format"), &t("vars_tip"), if api::s(&tpl, "date_format").is_empty() { "YYYY-MM-DD" } else { api::s(&tpl, "date_format") }, "YYYY-MM-DD", move |v| save("templates", "date_format", json!(v)));
+            let (put, st) = (put.clone(), ts.clone());
+            let cur = api::s(&ts.borrow(), "date_format").to_string();
+            text_row(&body, &t("date_format"), &t("vars_tip"), if cur.is_empty() { "YYYY-MM-DD" } else { &cur }, "YYYY-MM-DD", move |v| put("templates", st.clone(), "date_format", json!(v)));
         }
         {
-            let save = save.clone();
-            text_row(&body, &t("time_format"), "", if api::s(&tpl, "time_format").is_empty() { "HH:mm" } else { api::s(&tpl, "time_format") }, "HH:mm", move |v| save("templates", "time_format", json!(v)));
+            let (put, st) = (put.clone(), ts.clone());
+            let cur = api::s(&ts.borrow(), "time_format").to_string();
+            text_row(&body, &t("time_format"), "", if cur.is_empty() { "HH:mm" } else { &cur }, "HH:mm", move |v| put("templates", st.clone(), "time_format", json!(v)));
         }
         holder.append(&sec);
     });
     page.upcast()
+}
+
+/// 页面选择按钮：显示所选页面的图标与标题，点击用页面选择器重选；`empty_label` 是没选时的文字（选「空间根目录」即清空）。
+fn page_button(cur: &str, empty_label: &str, allow_clear: bool, on_pick: impl Fn(String) + 'static) -> gtk::Button {
+    let b = gtk::Button::new();
+    b.add_css_class("ln-flat");
+    let h = util::hbox(6);
+    b.set_child(Some(&h));
+    let show = {
+        let h = h.clone();
+        let empty_label = empty_label.to_string();
+        move |id: &str| {
+            while let Some(c) = h.first_child() {
+                h.remove(&c);
+            }
+            match ctx().page(id).filter(|_| !id.is_empty()) {
+                Some(m) => {
+                    h.append(&pageicon::icon_widget_kind(m.icon(), &m.kind, 16));
+                    let l = util::label(if m.title.is_empty() { &empty_label } else { &m.title });
+                    util::ellipsize(&l);
+                    h.append(&l);
+                }
+                None => {
+                    let l = util::muted(if id.is_empty() { &empty_label } else { id });
+                    h.append(&l);
+                }
+            }
+        }
+    };
+    show(cur);
+    let on_pick = Rc::new(on_pick);
+    let show = Rc::new(show);
+    b.connect_clicked(move |_| {
+        let (on_pick, show) = (on_pick.clone(), show.clone());
+        glib::spawn_future_local(async move {
+            if let Some(id) = crate::features::obsidian::switcher::pick_page(&tr("linux.settings.daily.choose_page"), allow_clear).await {
+                show(&id);
+                on_pick(id);
+            }
+        });
+    });
+    b
 }
 
 // ---------- 工作区与同步（§8.3） ----------

@@ -212,16 +212,16 @@ enum Tool {
 }
 
 const TOOLS: [(Tool, &str, &str, char); 10] = [
-    (Tool::Select, "move", "linux.heavy.tool_select", 'v'),
-    (Tool::Rect, "board", "linux.heavy.tool_rect", 'r'),
-    (Tool::Diamond, "status", "linux.heavy.tool_diamond", 'd'),
-    (Tool::Ellipse, "dot", "linux.heavy.tool_ellipse", 'o'),
-    (Tool::Arrow, "arrow-right", "linux.heavy.tool_arrow", 'a'),
-    (Tool::Line, "minus", "linux.heavy.tool_line", 'l'),
-    (Tool::Pen, "edit", "linux.heavy.tool_pen", 'p'),
-    (Tool::Text, "text", "linux.heavy.tool_text", 't'),
-    (Tool::Image, "image", "linux.heavy.tool_image", 'i'),
-    (Tool::Eraser, "close", "linux.heavy.tool_eraser", 'e'),
+    (Tool::Select, "wb:select", "linux.heavy.tool_select", 'v'),
+    (Tool::Rect, "wb:rectangle", "linux.heavy.tool_rect", 'r'),
+    (Tool::Diamond, "wb:diamond", "linux.heavy.tool_diamond", 'd'),
+    (Tool::Ellipse, "wb:ellipse", "linux.heavy.tool_ellipse", 'o'),
+    (Tool::Arrow, "wb:arrow", "linux.heavy.tool_arrow", 'a'),
+    (Tool::Line, "wb:line", "linux.heavy.tool_line", 'l'),
+    (Tool::Pen, "wb:pen", "linux.heavy.tool_pen", 'p'),
+    (Tool::Text, "wb:text", "linux.heavy.tool_text", 't'),
+    (Tool::Image, "wb:image", "linux.heavy.tool_image", 'i'),
+    (Tool::Eraser, "wb:eraser", "linux.heavy.tool_eraser", 'e'),
 ];
 
 #[derive(Clone, Debug)]
@@ -317,7 +317,7 @@ fn open_editor(st: &Rc<BlockState>) {
     let zoom_label = gtk::Label::new(Some("100%"));
     zoom_label.set_width_chars(5);
     let zin = util::icon_button("plus", &tr("linux.cmd.zoom_in"));
-    let fit = util::icon_button("expand", &tr("linux.heavy.fit"));
+    let fit = util::icon_button("view:fit", &tr("linux.heavy.fit"));
     corner.append(&zout);
     corner.append(&zoom_label);
     corner.append(&zin);

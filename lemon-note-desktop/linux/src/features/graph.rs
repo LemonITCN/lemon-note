@@ -30,6 +30,8 @@ struct GNode {
     y: f64,
     r: f64,
     color: Option<gdk::RGBA>,
+    /// 标签显示阈值（§12.9）：缩放 ≥ 它才画标题，0 总是画；老核心没有时为 None，按节点数与缩放自己判断
+    label_zoom: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -219,6 +221,7 @@ impl GraphCanvas {
                             y: f("y"),
                             r: n.get("r").and_then(Value::as_f64).unwrap_or(4.0).max(2.0),
                             color: n.get("color").and_then(Value::as_str).and_then(palette::parse),
+                            label_zoom: n.get("label_zoom").and_then(Value::as_f64),
                         }
                     })
                     .collect()
@@ -361,7 +364,11 @@ impl GraphCanvas {
             } else {
                 let _ = cr.fill();
             }
-            if (show_labels && near(i)) || hover.map(|h| near(i) && hover.is_some() && (h == i || adj[h].contains(&i))).unwrap_or(false) {
+            let label_on = match n.label_zoom {
+                Some(lz) => z >= lz,
+                None => show_labels,
+            };
+            if (label_on && near(i)) || hover.map(|h| near(i) && hover.is_some() && (h == i || adj[h].contains(&i))).unwrap_or(false) {
                 let title = if n.title.is_empty() { tr("common.untitled") } else if n.kind == "tag" { format!("#{}", n.title) } else { n.title.clone() };
                 let layout = pangocairo::functions::create_layout(cr);
                 let mut fd = gtk::pango::FontDescription::new();
@@ -546,7 +553,7 @@ impl GraphView {
         for c in [&orphans, &files, &tagn, &unres] {
             bar.append(c);
         }
-        let fit = util::icon_button("expand", &tr("linux.heavy.fit"));
+        let fit = util::icon_button("view:fit", &tr("linux.heavy.fit"));
         bar.append(&fit);
         let star = util::icon_button("star", &tr("linux.graph.bookmark"));
         bar.append(&star);
@@ -633,7 +640,7 @@ pub fn local_graph(page_id: &str) -> gtk::Widget {
     depth.set_value(1.0);
     bar.append(&depth);
     bar.append(&util::spacer());
-    let fit = util::icon_button("expand", &tr("linux.heavy.fit"));
+    let fit = util::icon_button("view:fit", &tr("linux.heavy.fit"));
     bar.append(&fit);
     let open_all = util::icon_button("external-link", &tr("linux.graph.title"));
     bar.append(&open_all);

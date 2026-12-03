@@ -6,7 +6,7 @@
 # 可选在 Xvfb 里跑界面自测。在 macOS 或任何装了 Docker 的机器上都能跑；装好依赖的 Linux 上可以加 --no-docker 直接编。
 #
 # 用法：lemon-note-desktop/scripts/build-linux.sh [选项]
-#   --arch x64|arm64|all   目标架构（默认与 Docker 引擎 / 本机相同；all 两个都出，另一个架构在容器里靠模拟，很慢）
+#   --arch x86_64|aarch64|all  目标架构（也认 x64 / amd64 / arm64；默认与 Docker 引擎 / 本机相同；all 两个都出，另一个架构在容器里靠模拟，很慢）
 #   --no-docker            不用容器：本机需要 Rust、pkg-config、libgtk-4-dev、librsvg2-bin、dpkg-dev、rpm、Go
 #   --only tar|deb|rpm     只出某一种包（可重复；默认三种都出）
 #   --selftest             打包后用组装好的程序跑 LemonNote --selftest-ui（Xvfb），截图与 report.json 放在 <输出目录>/selftest-<架构>/
@@ -14,16 +14,17 @@
 # 环境变量：
 #   LEMON_NOTE_VERSION  版本号（默认 scripts/version.sh）
 #   OUT                 输出目录（默认 lemon-note-desktop/linux/dist，已在 .gitignore）
-#   LN_GTK_IMAGE        构建镜像（默认 lemon-note-gtk-build:<架构>；不存在时用 lemon-note-desktop/linux/docker/build.Dockerfile 构建）
+#   LN_GTK_IMAGE        构建镜像（默认 lemon-note-gtk-build:<x64|arm64>；不存在时用 lemon-note-desktop/linux/docker/build.Dockerfile 构建）
 #   APT_MIRROR / RUSTUP_MIRROR / CARGO_REGISTRY  构建镜像用的软件源（见 Dockerfile）
-#   LN_GTK_REGISTRY_VOLUME / LN_GTK_TARGET_VOLUME  缓存卷（默认 lemon-note-gtk-cargo-registry、lemon-note-gtk-target-<架构>）
+#   LN_GTK_REGISTRY_VOLUME / LN_GTK_TARGET_VOLUME  缓存卷（默认 lemon-note-gtk-cargo-registry、lemon-note-gtk-target-<x64|arm64>）
 #   GOPROXY             同 go
 #
-# 产物（<输出目录>/，契约 §16：LemonNote-<版本>-<平台>-<架构>.<扩展名>）：
-#   LemonNote-<版本>-linux-<x64|arm64>.tar.gz  解压即用：lemon-note/LemonNote、lemon-note/lemon-note-core、share/（图标、.desktop、AppStream）
-#   LemonNote-<版本>-linux-<x64|arm64>.deb     装到 /opt/lemon-note，/usr/bin/lemon-note、菜单项、图标；依赖 libgtk-4-1 (>= 4.6)
-#   LemonNote-<版本>-linux-<x64|arm64>.rpm     同上；依赖 gtk4 >= 4.6
-#   SHA256SUMS-linux
+# 产物（<输出目录>/，资产名 LemonNote-Desktop-<版本>-linux-<x86_64|aarch64>.<扩展名>，与服务器带界面版的
+# LemonNote-<版本>-linux-* 与 lemon-note_<版本>_<架构>.deb 区分）：
+#   LemonNote-Desktop-<版本>-linux-<架构>.tar.gz  解压即用：lemon-note/LemonNote、lemon-note/lemon-note-core、share/（图标、.desktop、AppStream）
+#   LemonNote-Desktop-<版本>-linux-<架构>.deb     包名 lemon-note-desktop，装到 /opt/lemon-note，/usr/bin/lemon-note-desktop、菜单项、图标；依赖 libgtk-4-1 (>= 4.6)
+#   LemonNote-Desktop-<版本>-linux-<架构>.rpm     同上；依赖 gtk4 >= 4.6
+#   SHA256SUMS-linux-desktop
 # 程序目录里的 install-kind 文件（tarball / deb / rpm）告诉在线升级这是哪种安装方式。
 set -euo pipefail
 
@@ -57,8 +58,10 @@ for o in "${ONLY[@]}"; do
 done
 want() { local x; for x in "${ONLY[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
 
+# 内部架构名 x64 / arm64（镜像与缓存卷沿用），资产名用 x86_64 / aarch64
 goarch_of() { [ "$1" = x64 ] && echo amd64 || echo arm64; }
 rpmarch_of() { [ "$1" = x64 ] && echo x86_64 || echo aarch64; }
+norm_arch() { case "$1" in x64|x86_64|amd64) echo x64 ;; arm64|aarch64) echo arm64 ;; *) return 1 ;; esac; }
 native_arch() {
   local m
   if [ $DOCKER = 1 ] && [ $INSIDE = 0 ] && command -v docker >/dev/null 2>&1; then
@@ -95,11 +98,11 @@ inside() {
   work="$(mktemp -d)"
   local root="$work/root" app="$work/root/opt/lemon-note"
   mkdir -p "$app/share/applications" "$app/share/metainfo" "$root/usr/bin" "$root/usr/share/applications" \
-    "$root/usr/share/metainfo" "$root/usr/share/doc/lemon-note"
+    "$root/usr/share/metainfo" "$root/usr/share/doc/lemon-note-desktop"
   install -m 0755 "$bin" "$app/LemonNote"
   install -m 0755 "$core" "$app/lemon-note-core"
   install -m 0644 "$ROOT/LICENSE" "$app/LICENSE"
-  install -m 0644 "$ROOT/LICENSE" "$root/usr/share/doc/lemon-note/copyright"
+  install -m 0644 "$ROOT/LICENSE" "$root/usr/share/doc/lemon-note-desktop/copyright"
   local svg="$LINUX/packaging/cn.lemonit.LemonNote.svg" size
   for size in 16 22 24 32 48 64 128 256 512; do
     mkdir -p "$app/share/icons/hicolor/${size}x${size}/apps"
@@ -109,16 +112,16 @@ inside() {
   install -m 0644 "$svg" "$app/share/icons/hicolor/scalable/apps/cn.lemonit.LemonNote.svg"
   mkdir -p "$root/usr/share/icons"
   cp -R "$app/share/icons/hicolor" "$root/usr/share/icons/"
-  sed 's|@EXEC@|lemon-note|' "$LINUX/packaging/cn.lemonit.LemonNote.desktop" > "$root/usr/share/applications/cn.lemonit.LemonNote.desktop"
+  sed 's|@EXEC@|lemon-note-desktop|' "$LINUX/packaging/cn.lemonit.LemonNote.desktop" > "$root/usr/share/applications/cn.lemonit.LemonNote.desktop"
   sed 's|@EXEC@|/opt/lemon-note/LemonNote|' "$LINUX/packaging/cn.lemonit.LemonNote.desktop" > "$app/share/applications/cn.lemonit.LemonNote.desktop"
   local today
   today="$(date -u +%Y-%m-%d)"
   sed -e "s|@VERSION@|$V|" -e "s|@DATE@|$today|" "$LINUX/packaging/cn.lemonit.LemonNote.metainfo.xml" > "$root/usr/share/metainfo/cn.lemonit.LemonNote.metainfo.xml"
   cp "$root/usr/share/metainfo/cn.lemonit.LemonNote.metainfo.xml" "$app/share/metainfo/"
-  ln -s ../../opt/lemon-note/LemonNote "$root/usr/bin/lemon-note"
+  ln -s ../../opt/lemon-note/LemonNote "$root/usr/bin/lemon-note-desktop"
   chmod -R u+rwX,go+rX,go-w "$root"
 
-  local base="LemonNote-$V-linux-$arch"
+  local base="LemonNote-Desktop-$V-linux-$rpmarch"
   if want tar; then
     echo "  ${base}.tar.gz"
     mkdir -p "$work/tar"
@@ -133,7 +136,7 @@ inside() {
     local kb
     kb="$(du -sk --exclude=DEBIAN "$root" | cut -f1)"
     cat > "$root/DEBIAN/control" <<EOF
-Package: lemon-note
+Package: lemon-note-desktop
 Version: $PKGV
 Section: text
 Priority: optional
@@ -155,9 +158,9 @@ EOF
     echo rpm > "$app/install-kind"
     local top="$work/rpm"
     mkdir -p "$top/BUILD" "$top/RPMS" "$top/SOURCES" "$top/SPECS" "$top/SRPMS" "$top/BUILDROOT"
-    sed "s|@VERSION@|$PKGV|" "$LINUX/packaging/lemon-note.spec" > "$top/SPECS/lemon-note.spec"
+    sed "s|@VERSION@|$PKGV|" "$LINUX/packaging/lemon-note-desktop.spec" > "$top/SPECS/lemon-note-desktop.spec"
     # install-kind 也要进 rpm 的文件清单（/opt/lemon-note 整个目录已包含）
-    rpmbuild -bb --quiet --target "$rpmarch" --define "_topdir $top" --define "ln_root $root" "$top/SPECS/lemon-note.spec" >/dev/null
+    rpmbuild -bb --quiet --target "$rpmarch" --define "_topdir $top" --define "ln_root $root" "$top/SPECS/lemon-note-desktop.spec" >/dev/null
     find "$top/RPMS" -name '*.rpm' -exec cp {} "$out/$base.rpm" \;
     [ -f "$out/$base.rpm" ] || { echo "rpmbuild 没有产出 rpm" >&2; exit 1; }
   fi
@@ -194,8 +197,7 @@ fi
 case "$ARCH" in
   "") ARCHES=("$(native_arch)") ;;
   all) ARCHES=(x64 arm64) ;;
-  x64|arm64) ARCHES=("$ARCH") ;;
-  *) echo "--arch 只能是 x64、arm64 或 all" >&2; exit 2 ;;
+  *) a="$(norm_arch "$ARCH")" || { echo "--arch 只能是 x86_64、aarch64 或 all" >&2; exit 2; }; ARCHES=("$a") ;;
 esac
 
 OUT="${OUT:-$LINUX/dist}"
@@ -245,10 +247,10 @@ done
 (
   cd "$OUT"
   shopt -s nullglob
-  files=(LemonNote-"$V"-linux-*.tar.gz LemonNote-"$V"-linux-*.deb LemonNote-"$V"-linux-*.rpm)
+  files=(LemonNote-Desktop-"$V"-linux-*.tar.gz LemonNote-Desktop-"$V"-linux-*.deb LemonNote-Desktop-"$V"-linux-*.rpm)
   [ ${#files[@]} -gt 0 ] || exit 0
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "${files[@]}" > SHA256SUMS-linux
-  else shasum -a 256 "${files[@]}" > SHA256SUMS-linux
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "${files[@]}" > SHA256SUMS-linux-desktop
+  else shasum -a 256 "${files[@]}" > SHA256SUMS-linux-desktop
   fi
 )
 echo "完成："

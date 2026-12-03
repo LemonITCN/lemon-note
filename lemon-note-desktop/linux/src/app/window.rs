@@ -343,12 +343,14 @@ impl MainWindow {
             }
             _ => {}
         }
-        if ctx().active_ws().map(|w| w.is_vault()).unwrap_or(false) {
+        // 日记设置的「启动时打开今天的日记」（引擎的空间设置，§6.7；启动方式已是日记时不重复打开）
+        if start != "daily" {
             let ws2 = ws.clone();
             glib::spawn_future_local(async move {
-                if let Ok(v) = crate::core::rpc::call("vault.settings.get", json!({"ws": ws2})).await {
-                    let daily = v.get("settings").and_then(|s| s.get("daily")).or_else(|| v.get("daily")).cloned().unwrap_or(Value::Null);
-                    if daily.get("open_on_start").and_then(Value::as_bool).unwrap_or(false) {
+                let space = ctx().current_space().map(|s| s.space.id).unwrap_or_default();
+                if let Ok(v) = crate::core::api::get(&ws2, &format!("/api/daily/settings?space={}", crate::core::api::enc(&space))).await {
+                    let on = v.get("settings").and_then(|s| s.get("open_on_start")).and_then(Value::as_bool).unwrap_or(false);
+                    if on && ws2 == ctx().active() {
                         crate::features::obsidian::daily::open_today(false);
                     }
                 }

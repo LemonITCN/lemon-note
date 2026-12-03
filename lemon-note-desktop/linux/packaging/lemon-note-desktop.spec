@@ -1,8 +1,8 @@
 # Lemon Note Linux 客户端的 RPM 描述。只打包 lemon-note-desktop/scripts/build-linux.sh 组装好的文件，不在这里编译：
-# rpmbuild -bb --target <架构> --define "_topdir <目录>" --define "ln_root <组装目录>" lemon-note.spec
+# rpmbuild -bb --target <架构> --define "_topdir <目录>" --define "ln_root <组装目录>" lemon-note-desktop.spec
 # @VERSION@ 由构建脚本替换（预发布后缀写成 ~，例如 0.2.0~beta.1）。
 
-Name:           lemon-note
+Name:           lemon-note-desktop
 Version:        @VERSION@
 Release:        1
 Summary:        Notes in local Markdown vaults or on a Lemon Note server
@@ -28,8 +28,8 @@ cp -a %{ln_root}/. %{buildroot}/
 
 %files
 /opt/lemon-note
-/usr/bin/lemon-note
+/usr/bin/lemon-note-desktop
 /usr/share/applications/cn.lemonit.LemonNote.desktop
 /usr/share/metainfo/cn.lemonit.LemonNote.metainfo.xml
 /usr/share/icons/hicolor/*/apps/cn.lemonit.LemonNote.*
-%license /usr/share/doc/lemon-note/copyright
+%license /usr/share/doc/lemon-note-desktop/copyright

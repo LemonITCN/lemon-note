@@ -445,6 +445,9 @@ pub async fn run(m: Rc<MainWindow>, out: PathBuf, data: PathBuf, vault: Option<P
     settle(m.window.upcast_ref(), 800).await;
     if let Some(w) = toplevel(&crate::core::tr("settings.title")) {
         rep.shot("10-settings-appearance", &w).await;
+        crate::features::settings::open(Some("daily"));
+        settle(m.window.upcast_ref(), 800).await;
+        rep.shot("10b-settings-daily", &w).await;
         crate::features::settings::open(Some("about"));
         rep.shot("11-settings-about", &w).await;
         w.close();
