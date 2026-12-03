@@ -84,7 +84,10 @@ enum SelfTest {
             if let n = Int(ProcessInfo.processInfo.environment["LEMON_NOTE_SHOT_SCROLL"] ?? ""), let pv = w.workbench.activePage,
                let sv = pv.subviews.compactMap({ $0 as? NSScrollView }).first {
                 for k in 1...max(1, n) {
-                    sv.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(k) * (sv.contentView.bounds.height - 80)))
+                    // 最后一张滚到最底部；中间按屏滚，都夹在文档范围内（同用户滚动）
+                    let maxY = max(0, (sv.documentView?.frame.height ?? 0) - sv.contentView.bounds.height)
+                    let y = k == n ? maxY : min(maxY, CGFloat(k) * (sv.contentView.bounds.height - 80))
+                    sv.contentView.scroll(to: NSPoint(x: 0, y: y))
                     sv.reflectScrolledClipView(sv.contentView)
                     await wait(2)
                     png(root, to: "\(outDir)/page-\(i + 1)-s\(k).png")
@@ -189,6 +192,21 @@ enum SelfTest {
         }
     }
 
+    /// 滚到页面最底部后检查：可见区里至少有一个块视图，最后一个块的底边在视口内（页尾留白约三分之一屏）。
+    static func bottomCheck(_ w: MainWindowController) async -> JSON {
+        guard let pv = w.workbench.activePage, let e = pv.editor, let sv = e.enclosingScrollView else { return ["ok": false, "error": "no editor"] }
+        for _ in 0..<3 {
+            let maxY = max(0, (sv.documentView?.frame.height ?? 0) - sv.contentView.bounds.height)
+            sv.contentView.scroll(to: NSPoint(x: 0, y: maxY))
+            sv.reflectScrolledClipView(sv.contentView)
+            await wait(1.2)   // 重内容异步排版、实测高度后文档会变矮，再滚一次到底
+        }
+        let p = e.visibilityProbe()
+        let ok = p.visibleViews > 0 && p.lastHasView && p.lastBottom <= p.viewport.maxY + 0.5 && p.lastBottom >= p.viewport.minY
+        return ["ok": JSON(ok), "visible_views": JSON(p.visibleViews), "last_bottom": JSON(Double(p.lastBottom)),
+                "viewport": [JSON(Double(p.viewport.minY)), JSON(Double(p.viewport.maxY))], "last_visible": JSON(p.lastHasView)]
+    }
+
     static func run(outDir: String, window w: MainWindowController) async {
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         w.window?.setContentSize(NSSize(width: 1320, height: 840))
@@ -208,6 +226,20 @@ enum SelfTest {
         w.workbench.closeActiveTab()
         await wait(0.5)
         guard let big = await bigPage() else { fail("no page"); return }
+        // 滚到底断言：最大页面，另加 LEMON_NOTE_TEST_BOTTOM_PAGES 列出的页面（例如重内容展示页）
+        var bottom: [JSON] = []
+        var bottomOK = true
+        for id in [big] + (ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_BOTTOM_PAGES"] ?? "").split(separator: ",").map(String.init) {
+            w.workbench.openPage(id, newTab: true)
+            await wait(2)
+            var r = await bottomCheck(w)
+            r["page"] = JSON(id)
+            if !r["ok"].boolValue { bottomOK = false }
+            log("bottom \(id): \(r.encoded())")
+            bottom.append(r)
+            w.workbench.closeActiveTab()
+            await wait(0.5)
+        }
         // 先热身一次，再量基线
         w.workbench.openPage(big, newTab: true)
         await wait(1.5)
@@ -281,11 +313,12 @@ enum SelfTest {
             // 自测自己在临时目录建的小仓库，测完删掉
             try? FileManager.default.removeItem(atPath: (NSTemporaryDirectory() as NSString).appendingPathComponent("lemon-note-selftest-vault"))
         }
-        let pass = (after - base) < 10 && (wafter - wbase) < 10
+        report["bottom_check"] = .array(bottom)
+        let pass = (after - base) < 10 && (wafter - wbase) < 10 && bottomOK
         report["pass"] = JSON(pass)
         report["missing_strings"] = JSON(Array(L10n.missing).sorted())
         try? report.pretty().write(toFile: outDir + "/report.json", atomically: true, encoding: .utf8)
-        log(pass ? "PASS" : "FAIL（内存差超过 10 MB）")
+        log(pass ? "PASS" : (bottomOK ? "FAIL（内存差超过 10 MB）" : "FAIL（滚到底时视口里没有块 / 最后一个块不在视口内）"))
         exit(pass ? 0 : 1)
     }
 }
