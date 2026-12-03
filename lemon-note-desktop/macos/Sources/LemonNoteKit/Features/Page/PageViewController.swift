@@ -281,6 +281,10 @@ final class PageViewController: FlippedView, TabContent, NSTextViewDelegate {
     private func remote(_ msg: JSON) {
         let d = msg["data"]
         switch msg["type"].str {
+        case "vault.conflict":
+            // 读回外部改动时与引擎内容冲突（§7.3）：合并结果已写回，提示一下
+            guard d["page_id"].str == pageID else { return }
+            showBanner(tr("mac.page.vaultConflict"), kind: "warning")
         case "page":
             guard d["meta"]["id"].str == pageID else { return }
             if !header.isEditingTitle { header.title = d["meta"]["title"].str }

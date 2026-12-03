@@ -299,6 +299,13 @@ public final class Core {
 
     /// 调用一个核心方法。Task 被取消时发 cancel（核心回 canceled）。
     @discardableResult
+    /// 核心是否提供某个方法（core.hello 的 methods；桥接模式按 DevBridge 实现的算）。
+    public func supports(_ method: String) -> Bool {
+        if bridged { return false }
+        let ms = hello["methods"].stringArray
+        return ms.isEmpty || ms.contains(method)
+    }
+
     public func call(_ method: String, _ params: JSON = [:]) async throws -> JSON {
         if Task.isCancelled { throw CancellationError() }
         if bridged { return try await DevBridge.shared.call(method, params) }

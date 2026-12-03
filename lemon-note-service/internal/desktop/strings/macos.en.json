@@ -211,6 +211,7 @@
   "mac.page.saveFailed": "Save failed, retrying",
   "mac.page.savedOffline": "Saved locally, will upload when online",
   "mac.page.saving": "Saving…",
+  "mac.page.vaultConflict": "This page's file was changed outside the app while you were editing. The changes were merged; earlier versions are in page history.",
   "mac.page.words": "{n} words",
   "mac.palette.placeholder": "Type a command",
   "mac.panel.tags": "Tags",

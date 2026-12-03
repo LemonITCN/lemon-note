@@ -211,6 +211,7 @@
   "mac.page.saveFailed": "保存失败，正在重试",
   "mac.page.savedOffline": "已保存在本机，联网后上传",
   "mac.page.saving": "保存中…",
+  "mac.page.vaultConflict": "这个页面的文件在外部被改动，与这里的编辑同时发生，已自动合并。可在历史版本里查看合并前的内容。",
   "mac.page.words": "{n} 字",
   "mac.palette.placeholder": "输入命令",
   "mac.panel.tags": "标签",

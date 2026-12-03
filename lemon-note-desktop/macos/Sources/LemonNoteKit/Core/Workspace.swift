@@ -321,6 +321,13 @@ public final class Workspaces {
             self.syncChanged.emit(p)
             self.changed.emit()
         }
+        // 服务器连接状态（online | offline | auth_required）
+        c.on("server.state", owner: self) { [weak self] p in
+            guard let self, let i = self.items.firstIndex(where: { $0.id == p["ws"].str }) else { return }
+            self.items[i].needsLogin = p["state"].str == "auth_required"
+            self.items[i].raw["server_state"] = p["state"]
+            self.changed.emit()
+        }
         c.on("ws.external_change", owner: self) { [weak self] p in
             guard let self, p["ws"].str == self.activeID else { return }
             self.externalChange.emit(p)
@@ -365,7 +372,7 @@ public final class Workspaces {
     public func activate(_ id: String) async throws {
         guard !id.isEmpty else { return }
         if id != activeID {
-            for (ch, _) in subCount { _ = try? await Core.shared.call("ws.unsubscribe", ["ws": JSON(activeID), "channel": JSON(ch)]) }
+            for (ch, _) in subCount { await Self.channelCall(open: false, ws: activeID, ch) }
             subCount.removeAll()
         }
         activeID = id
@@ -387,7 +394,8 @@ public final class Workspaces {
 
     public func subscribe(_ channel: String) {
         subCount[channel, default: 0] += 1
-        if subCount[channel] == 1 { Task { _ = try? await Core.shared.call("ws.subscribe", ["ws": JSON(activeID), "channel": JSON(channel)]) } }
+        let w = activeID
+        if subCount[channel] == 1 { Task { await Self.channelCall(open: true, ws: w, channel) } }
     }
 
     public func unsubscribe(_ channel: String) {
@@ -395,14 +403,29 @@ public final class Workspaces {
         if n <= 1 {
             subCount[channel] = nil
             let w = activeID
-            Task { _ = try? await Core.shared.call("ws.unsubscribe", ["ws": JSON(w), "channel": JSON(channel)]) }
+            Task { await Self.channelCall(open: false, ws: w, channel) }
         } else { subCount[channel] = n - 1 }
     }
 
-    /// 经实时连接发消息（presence、client_tool_result）。
+    /// 页面频道：核心的 page.open / page.close（云端工作区订阅块直推与在线状态）；开发桥接用 ws.subscribe。
+    private static func channelCall(open: Bool, ws: String, _ channel: String) async {
+        if channel.hasPrefix("page:"), Core.shared.supports("page.open") {
+            _ = try? await Core.shared.call(open ? "page.open" : "page.close", ["ws": JSON(ws), "page": JSON(String(channel.dropFirst(5)))])
+        } else {
+            _ = try? await Core.shared.call(open ? "ws.subscribe" : "ws.unsubscribe", ["ws": JSON(ws), "channel": JSON(channel)])
+        }
+    }
+
+    /// 经实时连接发消息：在线状态走核心 presence.send；其余（开发桥接）走 ws.send。
     public func send(_ type: String, _ data: JSON) {
         let w = activeID
-        Task { _ = try? await Core.shared.call("ws.send", ["ws": JSON(w), "type": JSON(type), "data": data]) }
+        Task {
+            if type == "presence", Core.shared.supports("presence.send") {
+                _ = try? await Core.shared.call("presence.send", ["ws": JSON(w), "page": data["page"], "state": data["state"]])
+            } else {
+                _ = try? await Core.shared.call("ws.send", ["ws": JSON(w), "type": JSON(type), "data": data])
+            }
+        }
     }
 }
 
