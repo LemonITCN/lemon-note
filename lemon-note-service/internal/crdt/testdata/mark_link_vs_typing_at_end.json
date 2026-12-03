@@ -1,0 +1,70 @@
+{
+ "name": "加链接与在末尾输入",
+ "desc": "链接不扩展：末尾新输入的字不带链接。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "click here"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "click ",
+     {
+      "type": "text",
+      "text": "here",
+      "marks": [
+       {
+        "type": "link",
+        "attrs": {
+         "href": "https://x"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    10,
+    10,
+    "!"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "click ",
+   {
+    "type": "text",
+    "text": "here",
+    "marks": [
+     {
+      "type": "link",
+      "attrs": {
+       "href": "https://x"
+      }
+     }
+    ]
+   },
+   "!"
+  ]
+ }
+}

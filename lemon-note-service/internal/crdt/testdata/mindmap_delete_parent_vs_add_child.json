@@ -1,0 +1,92 @@
+{
+ "name": "思维导图删父节点同时有人给它加子节点",
+ "desc": "父节点删除，新子节点挂到根下，不丢。",
+ "base": {
+  "type": "mindmap",
+  "attrs": {
+   "data": {
+    "layout": "logicalStructure",
+    "root": {
+     "id": "r",
+     "text": "center",
+     "children": [
+      {
+       "id": "c1",
+       "text": "one",
+       "children": []
+      }
+     ]
+    }
+   },
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "mindmap",
+    "attrs": {
+     "data": {
+      "layout": "logicalStructure",
+      "root": {
+       "id": "r",
+       "text": "center",
+       "children": []
+      }
+     },
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "mindmap",
+    "attrs": {
+     "data": {
+      "layout": "logicalStructure",
+      "root": {
+       "id": "r",
+       "text": "center",
+       "children": [
+        {
+         "id": "c1",
+         "text": "one",
+         "children": [
+          {
+           "id": "c2",
+           "text": "two",
+           "children": []
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "mindmap",
+  "attrs": {
+   "data": {
+    "layout": "logicalStructure",
+    "root": {
+     "id": "r",
+     "text": "center",
+     "children": [
+      {
+       "id": "c2",
+       "text": "two",
+       "children": []
+      }
+     ]
+    }
+   },
+   "id": "b1"
+  }
+ }
+}

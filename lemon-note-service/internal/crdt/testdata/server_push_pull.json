@@ -1,0 +1,63 @@
+{
+ "name": "两客户端经服务器推送拉取",
+ "desc": "",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "ab"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    2,
+    2,
+    "c"
+   ]
+  },
+  {
+   "r": "a",
+   "push": true
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    0,
+    0,
+    "0"
+   ]
+  },
+  {
+   "r": "b",
+   "push": true
+  },
+  {
+   "r": "a",
+   "push": true
+  },
+  {
+   "r": "a",
+   "text": [
+    0,
+    4,
+    4,
+    "d"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "0abcd"
+  ]
+ }
+}

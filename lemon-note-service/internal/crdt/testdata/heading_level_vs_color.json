@@ -1,0 +1,54 @@
+{
+ "name": "改标题级别与改颜色",
+ "desc": "不同属性键互不影响。",
+ "base": {
+  "type": "heading",
+  "attrs": {
+   "level": 1,
+   "id": "b1"
+  },
+  "content": [
+   "t"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "heading",
+    "attrs": {
+     "level": 2,
+     "id": "b1"
+    },
+    "content": [
+     "t"
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "heading",
+    "attrs": {
+     "level": 1,
+     "color": "red",
+     "id": "b1"
+    },
+    "content": [
+     "t"
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "heading",
+  "attrs": {
+   "level": 2,
+   "color": "red",
+   "id": "b1"
+  },
+  "content": [
+   "t"
+  ]
+ }
+}

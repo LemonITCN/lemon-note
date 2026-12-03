@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/linkindex"
 	"log/slog"
 	"sort"
 	"strings"
@@ -36,6 +37,8 @@ type Services struct {
 	DB any
 	// Comments 评论模块（可选）
 	Comments any
+	// Links 链接与标签索引（可选，desktop.md §13.2）
+	Links *linkindex.Index
 }
 
 // ReadTracker 记录本会话读过哪些页面、读时的版本号（先读后改检查用）。

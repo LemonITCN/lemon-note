@@ -159,6 +159,12 @@ func init() {
 			if off < 1 {
 				off = 1
 			}
+			if p.DatabaseID == nil && p.Kind == model.KindPage {
+				if fm := lnmd.RenderFrontMatter(lnmd.ParseProps(p.Props)); fm != "" {
+					// 页面属性（§13.1）：写成 front matter，用 update_page 的 props 修改
+					b.WriteString("页面属性（front matter，用 update_page 的 props 修改）：\n" + fm + "\n")
+				}
+			}
 			if md == "" {
 				b.WriteString("（正文为空）")
 			} else if total <= limit && off == 1 {
@@ -367,18 +373,20 @@ func init() {
 				"content":        str("增强 Markdown 正文（可选）"),
 				"after_id":       str("插在哪个兄弟页面之后（可选，默认末尾）"),
 				"link_in_parent": boolean("是否在上级正文里加子页面链接（默认 true）"),
+				"props":          map[string]any{"type": "object", "description": "页面属性（可选）：{名称: 值}，tags / aliases 为字符串数组；content 开头的 YAML front matter 也会作为属性"},
 			}, "title"), "要新建的页面"),
 		}, "pages"),
 		Handler: func(env *Env, args json.RawMessage) (*Result, error) {
 			var in struct {
 				Pages []struct {
-					ParentID string `json:"parent_id"`
-					SpaceID  string `json:"space_id"`
-					Title    string `json:"title"`
-					Icon     string `json:"icon"`
-					Content  string `json:"content"`
-					AfterID  string `json:"after_id"`
-					Link     *bool  `json:"link_in_parent"`
+					ParentID string                     `json:"parent_id"`
+					SpaceID  string                     `json:"space_id"`
+					Title    string                     `json:"title"`
+					Icon     string                     `json:"icon"`
+					Content  string                     `json:"content"`
+					AfterID  string                     `json:"after_id"`
+					Link     *bool                      `json:"link_in_parent"`
+					Props    map[string]json.RawMessage `json:"props"`
 				} `json:"pages"`
 			}
 			if err := bind(args, &in); err != nil {
@@ -409,8 +417,23 @@ func init() {
 					}
 				}
 				var blocks []pages.BlockDoc
-				if strings.TrimSpace(pg.Content) != "" {
-					nodes, err := lnmd.Parse(pg.Content)
+				content := pg.Content
+				var props map[string]lnmd.Prop
+				if fmProps, _, body, ok := lnmd.SplitFrontMatter(content); ok {
+					props, content = fmProps, body
+				}
+				if len(pg.Props) > 0 {
+					var err error
+					if props, err = pages.NormalizePageProps(pg.Props, props); err != nil {
+						return nil, fail("「%s」的属性不对：%v", pg.Title, err)
+					}
+				}
+				var propsJSON json.RawMessage
+				if len(props) > 0 {
+					propsJSON = json.RawMessage(lnmd.PropsJSON(props))
+				}
+				if strings.TrimSpace(content) != "" {
+					nodes, err := lnmd.Parse(content)
 					if err != nil {
 						return nil, fail("「%s」的 Markdown 无法解析：%v", pg.Title, err)
 					}
@@ -421,7 +444,7 @@ func init() {
 				var newID string
 				_, err := env.Svc.Store.Write(env.Ctx, env.User.ID, func(tx *store.Tx) error {
 					tx.SetOrigin(env.Origin)
-					p, err := env.Svc.Pages.CreateTx(tx, env.User.ID, pages.CreateInput{SpaceID: spaceID, ParentID: pg.ParentID, Title: pg.Title, Icon: pg.Icon, AfterID: pg.AfterID, Blocks: blocks})
+					p, err := env.Svc.Pages.CreateTx(tx, env.User.ID, pages.CreateInput{SpaceID: spaceID, ParentID: pg.ParentID, Title: pg.Title, Icon: pg.Icon, AfterID: pg.AfterID, Blocks: blocks, Props: propsJSON})
 					if err != nil {
 						return err
 					}

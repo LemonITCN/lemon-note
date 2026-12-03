@@ -2,6 +2,7 @@ package crdt
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -293,9 +294,9 @@ func (d *Doc) encodeBody(kind int, p *payload, genesis uint64) []byte {
 	writeRuns(p.pending)
 	// 删除：同副本连续 lamport、同 delS 合成一段。
 	type drun struct {
-		id    eid
-		n     uint64
-		delS  uint64
+		id   eid
+		n    uint64
+		delS uint64
 	}
 	var dr []drun
 	for _, x := range p.dels {
@@ -534,6 +535,10 @@ func decodeBytes(data []byte) (*decoded, error) {
 			case kInl:
 				typ := r.str()
 				attrs := r.str()
+				if !validObjOrEmpty(attrs) || typ == "" {
+					r.err = errCorrupt
+					return nil
+				}
 				list = append(list, &elem{id: id, origin: origin, kind: kInl, inl: &inlVal{typ: typ, attrs: attrs}, s: s})
 			case kMk:
 				list = append(list, &elem{id: id, origin: origin, kind: kMk, s: s})
@@ -573,6 +578,9 @@ func decodeBytes(data []byte) (*decoded, error) {
 		if !f.end.end {
 			f.end.e = r.id()
 		}
+		if !validObjOrEmpty(f.attrs) || f.id.zero() || f.start.e.zero() || f.key == "" || f.mtype == "" {
+			r.err = errCorrupt
+		}
 		out.p.fmts = append(out.p.fmts, f)
 	}
 	for n := r.count(); n > 0 && r.err == nil; n-- {
@@ -591,6 +599,12 @@ func decodeBytes(data []byte) (*decoded, error) {
 				}
 			} else {
 				wr.val = r.str()
+				if !json.Valid([]byte(wr.val)) {
+					r.err = errCorrupt
+				}
+			}
+			if wr.id.zero() {
+				r.err = errCorrupt
 			}
 			out.p.writes = append(out.p.writes, ownedWrite{owner, field, wr})
 		}
@@ -692,4 +706,12 @@ func (d *Doc) genesisHash() uint64 {
 	h := fnv.New64a()
 	h.Write(d.encodeBody(encDoc, d.fullPayload(), 0))
 	return h.Sum64()
+}
+
+func validObjOrEmpty(s string) bool {
+	if s == "" {
+		return true
+	}
+	var m map[string]json.RawMessage
+	return json.Unmarshal([]byte(s), &m) == nil
 }
