@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+# 核心 aar 由 scripts/build-core-aar.sh 生成，不进仓库
+app/libs/*.aar
+app/libs/*.jar
