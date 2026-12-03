@@ -42,8 +42,8 @@ const (
 	installInstaller = "installer"  // Windows：安装程序装的
 	installPortable  = "portable"   // Windows：免安装 zip 解压的
 	installDeb       = "deb"        // Linux：deb 包
-	installRPM       = "rpm"        // Linux：rpm 包（目前不发布，不能在线升级）
-	installTarball   = "tarball"    // Linux：解压版（目前不发布，不能在线升级）
+	installRPM       = "rpm"        // Linux：rpm 包（给出包管理器命令）
+	installTarball   = "tarball"    // Linux：tar.gz 解压版（整目录替换）
 	installAppImage  = "appimage"   // Linux：AppImage
 )
 
@@ -117,6 +117,7 @@ type updater struct {
 	downloading atomic.Bool
 	applying    atomic.Bool
 	last        *updateResult // 启动时读到的上次结果
+	checkedBeta bool          // 上次查询用的是不是 beta 通道
 }
 
 func newUpdater(c *Core) *updater {
@@ -223,8 +224,21 @@ func (c *Core) installKind() string {
 }
 
 func (c *Core) checkUpdateEnabled() bool {
+	if c.updateChannel() == "off" {
+		return false
+	}
 	v, ok := c.client.get("check_update").(bool)
 	return !ok || v
+}
+
+// updateChannel 客户端设置 update_channel：stable（默认，只看正式版）| beta（预发布版也算）| off（不自动检查，
+// 用户点「检查更新」时仍按正式版查）。
+func (c *Core) updateChannel() string {
+	switch v, _ := c.client.get("update_channel").(string); v {
+	case "beta", "off":
+		return v
+	}
+	return "stable"
 }
 
 // ---------- 安装包与安装位置 ----------
@@ -249,19 +263,26 @@ func updatePackageName(kind, ver, goarch string) string {
 	if ver == "" || (goarch != "amd64" && goarch != "arm64") {
 		return ""
 	}
+	// 原生客户端的资产一律 LemonNote-Desktop-<版本>-<平台>-<架构>.<扩展名>（§16；Wails 托盘版服务端的 LemonNote-<版本>-… 不是它）
+	win, lin := map[string]string{"amd64": "x64", "arm64": "arm64"}[goarch], map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[goarch]
+	p := "LemonNote-Desktop-" + ver + "-"
 	switch kind {
 	case installAppBundle:
-		return "LemonNote-" + ver + "-macos-universal.dmg"
+		return p + "macos-universal.dmg"
 	case installInstaller:
-		return "LemonNote-" + ver + "-windows-" + goarch + "-setup.exe"
+		return p + "windows-" + win + "-setup.exe"
 	case installPortable:
-		return "LemonNote-" + ver + "-windows-" + goarch + ".zip"
+		return p + "windows-" + win + "-portable.zip"
 	case installDeb:
-		return "lemon-note_" + ver + "_" + goarch + ".deb"
+		return p + "linux-" + lin + ".deb"
+	case installRPM:
+		return p + "linux-" + lin + ".rpm"
+	case installTarball:
+		return p + "linux-" + lin + ".tar.gz"
 	case installAppImage:
-		return "LemonNote-" + ver + "-linux-" + goarch + ".AppImage"
+		return p + "linux-" + lin + ".AppImage"
 	}
-	return "" // rpm、tarball：目前不发布
+	return ""
 }
 
 // installPlan 这台电脑怎么在线安装。
@@ -287,9 +308,6 @@ func (u *updater) plan(ver string) installPlan {
 		return p
 	case !kindFits(kind, u.o.GOOS):
 		p.reason = fmt.Sprintf("安装方式 %s 与系统不符", kind)
-		return p
-	case kind == installRPM || kind == installTarball:
-		p.reason = fmt.Sprintf("Lemon Note 没有发布 %s 格式的安装包，不能在线升级，请到官网下载", kind)
 		return p
 	}
 	p.asset = updatePackageName(kind, ver, u.o.GOARCH)
@@ -341,6 +359,13 @@ func (u *updater) locate(kind string) (target, relaunch, core string, err error)
 		ui := filepath.Join(dir, uiProgName+".exe")
 		if st, err := os.Stat(ui); err != nil || !st.Mode().IsRegular() {
 			return "", "", "", fmt.Errorf("程序目录里没有 %s.exe（开发版不能在线升级）", uiProgName)
+		}
+		return dir, ui, "", nil
+	case installTarball:
+		// 解压版：界面程序与核心在同一个目录（tar.gz 里的顶层目录），整目录替换
+		ui := filepath.Join(dir, uiProgName)
+		if st, err := os.Stat(ui); err != nil || !st.Mode().IsRegular() {
+			return "", "", "", fmt.Errorf("程序目录里没有 %s（开发版不能在线升级）", uiProgName)
 		}
 		return dir, ui, "", nil
 	case installAppImage:
@@ -403,8 +428,12 @@ func (c *Core) mUpdateCheck(ctx context.Context, p json.RawMessage) (any, error)
 func (u *updater) check(ctx context.Context, refresh bool) error {
 	u.checkMu.Lock()
 	defer u.checkMu.Unlock()
+	beta := u.c.updateChannel() == "beta"
 	u.mu.Lock()
 	at, cerr := u.checkedAt, u.checkErr
+	if u.checkedBeta != beta {
+		at = time.Time{} // 换了通道：上次的结果不算
+	}
 	u.mu.Unlock()
 	need := false
 	if refresh {
@@ -420,13 +449,13 @@ func (u *updater) check(ctx context.Context, refresh bool) error {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	rel, err := (&selfupdate.Updater{APIURL: u.o.APIURL, Client: u.o.Client}).Check(cctx)
+	rel, err := (&selfupdate.Updater{APIURL: u.o.APIURL, Client: u.o.Client, Beta: beta}).Check(cctx)
 	if ctx.Err() != nil {
 		// 界面取消了：不算一次查询
 		return toRPCError(ctx.Err())
 	}
 	u.mu.Lock()
-	u.checkedAt = time.Now()
+	u.checkedAt, u.checkedBeta = time.Now(), beta
 	if err != nil {
 		u.checkErr = err.Error()
 	} else {
