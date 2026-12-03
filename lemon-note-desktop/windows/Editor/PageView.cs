@@ -400,9 +400,9 @@ internal sealed class PageView : Grid, ITabView
         if (cover.StartsWith("gradient:", StringComparison.Ordinal) || cover.StartsWith("#", StringComparison.Ordinal))
         {
             var n = cover.StartsWith("gradient:", StringComparison.Ordinal) && int.TryParse(cover.Substring(9), out var gi) ? gi : 1;
-            var pairs = new[] { ("#ffd89b", "#19547b"), ("#a1c4fd", "#c2e9fb"), ("#fbc2eb", "#a6c1ee"), ("#d4fc79", "#96e6a1"), ("#ff9a9e", "#fecfef"), ("#667eea", "#764ba2") };
+            var pairs = new[] { ("#f6d365", "#fda085"), ("#a1c4fd", "#c2e9fb"), ("#d4fc79", "#96e6a1"), ("#e0c3fc", "#8ec5fc"), ("#fbc2eb", "#a6c1ee"), ("#434343", "#000000"), ("#89f7fe", "#66a6ff"), ("#fdfbfb", "#ebedee") };
             var (c1, c2) = pairs[(Math.Max(1, n) - 1) % pairs.Length];
-            host.Background = cover.StartsWith("#", StringComparison.Ordinal) ? Theme.BrushOf(Colors2.Parse(cover)) : new LinearGradientBrush(Colors2.Parse(c1), Colors2.Parse(c2), 30);
+            host.Background = cover.StartsWith("#", StringComparison.Ordinal) ? Theme.BrushOf(Colors2.Parse(cover)) : new LinearGradientBrush(Colors2.Parse(c1), Colors2.Parse(c2), 30) { MappingMode = BrushMappingMode.RelativeToBoundingBox };
         }
         else
         {

@@ -7,6 +7,8 @@ internal sealed class KnownBlock
     public long Seq;
     public string Position = "";
     public string Json = "";
+    /// <summary>上次确认的块内容（put 时作为合并基准 base_data 带上，§9.7：没有基准时后台刚合并进来的别人的字会被当成删掉）</summary>
+    public JObj? Data;
 }
 
 /// <summary>
@@ -35,6 +37,7 @@ internal sealed class BlockLedger
             Seq = b.Long("seq"),
             Position = b.Str("position"),
             Json = Json.Canonical(b["data"]),
+            Data = (b["data"] as JObj)?.Clone(),
         };
     }
 
@@ -102,8 +105,9 @@ internal sealed class BlockLedger
             var cj = Json.Canonical(n);
             Known.TryGetValue(id, out var k);
             if (k != null && k.Json == cj && k.Position == positions[i]) continue;
-            var op = Json.O("op", "put", "id", id, "type", n.Str("type"), "data", n, "position", positions[i], "base_version", k?.Version ?? 0);
+            var op = Json.O("op", "put", "id", id, "type", n.Str("type"), "data", n.Clone(), "position", positions[i], "base_version", k?.Version ?? 0);
             if (k != null && k.Seq > 0) op["base_seq"] = k.Seq;
+            if (k?.Data != null) op["base_data"] = k.Data;
             op["$json"] = cj;
             ops.Add(op);
         }
@@ -150,16 +154,18 @@ internal sealed class BlockLedger
                 continue;
             }
             var json = op.Str("$json");
+            var confirmed = op["data"] as JObj;
             if (r["data"] is JObj data)
             {
                 var dj = Json.Canonical(data);
+                confirmed = data;
                 if (dj != json)
                 {
                     json = dj;
                     merged.Add(data);
                 }
             }
-            Known[id] = new KnownBlock { Version = r.Long("version"), Seq = r.Long("seq", Known.TryGetValue(id, out var old) ? old.Seq : 0), Position = op.Str("position"), Json = json };
+            Known[id] = new KnownBlock { Version = r.Long("version"), Seq = r.Long("seq", Known.TryGetValue(id, out var old) ? old.Seq : 0), Position = op.Str("position"), Json = json, Data = confirmed?.Clone() };
         }
         return merged;
     }

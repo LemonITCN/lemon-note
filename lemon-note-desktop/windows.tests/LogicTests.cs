@@ -130,6 +130,8 @@ public class BlockLedgerTests
         Assert.Equal("a0", op.Str("position"));
         Assert.Equal(3, op.Int("base_version"));
         Assert.Equal(17, op.Int("base_seq"));
+        // 合并基准：上次确认的内容（§9.7 base_data）
+        Assert.Equal("x", Leaves.PlainText(op.Obj("base_data")!));
         Assert.False(BlockLedger.Wire(ops).Objs().First().Has("$json"));
     }
 
@@ -166,6 +168,7 @@ public class BlockLedgerTests
         Assert.False(conflict);
         Assert.Single(merged);
         Assert.False(l.IsDirty(P("a", "xyz")));
+        Assert.Equal("xyz", Leaves.PlainText(l.Known["a"].Data!));
         Assert.Equal(9, l.Known["a"].Seq);
     }
 }
