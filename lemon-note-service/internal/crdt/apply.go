@@ -330,17 +330,14 @@ func needRealize(lf *tLeaf, base *vleaf, hasInserted bool) bool {
 	if hasInserted || lf.data != nil || len(lf.attrs) > 0 || lf.typ != base.node.typ {
 		return true
 	}
-	var chain []eid
-	for p := base.node.parent; p != nil && !p.isRoot; p = p.parent {
+	var bp []eid
+	if p := base.node.parent; p != nil && !p.isRoot {
 		if p.key.zero() {
 			return true
 		}
-		chain = append(chain, p.key)
+		bp = []eid{p.key}
 	}
-	for i, j := 0, len(chain)-1; i < j; i, j = i+1, j-1 {
-		chain[i], chain[j] = chain[j], chain[i]
-	}
-	return !samePath(chain, lf.path())
+	return !samePath(bp, lf.path())
 }
 
 // inheritedAt 返回插在基准元素 o 后面的新字会带上的格式。
@@ -450,15 +447,19 @@ func (d *Doc) assignContainers(b *batch, t *target) {
 	}
 }
 
+// path 返回叶子标记要写的 p 字段：直接父容器（根下为空）。
 func (lf *tLeaf) path() []eid {
-	var p []eid
-	for c := lf.parent; c != nil; c = c.parent {
-		p = append(p, c.key)
+	if lf.parent == nil {
+		return nil
 	}
-	for i, j := 0, len(p)-1; i < j; i, j = i+1, j-1 {
-		p[i], p[j] = p[j], p[i]
+	return []eid{lf.parent.key}
+}
+
+func (c *tCont) path() []eid {
+	if c.parent == nil {
+		return nil
 	}
-	return p
+	return []eid{c.parent.key}
 }
 
 func samePath(a, b []eid) bool {
@@ -575,12 +576,17 @@ func (d *Doc) writeLeaf(b *batch, cut uint64, t *target, lf *tLeaf) {
 func (d *Doc) writeContainer(b *batch, cut uint64, c *tCont) {
 	var baseType string
 	var baseAttrs map[string]string
+	var basePath []eid
 	if !c.fresh {
 		baseType, _ = d.containerType(c.key, cut)
 		baseAttrs = d.attrsAt(c.key, cut)
+		basePath = d.pathAt(c.key, cut)
 	}
 	if baseType != c.typ {
 		b.setJSON(c.key, fType, canonValue(c.typ))
+	}
+	if want := c.path(); !samePath(basePath, want) && !(c.fresh && len(want) == 0) {
+		b.setPath(c.key, want)
 	}
 	b.writeAttrs(c.key, baseAttrs, c.attrs, false)
 }
