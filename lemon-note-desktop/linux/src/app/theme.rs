@@ -29,6 +29,13 @@ thread_local! {
     static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
     static LISTENERS: RefCell<Vec<Rc<dyn Fn() -> bool>>> = const { RefCell::new(Vec::new()) };
     static PROXY: RefCell<Option<gio::DBusProxy>> = const { RefCell::new(None) };
+    /// 深浅色变了时调用（应用层设置：先 core.set_theme、取新调色板，再重载样式并通知重绘）；没设置时直接重载并通知
+    static THEME_HOOK: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// 设置深浅色变化的处理（启动握手完成后由应用层调用一次）。
+pub fn set_theme_hook(f: impl Fn() + 'static) {
+    THEME_HOOK.with(|h| *h.borrow_mut() = Some(Rc::new(f)));
 }
 
 pub const ZOOM_LEVELS: [f64; 10] = [0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
@@ -163,8 +170,15 @@ pub fn apply_mode(mode: &str) {
     }
     let changed = DARK.with(|d| d.replace(dark)) != dark;
     if changed {
-        reload_css();
-        fire();
+        // 不能在新调色板到之前就通知重绘：重内容会拿旧调色板的颜色（例如公式的 color）按新主题请求，
+        // 浅色页面里画出深色主题的字。有钩子时由钩子在 core.set_theme + core.palette 之后再重载与通知。
+        match THEME_HOOK.with(|h| h.borrow().clone()) {
+            Some(h) => h(),
+            None => {
+                reload_css();
+                fire();
+            }
+        }
     }
 }
 

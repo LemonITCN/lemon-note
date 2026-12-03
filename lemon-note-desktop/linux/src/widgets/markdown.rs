@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 use crate::core::ctx::ctx;
 use crate::core::rpc::call;
-use crate::core::{palette, tr, utf16};
+use crate::core::{palette, tr};
 use crate::widgets::util;
 
 pub struct MarkdownView {
@@ -529,31 +529,6 @@ pub fn code_block(text: &str, lang: &str) -> gtk::Box {
 
 /// 把 `[[开始, 长度, 类别]]`（UTF-16）着色到缓冲区上。
 pub fn apply_tokens(buf: &gtk::TextBuffer, text: &str, tokens: &Value) {
-    let table = buf.tag_table();
-    let total = buf.char_count();
-    let mut tags: std::collections::HashMap<String, gtk::TextTag> = std::collections::HashMap::new();
-    for tk in tokens.as_array().into_iter().flatten() {
-        let Some(a) = tk.as_array() else { continue };
-        let s = a.first().and_then(Value::as_u64).unwrap_or(0) as usize;
-        let l = a.get(1).and_then(Value::as_u64).unwrap_or(0) as usize;
-        let kind = a.get(2).and_then(Value::as_str).unwrap_or("");
-        let Some(c) = palette::try_color(&format!("syntax.{kind}")) else { continue };
-        let tag = tags
-            .entry(kind.to_string())
-            .or_insert_with(|| {
-                let t = gtk::TextTag::new(None);
-                t.set_foreground_rgba(Some(&c));
-                if kind == "comment" {
-                    t.set_style(pango::Style::Italic);
-                }
-                table.add(&t);
-                t
-            })
-            .clone();
-        let cs = utf16::u16_to_char(text, s) as i32;
-        let ce = (utf16::u16_to_char(text, s + l) as i32).min(total);
-        if cs < ce {
-            buf.apply_tag(&tag, &buf.iter_at_offset(cs), &buf.iter_at_offset(ce));
-        }
-    }
+    // 与代码块同一套 syn-* 标签：换主题时颜色跟着调色板变
+    crate::features::heavy::apply_tokens(buf, text, tokens);
 }

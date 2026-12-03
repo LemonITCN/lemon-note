@@ -746,6 +746,12 @@ pub fn database_view_with(ws: &str, db: &str, view_id: &str, editable: bool, ful
             }
         });
     }
+    // 图表视图的绘制指令按主题出：深浅色变了重画（表格等其余视图走样式表，自动跟着变）
+    crate::features::heavy::on_theme_change(&v, |v| {
+        if v.db.view_type() == "chart" {
+            v.render();
+        }
+    });
     v.render();
     d.load();
     // 界面结构挂在根控件上：根控件释放时一起释放（结构只弱引用根控件）

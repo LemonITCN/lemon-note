@@ -1223,6 +1223,7 @@ Selection（偏移一律 UTF-16）：
 - 图谱：用 `graph.get` 的坐标与颜色，标题按节点的 `label_zoom` 显示（缩放 ≥ 它才画，0 总是画）；核心没有布局（`laid_out: false` 或节点都在一点）时界面先做一次简单力导向兜底，老核心没有 `label_zoom` 时按缩放 > 0.7 或节点少于 60 个显示。白板工具与「适应窗口」用 `wb:*`、`view:fit` 图标。
 - 重内容：`render.*`、`mindmap.edit`、`whiteboard.hit / edit`、`code.tokens` 回 `not_implemented` 或未知方法时显示源码与占位；Scene 认 `t` / `k` 两种类型键、SVG 路径字符串 `d`、`glyph` + 场景字形表、`image`。块公式按场景自然宽度居中显示。
 - 图标：`core.icons` 的部件线宽取部件 `sw`，没有时取图标级 `sw`，再没有用 1.6。
+- 换深浅色（手动或跟随系统门户）、强调色：先 `core.set_theme`、再 `core.palette`，到了以后才重载样式并通知各视图重画（连续切换只认最后一次）；重内容请求都带当前 `theme`（图谱另带 `accent`），公式等颜色参数取新调色板；界面侧不缓存绘制指令，代码着色标签随调色板改色。启动时设置里的主题与握手时报的系统深浅色不同，握手后补一次 `core.set_theme`。自测核对深色→浅色→深色→浅色每次的调色板与重内容文字颜色。
 - 文件预览：图片按显示尺寸解码；PDF 运行时 `dlopen("libpoppler-glib.so.8")`（可选依赖，只渲染可见页），没有时只给「用默认程序打开」；音视频用 `GtkVideo` + `GtkMediaFile`（GStreamer 媒体后端可选）。
 
 内存（§14.8）

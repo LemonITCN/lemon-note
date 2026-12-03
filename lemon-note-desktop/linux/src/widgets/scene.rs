@@ -1022,6 +1022,36 @@ type ActFn = Rc<dyn Fn(Value)>;
 type CamFn = Rc<dyn Fn(Value)>;
 type NodeFn = Rc<dyn Fn(&str, f64, f64, bool)>;
 
+thread_local! {
+    /// 存活的 SceneView（弱引用），只给自测抽查颜色用
+    static LIVE: RefCell<Vec<std::rc::Weak<SceneView>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// 自测用：当前显示中的场景里文字与公式字形的颜色（`(kind, 颜色)`，kind 为 text / glyph）。
+pub fn live_text_colors() -> Vec<(&'static str, gdk::RGBA)> {
+    fn walk(items: &[Item], out: &mut Vec<(&'static str, gdk::RGBA)>) {
+        for it in items {
+            match it {
+                Item::Text { color, .. } => out.push(("text", *color)),
+                Item::Glyph { fill, .. } => out.push(("glyph", *fill)),
+                Item::Group { items, .. } => walk(items, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let views: Vec<Rc<SceneView>> = LIVE.with(|l| l.borrow().iter().filter_map(|w| w.upgrade()).collect());
+    for v in views {
+        if !v.area.is_mapped() {
+            continue;
+        }
+        if let Some(s) = v.scene.borrow().as_ref() {
+            walk(&s.items, &mut out);
+        }
+    }
+    out
+}
+
 pub struct SceneView {
     pub area: gtk::DrawingArea,
     scene: RefCell<Option<Rc<Scene>>>,
@@ -1090,6 +1120,11 @@ impl SceneView {
             _t: crate::core::rescount::Tracker::new("scene"),
         });
         v.me.replace(Rc::downgrade(&v));
+        LIVE.with(|l| {
+            let mut l = l.borrow_mut();
+            l.retain(|w| w.strong_count() > 0);
+            l.push(Rc::downgrade(&v));
+        });
         {
             let w = Rc::downgrade(&v);
             v.area.set_draw_func(move |_, cr, width, height| {

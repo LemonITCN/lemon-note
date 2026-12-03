@@ -164,8 +164,31 @@ pub fn highlight(buf: &gtk::TextBuffer, lang: &str) {
     });
 }
 
+/// 换主题后把缓冲区里 syn-* 标签的颜色改成新调色板的（每个缓冲区只登记一次，缓冲区释放后自动退订）。
+fn follow_theme(buf: &gtk::TextBuffer) {
+    const KEY: &str = "ln-syntax-follow";
+    unsafe {
+        if buf.data::<bool>(KEY).is_some() {
+            return;
+        }
+        buf.set_data(KEY, true);
+    }
+    let w = buf.downgrade();
+    crate::app::theme::on_change(move || {
+        let Some(buf) = w.upgrade() else { return false };
+        let table = buf.tag_table();
+        for k in SYNTAX {
+            if let Some(t) = table.lookup(&format!("syn-{k}")) {
+                t.set_foreground_rgba(Some(&palette::color(&format!("syntax.{k}"))));
+            }
+        }
+        true
+    });
+}
+
 /// 套着色结果（先去掉旧的 syn-* 标签）。
 pub fn apply_tokens(buf: &gtk::TextBuffer, text: &str, tokens: &Value) {
+    follow_theme(buf);
     let table = buf.tag_table();
     for k in SYNTAX {
         let name = format!("syn-{k}");
