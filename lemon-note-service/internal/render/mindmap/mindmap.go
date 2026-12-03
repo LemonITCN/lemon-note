@@ -753,4 +753,6 @@ func countAll(n *node) int {
 }
 
 // String 用于调试。
-func (n *node) String() string { return fmt.Sprintf("%s(%.0f,%.0f %.0fx%.0f)", n.text, n.x, n.y, n.w, n.h) }
+func (n *node) String() string {
+	return fmt.Sprintf("%s(%.0f,%.0f %.0fx%.0f)", n.text, n.x, n.y, n.w, n.h)
+}
