@@ -1144,6 +1144,13 @@ impl PageView {
         }
     }
 
+    /// 滚到页面的某个比例处（0 顶部，1 底部）；自测截图用。
+    pub fn scroll_fraction(&self, f: f64) {
+        let adj = self.scroller.vadjustment();
+        let max = (adj.upper() - adj.page_size()).max(0.0);
+        adj.set_value(max * f.clamp(0.0, 1.0));
+    }
+
     /// 外部编辑器改了这个页面的文件：已读回，重新加载并提示（§4.2 `ws.external_change`）。
     pub fn on_external_change(self: &Rc<Self>) {
         let dirty = self.editor.borrow().as_ref().map(|e| e.dirty()).unwrap_or(false);

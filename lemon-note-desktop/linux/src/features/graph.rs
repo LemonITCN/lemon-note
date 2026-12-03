@@ -101,6 +101,8 @@ impl GraphCanvas {
         area.add_css_class("ln-canvas");
         let status = util::muted("");
         status.add_css_class("ln-small");
+        status.set_wrap(false);
+        status.set_single_line_mode(true);
         let g = Rc::new(GraphCanvas {
             area,
             scope: scope.to_string(),

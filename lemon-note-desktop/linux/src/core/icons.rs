@@ -107,13 +107,15 @@ pub fn load(resp: &Value) {
                 parts: Vec::new(),
                 color: v.get("color").and_then(Value::as_str).and_then(crate::core::palette::parse),
             };
+            // 线宽：部件自己的 sw 优先，否则用图标级的 sw（Lucide 与文件类型图标是 2）
+            let icon_sw = v.get("sw").and_then(Value::as_f64);
             for p in v.get("parts").and_then(Value::as_array).into_iter().flatten() {
                 def.parts.push(Part {
                     cmds: parse_cmds(p.get("d").unwrap_or(&Value::Null)),
                     stroke: p.get("stroke").and_then(Value::as_bool).unwrap_or(false),
                     fill: p.get("fill").and_then(Value::as_bool).unwrap_or(false),
                     color: p.get("color").and_then(Value::as_str).and_then(crate::core::palette::parse),
-                    width: p.get("sw").or_else(|| p.get("width")).and_then(Value::as_f64),
+                    width: p.get("sw").or_else(|| p.get("width")).and_then(Value::as_f64).or(icon_sw),
                     opacity: p.get("opacity").and_then(Value::as_f64).filter(|o| *o > 0.0).unwrap_or(1.0).min(1.0),
                     dash: p.get("dash").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default(),
                 });

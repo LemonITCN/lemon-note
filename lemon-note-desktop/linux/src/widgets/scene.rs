@@ -1282,7 +1282,12 @@ impl SceneView {
         if self.area.content_height() != h {
             self.area.set_content_height(h);
         }
-        self.area.set_content_width(1);
+        // 明确设成不横向撑开的（居中的块公式）按场景自然宽度占位；其余给 1，由父控件分配宽度后按宽度缩放
+        let natural = self.area.is_hexpand_set() && !self.area.hexpands();
+        let cw = if natural { s.w.ceil().max(1.0) as i32 } else { 1 };
+        if self.area.content_width() != cw {
+            self.area.set_content_width(cw);
+        }
     }
 
     pub fn connect_act(&self, f: impl Fn(Value) + 'static) {

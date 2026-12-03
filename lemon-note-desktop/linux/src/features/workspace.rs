@@ -817,7 +817,7 @@ pub async fn login_flow(ws: &str, username: &str) -> bool {
         err.set_visible(false);
         ok.set_sensitive(false);
         let r = match stage.as_str() {
-            "password" => call("server.login", json!({"ws": ws, "username": user.text().trim(), "password": pass.text().to_string()})).await,
+            "password" => call("server.login", json!({"ws": ws, "username": user.text().trim(), "password": pass.text().to_string(), "device_name": glib::host_name().to_string()})).await,
             "totp" => call("server.mfa", json!({"ws": ws, "code": code.text().trim()})).await,
             "totp_setup" => call("server.totp_confirm", json!({"ws": ws, "code": scode.text().trim()})).await,
             "recovery" => Ok(json!({"stage": "done"})),

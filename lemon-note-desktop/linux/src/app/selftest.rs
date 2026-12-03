@@ -353,6 +353,13 @@ pub async fn run(m: Rc<MainWindow>, out: PathBuf, data: PathBuf, vault: Option<P
             rep.check("edit_smoke", r);
         }
         rep.shot("02-page-edited", &m.window).await;
+        // 页面后半段：重内容（公式、Mermaid）由核心公共引擎绘制
+        if let Some(p) = m.workbench.active_page() {
+            p.scroll_fraction(1.0);
+            wait_until(3, || false).await;
+            rep.shot("02b-page-heavy", &m.window).await;
+            p.scroll_fraction(0.0);
+        }
         if !flag("LN_SKIP_RIGHT") {
             m.show_right("outline");
             rep.shot("03-right-outline", &m.window).await;
@@ -484,8 +491,16 @@ pub async fn run(m: Rc<MainWindow>, out: PathBuf, data: PathBuf, vault: Option<P
         Ok(bid) => {
             let _ = activate(&m, &bid).await;
             let _ = activate(&m, &a).await;
-            settle(m.window.upcast_ref(), 400).await;
-            let before_counts = view_counts();
+            // 恢复标签是异步的：等计数连续两次不变再取起点，免得把还没建好的标签算成泄漏
+            let mut before_counts = view_counts();
+            for _ in 0..10 {
+                settle(m.window.upcast_ref(), 300).await;
+                let now = view_counts();
+                if now == before_counts {
+                    break;
+                }
+                before_counts = now;
+            }
             let (p0, r0) = mem();
             let t0 = Instant::now();
             let mut errs = Vec::new();
@@ -496,8 +511,15 @@ pub async fn run(m: Rc<MainWindow>, out: PathBuf, data: PathBuf, vault: Option<P
                 }
                 settle(m.window.upcast_ref(), 150).await;
             }
-            settle(m.window.upcast_ref(), 600).await;
-            let after_counts = view_counts();
+            let mut after_counts = view_counts();
+            for _ in 0..10 {
+                settle(m.window.upcast_ref(), 300).await;
+                let now = view_counts();
+                if now == after_counts {
+                    break;
+                }
+                after_counts = now;
+            }
             let (p1, r1) = mem();
             let delta = p1 as i64 - p0 as i64;
             let leaked: Vec<String> = before_counts.iter().zip(after_counts.iter()).filter(|(a, b)| b.1 > a.1).map(|(a, b)| format!("{} {}→{}", a.0, a.1, b.1)).collect();

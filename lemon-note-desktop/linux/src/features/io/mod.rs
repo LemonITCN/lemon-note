@@ -341,13 +341,20 @@ pub fn export_dialog(page: &str, has_children: bool) {
         if with_children {
             q.insert("children".into(), json!("1"));
         }
-        // 先看核心有没有直接落盘的导出方法（大导出不经过 RPC 传内容）
-        match call("api.export", json!({"ws": ws, "page_id": page, "format": f, "children": with_children, "to": dest.to_string_lossy()})).await {
+        // 核心的 api.save 把接口响应流式写到本机文件夹（大导出不经 RPC 传内容）；保存对话框已确认覆盖，先删旧文件，免得核心另存为「 (2)」
+        let dir = dest.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if dest.exists() {
+            let _ = std::fs::remove_file(&dest);
+        }
+        let path = format!("/api/pages/{}/export", api::enc(&page));
+        match call("api.save", json!({"ws": ws, "path": path, "query": Value::Object(q.clone()), "to": dir.to_string_lossy(), "name": name})).await {
             Ok(r) => {
                 let p = api::s(&r, "path");
                 util::toast_ok(&trf!("linux.io.exported", path = if p.is_empty() { dest.to_string_lossy().to_string() } else { p.to_string() }));
                 return;
             }
+            // 老核心没有 api.save（bad_request：未知方法）时退回经 RPC 取内容
             Err(e) if e.code != "bad_request" && e.code != "not_implemented" => {
                 util::toast_error(&e.text());
                 return;

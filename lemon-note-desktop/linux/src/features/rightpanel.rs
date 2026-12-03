@@ -604,25 +604,121 @@ fn fill_backlinks(bx: &gtk::Box, v: &Value, me: &str) {
     bx.append(&exp);
 }
 
-/// 未链接提及「链接」：交给链接索引接口把那段文字改成提及；接口没有时打开那一处并提示手动加 [[ ]]。
+/// 未链接提及「链接」：照 §15.1 在界面里做（同网页版 lib/linkify.ts）——取那一页，在那个块里把第一处标题或别名
+/// （不在代码、链接、代码块、已有提及里）换成页面提及，带 base_version / base_seq / base_data 经块操作接口提交。
+/// 找不到可链接的位置时打开那一处并提示手动加 [[ ]]。
 fn link_unlinked(btn: &gtk::Button, page: &str, block: &str, text: &str, target: &str) {
     let ws = ctx().active();
     let (page, block, text, target) = (page.to_string(), block.to_string(), text.to_string(), target.to_string());
+    let mut names = vec![text.clone()];
+    if let Some(m) = ctx().page(&target) {
+        names.push(m.title.clone());
+    }
     let bw = btn.downgrade();
     glib::spawn_future_local(async move {
-        match api::post(&ws, &format!("/api/links/{}/link", api::enc(&target)), json!({"page": page, "block": block, "text": text})).await {
-            Ok(_) => {
-                if let Some(b) = bw.upgrade() {
-                    b.set_sensitive(false);
-                    b.set_label(&tr("linux.right.linked"));
-                }
-            }
-            Err(_) => {
+        if let Some(b) = bw.upgrade() {
+            b.set_sensitive(false);
+        }
+        let r = link_in_block(&ws, &page, &block, &target, &names).await;
+        let Some(b) = bw.upgrade() else { return };
+        match r {
+            Ok(true) => b.set_label(&tr("linux.right.linked")),
+            Ok(false) => {
+                b.set_sensitive(true);
                 open_page_at(&page, &block, false);
                 util::toast_info(&trf!("linux.right.link_manual", text = text));
             }
+            Err(e) => {
+                b.set_sensitive(true);
+                util::toast_error(&e.text());
+            }
         }
     });
+}
+
+async fn link_in_block(ws: &str, page: &str, block: &str, target: &str, names: &[String]) -> Result<bool, crate::core::rpc::RpcError> {
+    let r = api::get(ws, &format!("/api/pages/{}", api::enc(page))).await?;
+    let Some(b) = api::arr(&r, "blocks").iter().find(|b| api::s(b, "id") == block).cloned() else { return Ok(false) };
+    let base = b.get("data").cloned().unwrap_or(Value::Null);
+    let mut data = base.clone();
+    let mut lower: Vec<String> = names.iter().filter(|n| !n.trim().is_empty()).map(|n| n.to_lowercase()).collect();
+    lower.sort_by_key(|n| std::cmp::Reverse(n.chars().count()));
+    lower.dedup();
+    if lower.is_empty() || !replace_first(&mut data, &lower, target) {
+        return Ok(false);
+    }
+    let op = json!({
+        "op": "put", "id": block, "type": api::s(&b, "type"), "data": data, "position": api::s(&b, "position"),
+        "base_version": api::i(&b, "version"), "base_seq": api::i(&b, "seq"), "base_data": base,
+    });
+    api::post(ws, &format!("/api/pages/{}/ops", api::enc(page)), json!({"ops": [op]})).await?;
+    Ok(true)
+}
+
+/// 在节点树里把第一处匹配的文字换成页面提及；返回是否替换了。
+fn replace_first(n: &mut Value, lower: &[String], target: &str) -> bool {
+    if api::s(n, "type") == "codeBlock" {
+        return false;
+    }
+    let Some(content) = n.get_mut("content").and_then(Value::as_array_mut) else { return false };
+    for i in 0..content.len() {
+        let k = &content[i];
+        if api::s(k, "type") == "text" {
+            let marked = api::arr(k, "marks").iter().any(|m| matches!(api::s(m, "type"), "code" | "link"));
+            if marked {
+                continue;
+            }
+            let t = api::s(k, "text").to_string();
+            let Some((from, to)) = find_ci(&t, lower) else { continue };
+            let mut parts = Vec::new();
+            let marks = k.get("marks").cloned();
+            let piece = |s: &str| {
+                let mut v = json!({"type": "text", "text": s});
+                if let Some(m) = &marks {
+                    v["marks"] = m.clone();
+                }
+                v
+            };
+            if from > 0 {
+                parts.push(piece(&t[..from]));
+            }
+            parts.push(json!({"type": "mention", "attrs": {"kind": "page", "id": target}}));
+            if to < t.len() {
+                parts.push(piece(&t[to..]));
+            }
+            content.splice(i..=i, parts);
+            return true;
+        }
+        if replace_first(&mut content[i], lower, target) {
+            return true;
+        }
+    }
+    false
+}
+
+/// 不分大小写找第一处出现，返回原文里的字节范围（按字符逐个比较，避免小写化改变长度）。
+fn find_ci(text: &str, lower: &[String]) -> Option<(usize, usize)> {
+    let starts: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+    for &st in &starts {
+        for name in lower {
+            let mut it = text[st..].char_indices();
+            let mut end = st;
+            let mut ok = true;
+            for nc in name.chars() {
+                match it.next() {
+                    Some((j, c)) if c.to_lowercase().eq(nc.to_lowercase()) => end = st + j + c.len_utf8(),
+                    _ => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok && end > st {
+                return Some((st, end));
+            }
+        }
+    }
+    None
 }
 
 fn fill_outgoing(bx: &gtk::Box, v: &Value) {
