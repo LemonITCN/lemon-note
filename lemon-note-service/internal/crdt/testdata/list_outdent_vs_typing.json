@@ -1,0 +1,113 @@
+{
+ "name": "取消缩进与在该项打字",
+ "desc": "",
+ "base": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "1"
+      ]
+     },
+     {
+      "type": "bulletList",
+      "content": [
+       {
+        "type": "listItem",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "2"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "bulletList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "1"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "2"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    1,
+    1,
+    1,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "1"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "2X"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,102 @@
+{
+ "name": "删除折叠内容段落与在里面打字",
+ "desc": "",
+ "base": {
+  "type": "toggle",
+  "attrs": {
+   "id": "b1",
+   "open": true
+  },
+  "content": [
+   {
+    "type": "toggleTitle",
+    "content": [
+     "t"
+    ]
+   },
+   {
+    "type": "toggleBody",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "a"
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       "b"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "toggle",
+    "attrs": {
+     "id": "b1",
+     "open": true
+    },
+    "content": [
+     {
+      "type": "toggleTitle",
+      "content": [
+       "t"
+      ]
+     },
+     {
+      "type": "toggleBody",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    2,
+    1,
+    1,
+    "!"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "toggle",
+  "attrs": {
+   "id": "b1",
+   "open": true
+  },
+  "content": [
+   {
+    "type": "toggleTitle",
+    "content": [
+     "t"
+    ]
+   },
+   {
+    "type": "toggleBody",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "a!"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

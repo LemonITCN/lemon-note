@@ -1,0 +1,366 @@
+{
+ "name": "一方加行一方加列",
+ "desc": "新行补齐单元格，表格仍然方正。",
+ "base": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "b"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "c"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "d"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "table",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "a"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "b"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "c"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "d"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "e"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "f"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "table",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "a"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "b"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "x"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "c"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "d"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "y"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "b"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "x"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "c"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "d"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "y"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "e"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "f"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

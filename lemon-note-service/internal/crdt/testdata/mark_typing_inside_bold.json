@@ -1,0 +1,49 @@
+{
+ "name": "在加粗范围中间输入",
+ "desc": "新字继承加粗。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "abcd",
+    "marks": [
+     {
+      "type": "bold"
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    2,
+    2,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "abXcd",
+    "marks": [
+     {
+      "type": "bold"
+     }
+    ]
+   }
+  ]
+ }
+}
