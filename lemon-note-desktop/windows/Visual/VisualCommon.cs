@@ -46,7 +46,8 @@ internal static class Render
         var r = new RenderResult();
         try
         {
-            var o = await Core.Obj(method, args, ct);
+            // 发出那一刻盖上当前主题与强调色（不信任调用方参数里的 theme）
+            var o = await Core.Obj(method, Stamp(args), ct);
             r.Raw = o;
             if (o.Obj("error") is { } err)
             {
@@ -69,6 +70,9 @@ internal static class Render
     }
 
     public static string ThemeName => Theme.ThemeName;
+
+    /// <summary>当前主题与强调色盖章（RenderTheme.Stamp）</summary>
+    public static JObj Stamp(JObj args) => RenderTheme.Stamp(args, Theme.ThemeName, Theme.AccentName);
 }
 
 /// <summary>

@@ -380,3 +380,31 @@ public class MentionLinkTests
         Xunit.Assert.Null(LemonNote.MentionLink.Apply(block, "p9", "Alpha", new[] { "Alpha" }));
     }
 }
+
+public class RenderThemeTests
+{
+    [Xunit.Fact]
+    public void StampOverridesStaleThemeAndKeepsOriginal()
+    {
+        var args = LemonNote.Json.O("code", "graph TD;A-->B", "theme", "dark");
+        var s = LemonNote.RenderTheme.Stamp(args, "light", "green");
+        Xunit.Assert.Equal("light", s.Str("theme"));
+        Xunit.Assert.Equal("green", s.Str("accent"));
+        Xunit.Assert.Equal("dark", args.Str("theme"));
+        Xunit.Assert.False(args.Has("accent"));
+    }
+
+    [Xunit.Fact]
+    public void KeyChangesWithThemeAndAccent()
+    {
+        var a = LemonNote.Json.O("latex", "x^2", "size", 16);
+        var light = LemonNote.RenderTheme.Key("render.math", LemonNote.RenderTheme.Stamp(a, "light", "blue"));
+        var dark = LemonNote.RenderTheme.Key("render.math", LemonNote.RenderTheme.Stamp(a, "dark", "blue"));
+        var green = LemonNote.RenderTheme.Key("render.math", LemonNote.RenderTheme.Stamp(a, "light", "green"));
+        var again = LemonNote.RenderTheme.Key("render.math", LemonNote.RenderTheme.Stamp(LemonNote.Json.O("size", 16, "latex", "x^2"), "light", "blue"));
+        Xunit.Assert.NotEqual(light, dark);
+        Xunit.Assert.NotEqual(light, green);
+        Xunit.Assert.Equal(light, again);
+        Xunit.Assert.NotEqual(light, LemonNote.RenderTheme.Key("render.math", LemonNote.RenderTheme.Stamp(a, "light", "blue"), "640"));
+    }
+}

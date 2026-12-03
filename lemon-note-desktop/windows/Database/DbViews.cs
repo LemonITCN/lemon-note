@@ -1282,7 +1282,7 @@ internal sealed class DbChartView : DbViewBase
         var w = Math.Max(320, ActualWidth > 0 ? ActualWidth : 680);
         try
         {
-            var r = await Core.Obj("render.chart", Json.O("data", spec, "ws", Db.Ws, "theme", Theme.ThemeName, "width", Math.Round(w), "height", 360));
+            var r = await Core.Obj("render.chart", LemonNote.Render.Stamp(Json.O("data", spec, "ws", Db.Ws, "width", Math.Round(w), "height", 360)));
             if (my != seq || Disposed) return;
             if (r.Obj("error") is { } err)
             {
