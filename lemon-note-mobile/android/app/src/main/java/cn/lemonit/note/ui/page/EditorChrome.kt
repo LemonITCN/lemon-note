@@ -313,13 +313,15 @@ fun BlockMenuSheet(
 
 /** 原子块的编辑（公式、Mermaid、Graphviz、代码语言、图片说明与宽度、书签 / 嵌入地址、图表 JSON）。 */
 @Composable
-fun AtomEditSheet(editor: PageEditor, node: JObj, blockId: String, leaf: Int, onUpload: (Sel, String) -> Unit, onDismiss: () -> Unit) {
+fun AtomEditSheet(editor: PageEditor, node: JObj, blockId: String, path: List<Int>, onUpload: (Sel, String) -> Unit, onDismiss: () -> Unit) {
     val s = Ln.s
     val scope = rememberCoroutineScope()
     val a = node.obj("attrs")
-    val sel = Sel("node", blockId, leaf)
+    val sel = Sel.node(blockId, path)
     val type = node.str("type")
-    fun setAttrs(m: Map<String, Any?>) = scope.launch { editor.command("set_attrs", mapOf("attrs" to m), if (type == "codeBlock") Sel.text(blockId, leaf, 0) else sel) }
+    // 代码块是文本叶子：用文本选区（叶子编号由路径换算）
+    val codeLeaf = editor.block(blockId)?.let { b -> Doc.leafPaths(b).indexOf(path) } ?: 0
+    fun setAttrs(m: Map<String, Any?>) = scope.launch { editor.command("set_attrs", mapOf("attrs" to m), if (type == "codeBlock") Sel.text(blockId, codeLeaf, 0) else sel) }
     Sheet(onDismiss, s["editor.editSource"], fullHeight = type in setOf("mermaid", "graphviz", "chart", "mathBlock")) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             when (type) {

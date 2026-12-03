@@ -57,7 +57,21 @@ class GraphData(val nodes: List<GNode>, val edges: List<Pair<Int, Int>>, val bou
 class GNode(val id: String, val title: String, val kind: String, var x: Float, var y: Float, val r: Float, val color: Int?)
 
 fun parseGraph(o: cn.lemonit.note.core.JObj): GraphData {
-    val nodes = o.arr("nodes").map { val n = it.asObj(); GNode(n.str("id"), n.str("title"), n.str("kind", "page"), n.dbl("x").toFloat(), n.dbl("y").toFloat(), n.dbl("r", 4.0).toFloat(), Colors.parse(n.str("color"))) }
+    val nodes = o.arr("nodes").map {
+        val n = it.asObj()
+        // 半径缺省按连接数（§13.7.1 nodes[].links）
+        val r = if (n.containsKey("r")) n.dbl("r").toFloat() else (3.0 + kotlin.math.sqrt(n.dbl("links"))).toFloat()
+        GNode(n.str("id"), n.str("title"), n.str("kind", "page"), n.dbl("x").toFloat(), n.dbl("y").toFloat(), r, Colors.parse(n.str("color")))
+    }
+    // 布局没注入时（laid_out: false）先排成一个圆，至少能看能点
+    if (o["laid_out"] == false && nodes.size > 1 && nodes.all { it.x == 0f && it.y == 0f }) {
+        val rad = 40f * kotlin.math.sqrt(nodes.size.toFloat())
+        nodes.forEachIndexed { i, n ->
+            val a = 2 * Math.PI * i / nodes.size
+            n.x = (rad * kotlin.math.cos(a)).toFloat()
+            n.y = (rad * kotlin.math.sin(a)).toFloat()
+        }
+    }
     val idx = nodes.withIndex().associate { it.value.id to it.index }
     val edges = o.arr("edges").mapNotNull { val e = it.asObj(); val a = idx[e.str("a")]; val b = idx[e.str("b")]; if (a != null && b != null) a to b else null }
     val b = o.obj("bounds")
@@ -95,7 +109,22 @@ fun GraphView(store: WorkspaceStore, pageId: String?, local: Boolean, modifier: 
                 if (local) p["depth"] = 1
                 p["filters"] = mapOf("show_orphans" to true, "show_attachments" to false, "show_tags" to false, "show_unresolved" to false) + filters
                 p["size"] = mapOf("w" to w, "h" to h)
-                data = parseGraph(LemonCore.obj("graph.get", p))
+                data = parseGraph(
+                    try {
+                        LemonCore.obj("graph.get", p)
+                    } catch (e: RpcException) {
+                        if (e.code != RpcException.NOT_IMPLEMENTED) throw e
+                        // 核心没有 graph.get 时直接问服务器（§13.7.1 GET /api/graph，布局由服务端算）
+                        val f = p["filters"] as Map<*, *>
+                        store.api.get(
+                            "/api/graph",
+                            mapOf(
+                                "space" to store.currentSpaceId, "page" to pageId, "depth" to if (local) 1 else null, "w" to w, "h" to h,
+                                "show_orphans" to f["show_orphans"], "show_tags" to f["show_tags"], "show_attachments" to f["show_attachments"], "show_unresolved" to f["show_unresolved"],
+                            ),
+                        )
+                    },
+                )
                 err = null
             } catch (e: RpcException) {
                 err = if (e.code == RpcException.NOT_IMPLEMENTED) s["android.render.unavailable"] else errorText(e, s)

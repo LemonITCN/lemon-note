@@ -10,10 +10,12 @@ data class Sel(
     val anchor: Int = 0,
     val head: Int = 0,
     val ids: List<String> = emptyList(),
+    /** 节点选区：原子块在顶层块里的子节点路径（§11.1）。 */
+    val path: List<Int> = emptyList(),
 ) {
     fun toJson(): Map<String, Any?> = when (kind) {
         "blocks" -> mapOf("kind" to "blocks", "ids" to ids)
-        "node" -> mapOf("kind" to "node", "block" to block, "leaf" to leaf)
+        "node" -> mapOf("kind" to "node", "block" to block, "path" to path)
         else -> mapOf("kind" to "text", "block" to block, "leaf" to leaf, "anchor" to anchor, "head" to head)
     }
 
@@ -24,6 +26,7 @@ data class Sel(
     companion object {
         fun text(block: String, leaf: Int, anchor: Int, head: Int = anchor) = Sel("text", block, leaf, anchor, head)
         fun blocks(ids: List<String>) = Sel("blocks", ids = ids)
+        fun node(block: String, path: List<Int>) = Sel("node", block, -1, path = path)
 
         fun from(o: JObj): Sel? {
             val kind = o["kind"] as? String ?: return null
@@ -31,6 +34,7 @@ data class Sel(
                 kind, o["block"] as? String ?: "", (o["leaf"] as? Number)?.toInt() ?: 0,
                 (o["anchor"] as? Number)?.toInt() ?: 0, (o["head"] as? Number)?.toInt() ?: 0,
                 (o["ids"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
+                (o["path"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
             )
         }
     }

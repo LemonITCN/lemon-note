@@ -179,7 +179,7 @@ fun BookmarkRow(b: Bookmark, store: WorkspaceStore, go: (Route) -> Unit) {
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     val (icon, title) = when (b.kind) {
-        "heading" -> "h1" to b.target.str("title", s["common.untitled"])
+        "block", "heading" -> "h1" to b.target.str("title", s["common.untitled"])
         "search" -> "search" to b.target.str("q")
         "graph" -> "graph" to b.target.str("title", s["android.graph.title"])
         else -> "page" to (b.page?.title?.ifEmpty { s["common.untitled"] } ?: b.title.ifEmpty { s["common.untitled"] })
@@ -190,7 +190,7 @@ fun BookmarkRow(b: Bookmark, store: WorkspaceStore, go: (Route) -> Unit) {
         onLongClick = { menu = true },
     ) {
         when (b.kind) {
-            "heading" -> go(Route.Page(b.target.str("page_id"), b.target.str("block_id")))
+            "block", "heading" -> go(Route.Page(b.target.str("page_id"), b.target.str("block_id").ifEmpty { null }))
             "search" -> {
                 SearchState.pending = b.target.str("q")
                 go(Route.Search)

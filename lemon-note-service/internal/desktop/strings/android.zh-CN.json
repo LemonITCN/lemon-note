@@ -69,6 +69,7 @@
   "android.editor.toggle_h1": "折叠一级标题",
   "android.editor.toggle_h2": "折叠二级标题",
   "android.editor.toggle_h3": "折叠三级标题",
+  "android.editor.undo_partial": "部分内容已被他人修改，未完全撤销",
   "android.embed.open": "在浏览器中打开",
   "android.export.children": "包含子页面",
   "android.file.no_app": "没有可以打开这个文件的应用",

@@ -58,8 +58,8 @@ fun AtomBlock(block: JObj, r: Doc.Row) {
     val n = r.node
     val a = n.obj("attrs")
     val blockId = Doc.id(block)
-    val selected = ui.editor.sel?.let { it.kind == "node" && it.block == blockId && it.leaf == r.leaf } == true
-    fun edit() = ui.onAtom(n, blockId, r.leaf)
+    val selected = ui.editor.sel?.let { it.kind == "node" && it.block == blockId && it.path == r.path } == true
+    fun edit() = ui.onAtom(n, blockId, r.path)
     val frame = Modifier.fillMaxWidth().padding(vertical = 4.dp)
         .let { if (selected) it.border(2.dp, c.accent.copy(alpha = 0.5f), RoundedCornerShape(4.dp)) else it }
     when (n.str("type")) {

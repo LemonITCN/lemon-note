@@ -9,8 +9,9 @@ import cn.lemonit.note.core.obj
 import cn.lemonit.note.core.str
 
 /**
- * 块 JSON（ProseMirror，spec §5.2）的结构工具，规则与核心 internal/editcore 一致：
- * 叶子 = 文本块（paragraph、heading、codeBlock、toggleTitle）或原子块；叶子序号按文档顺序数（§11 Selection.leaf）。
+ * 块 JSON（ProseMirror，spec §5.2）的结构工具，规则与核心 internal/editcore 一致（§11.1、§11.8）：
+ * 叶子编号只数文本块（paragraph、heading、codeBlock、toggleTitle，先序，收起的折叠块里的照样计数）；
+ * 原子块没有编号，用块内子节点路径 path 定位（节点选区 {kind:"node", block, path}）。
  */
 object Doc {
     val TEXTBLOCKS = setOf("paragraph", "heading", "codeBlock", "toggleTitle")
@@ -37,14 +38,15 @@ object Doc {
         return cur
     }
 
-    /** 叶子路径（相对顶层块；顶层块本身是叶子时路径为空）。 */
+    /** 文本叶子的路径，下标就是叶子编号（相对顶层块；顶层块本身是文本块时路径为空）。 */
     fun leafPaths(n: JObj): List<List<Int>> {
         val out = ArrayList<List<Int>>()
         fun walk(x: JObj, p: List<Int>) {
-            if (isLeaf(x)) {
+            if (isTextblock(x)) {
                 out.add(p)
                 return
             }
+            if (isAtom(x)) return
             children(x).forEachIndexed { i, c -> walk(c, p + i) }
         }
         walk(n, emptyList())
@@ -120,6 +122,7 @@ object Doc {
     data class Deco(val type: String, val attrs: JObj, val path: List<Int>)
 
     data class Row(
+        /** 文本叶子编号；原子块为 -1（用 [path]）。 */
         val leaf: Int,
         val path: List<Int>,
         val node: JObj,
@@ -154,7 +157,8 @@ object Doc {
             val type = n.str("type")
             if (isLeaf(n)) {
                 val m = pendingMarker ?: Triple(MarkerKind.None, 0, 0)
-                out.add(Row(leaf++, path, n, indent, m.first, m.second, m.third, owner, checked, open, decos, cell, hidden))
+                val no = if (isTextblock(n)) leaf++ else -1
+                out.add(Row(no, path, n, indent, m.first, m.second, m.third, owner, checked, open, decos, cell, hidden))
                 return
             }
             val kids = children(n)

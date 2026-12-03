@@ -62,6 +62,9 @@ class WorkspaceStore(initial: Workspace) {
     val users = mutableStateMapOf<String, UserLite>()
     val expanded = mutableStateMapOf<String, Boolean>()
 
+    /** 散落文件（§6.6、§13.7.1 tree?files=1 的 files）：所在页面 id → 文件。 */
+    val looseFiles = mutableStateMapOf<String, List<JObj>>()
+
     /** 页面 id → 协作者（key = 连接或用户）。 */
     val presence = mutableStateMapOf<String, Map<String, Presence>>()
 
@@ -134,18 +137,30 @@ class WorkspaceStore(initial: Workspace) {
         pages.clear()
         pages.putAll(keep)
         for (p in fresh) pages[p.id] = p
+        val files = r.arr("files").map { it.asObj() }.groupBy { it.str("page_id") }
+        for (k in looseFiles.keys.toList()) if (pages[k]?.spaceId == spaceId || k.isEmpty()) looseFiles.remove(k)
+        looseFiles.putAll(files)
         loadedSpaces.add(spaceId)
     }
 
     suspend fun loadSide() {
         val f = api.get("/api/favorites")
         favorites = f.metaList()
-        bookmarkGroups = f.arr("groups").map { val o = it.asObj(); BookmarkGroup(o.str("id"), o.str("name"), o.str("position")) }
-        val items = f.arr("items")
-        bookmarks = if (items.isNotEmpty()) items.map {
-            val o = it.asObj()
-            Bookmark(o.str("id"), o.str("kind", "page"), o.obj("target"), o.str("group_id"), o.str("position"), o.obj("page").takeIf { p -> p.isNotEmpty() }?.let(PageMeta::from))
-        } else favorites.map { Bookmark(it.id, "page", mapOf("page_id" to it.id), "", it.position, it) }
+        // 书签（§13.7.1 GET /api/bookmarks → {groups, items}）；旧服务器没有这个接口时只用页面收藏
+        try {
+            val b = api.get("/api/bookmarks")
+            bookmarkGroups = b.arr("groups").map { val o = it.asObj(); BookmarkGroup(o.str("id"), o.str("name"), o.str("position")) }
+            bookmarks = b.arr("items").map {
+                val o = it.asObj()
+                val target = o.obj("target") + (if (o.str("title").isNotEmpty()) mapOf("title" to o.str("title")) else emptyMap())
+                val page = o.obj("page").takeIf { p -> p.isNotEmpty() }?.let(PageMeta::from)
+                    ?: target.str("page_id").takeIf { o.str("kind", "page") == "page" }?.let { pid -> pages[pid] ?: favorites.firstOrNull { x -> x.id == pid } }
+                Bookmark(o.str("id"), o.str("kind", "page"), target, o.str("group_id"), o.str("position"), page)
+            }
+        } catch (_: RpcException) {
+            bookmarkGroups = emptyList()
+            bookmarks = favorites.map { Bookmark(it.id, "page", mapOf("page_id" to it.id), "", it.position, it) }
+        }
         shared = try {
             api.get("/api/shared-with-me").metaList()
         } catch (_: RpcException) {
@@ -270,14 +285,18 @@ class WorkspaceStore(initial: Workspace) {
 
     /** 书签（§13.4）：收藏标题块、搜索条件、图谱视图。 */
     suspend fun addBookmark(kind: String, target: Map<String, Any?>, groupId: String? = null) {
-        api.post("/api/favorites", mapOf("kind" to kind, "target" to target, "group_id" to (groupId ?: "")))
+        api.post("/api/bookmarks", mapOf("kind" to kind, "target" to target, "title" to target["title"], "group_id" to (groupId ?: "")))
         loadSide()
     }
 
     suspend fun removeBookmark(b: Bookmark) {
-        // 页面书签沿用原接口（按页面 id 删）；其他种类按书签 id 删
-        val pageId = b.page?.id ?: b.target.str("page_id")
-        if (b.kind == "page" && pageId.isNotEmpty()) api.del("/api/favorites/$pageId") else api.del("/api/favorites/${b.id}")
+        try {
+            api.del("/api/bookmarks/${b.id}")
+        } catch (e: RpcException) {
+            // 旧服务器：页面书签按页面 id 删
+            val pageId = b.page?.id ?: b.target.str("page_id")
+            if (b.kind == "page" && pageId.isNotEmpty()) api.del("/api/favorites/$pageId") else throw e
+        }
         loadSide()
     }
 
@@ -287,7 +306,7 @@ class WorkspaceStore(initial: Workspace) {
     }
 
     suspend fun moveBookmark(b: Bookmark, groupId: String, afterId: String?) {
-        api.post("/api/favorites/${b.id}/move", mapOf("group_id" to groupId, "after_id" to (afterId ?: "")))
+        api.patch("/api/bookmarks/${b.id}", mapOf("group_id" to groupId, "after_id" to (afterId ?: ""), "move" to true))
         loadSide()
     }
 

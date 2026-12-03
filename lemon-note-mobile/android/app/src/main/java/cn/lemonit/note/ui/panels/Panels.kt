@@ -163,13 +163,23 @@ private fun LinksPanel(store: WorkspaceStore, pageId: String, tab: String) {
         else -> LazyColumn {
             val list = d.arr(if (tab == "backlinks") "backlinks" else "outgoing").map { it.asObj() }
             if (list.isEmpty()) item { Empty(s["android.panel.no_links"], "link") }
-            items(list, key = { it.str("page") + it.str("title") }) { l ->
-                Column(Modifier.fillMaxWidth().clickable { if (l.str("page").isNotEmpty()) nav.push(Route.Page(l.str("page"))) }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            items(list, key = { it.str("page") + it.str("kind") + it.str("target") }) { l ->
+                // 反向链接：{page, title, icon, path, blocks}；出链：{kind, target, title, path, count}（§13.7.1）
+                val kind = l.str("kind", "page")
+                val pid = l.str("page").ifEmpty { if (kind == "page") l.str("target").substringBefore('#') else "" }
+                Column(Modifier.fillMaxWidth().clickable {
+                    when {
+                        pid.isNotEmpty() -> nav.push(Route.Page(pid))
+                        kind == "tag" -> nav.push(Route.Tag(l.str("target")))
+                    }
+                }.padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        PageIconView(store.pages[l.str("page")]?.icon, "page", 16.dp)
+                        if (kind == "page") PageIconView(l.str("icon").ifEmpty { store.pages[pid]?.icon }, "page", 16.dp)
+                        else LnIcon(if (kind == "tag") "hash" else if (kind == "file") "paperclip" else "link", 16.dp, Ln.colors.text3)
                         Spacer(Modifier.width(6.dp))
-                        Txt(l.str("title").ifEmpty { store.pages[l.str("page")]?.title ?: s["common.untitled"] }, weight = FontWeight.Medium, size = 14.sp, maxLines = 1,
-                            color = if (l.bool("unresolved")) Ln.colors.text3 else Ln.colors.text)
+                        Txt(l.str("title").ifEmpty { store.pages[pid]?.title ?: l.str("target").ifEmpty { s["common.untitled"] } }, weight = FontWeight.Medium, size = 14.sp, maxLines = 1,
+                            color = if (kind == "unresolved") Ln.colors.text3 else Ln.colors.text)
+                        if (l.long("count") > 1) Faint("  ×" + l.long("count"), size = 12.sp)
                     }
                     if (l.str("path").isNotEmpty()) Faint(l.str("path"), size = 11.sp, maxLines = 1)
                     for (b in l.arr("blocks").take(3)) Txt(b.asObj().str("snippet"), Modifier.padding(top = 3.dp, start = 22.dp), size = 13.sp, color = Ln.colors.text2, maxLines = 3)
@@ -221,8 +231,7 @@ private fun TagsPanel(store: WorkspaceStore, editor: PageEditor?) {
 }
 
 private fun flattenTags(list: List<JObj>, prefix: String = ""): List<Pair<String, Long>> = list.flatMap { t ->
-    val name = t.str("name", t.str("tag"))
-    val full = if (prefix.isEmpty()) name else "$prefix/$name"
+    val full = t.str("tag").ifEmpty { val name = t.str("name"); if (prefix.isEmpty()) name else "$prefix/$name" }
     listOf(full to t.long("count")) + flattenTags(t.arr("children").map { it.asObj() }, full)
 }
 
@@ -488,7 +497,7 @@ fun TagScreen(store: WorkspaceStore, tag: String) {
     var pages by remember { mutableStateOf<List<PageMeta>?>(null) }
     LaunchedEffect(tag) {
         pages = try {
-            store.api.get("/api/tags/" + java.net.URLEncoder.encode(tag, "UTF-8").replace("+", "%20") + "/pages").let { r ->
+            store.api.get("/api/tags/pages", mapOf("tag" to tag, "space" to store.currentSpaceId)).let { r ->
                 r.arr("pages").map { val o = it.asObj(); PageMeta.from((o["meta"] ?: o).asObj()) }
             }
         } catch (e: RpcException) {

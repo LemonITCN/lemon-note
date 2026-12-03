@@ -86,7 +86,7 @@ class PageEditor(
             // 空页面给一个空段落（未提交，第一次输入时才建）
         }
         sync = BlockSync(
-            docs.map { BlockSync.Known(it.id, it.position, Json.canonical(normalizeTop(it)), it.version, it.seq) },
+            docs.map { val n = normalizeTop(it); BlockSync.Known(it.id, it.position, Json.canonical(n), it.version, it.seq, n) },
             scope,
             current = { blocks.toList() },
             submit = { ops -> store.api.post("/api/pages/$pageId/ops", mapOf("ops" to ops)) },
@@ -382,7 +382,7 @@ class PageEditor(
 
     /** 在当前位置插入块（子页面 / 数据库建好后，§11 insert_block）。 */
     suspend fun insertBlock(node: JObj, at: Sel? = null): Boolean {
-        val s = at ?: sel ?: blocks.lastOrNull()?.let { Sel("node", Doc.id(it), 0) }
+        val s = at ?: sel ?: blocks.lastOrNull()?.let { Sel.blocks(listOf(Doc.id(it))) }
         if (s == null) {
             // 空页面：直接追加
             val id = cn.lemonit.note.data.Ids.ulid()
@@ -439,41 +439,70 @@ class PageEditor(
 
     // ---------- 撤销 / 重做 ----------
 
+    /** 撤销没能完整恢复（期间合并进了别人的改动，§11.6）时回调，界面轻提示。 */
+    var onPartialUndo: () -> Unit = {}
+
     fun undo() {
         val e = undo.popUndo() ?: return
-        restore(e.before)
         refreshUndo()
-        e.selBefore?.let { requestFocus(it) }
+        scope.launch {
+            restore(e.before, e.after)
+            e.selBefore?.let { requestFocus(it) }
+        }
     }
 
     fun redo() {
         val e = undo.popRedo() ?: return
-        restore(e.after)
         refreshUndo()
-        e.selAfter?.let { requestFocus(it) }
+        scope.launch {
+            restore(e.after, e.before)
+            e.selAfter?.let { requestFocus(it) }
+        }
     }
 
-    private fun restore(s: UndoStack.Snapshot) {
-        for ((id, json) in s.blocks) {
+    /**
+     * 把块恢复到 [target]（§11.6）：现在的内容与 [other]（这一步之后的状态）相同就直接换；不同说明期间合并进了别人的改动，
+     * 调 edit.merge3 {base: other, ours: target, theirs: 现在} 三方合并，合并不干净就保留现状（不撤掉别人的字）。
+     */
+    private suspend fun restore(target: UndoStack.Snapshot, other: UndoStack.Snapshot) {
+        var partial = false
+        for ((id, json) in target.blocks) {
             val i = indexOf(id)
+            val cur = if (i >= 0) blocks[i] else null
+            val expected = other.blocks[id]
+            val same = Json.canonical(cur) == Json.canonical(expected)
             if (json == null) {
-                if (i >= 0) blocks.removeAt(i)
-            } else if (i >= 0) {
-                blocks[i] = json
-                bump(id)
-            } else {
+                // 这一步新建了它：现在还是那时的样子才删
+                if (cur != null && same) blocks.removeAt(i) else if (cur != null) partial = true
+                continue
+            }
+            if (cur == null) {
                 blocks.add(json)
                 bump(id)
+                continue
             }
+            val next = if (same || expected == null) json else try {
+                val r = LemonCore.obj("edit.merge3", mapOf("base" to expected, "ours" to json, "theirs" to cur))
+                if (r.bool("clean")) r.obj("block").ifEmpty { null } else null
+            } catch (_: RpcException) {
+                null
+            }
+            if (next == null) {
+                partial = true
+                continue
+            }
+            blocks[indexOf(id)] = next
+            bump(id)
         }
         // 按快照里的顺序排（快照之后新出现的块排在最后）
-        val order = s.order.withIndex().associate { it.value to it.index }
+        val order = target.order.withIndex().associate { it.value to it.index }
         val sorted = blocks.sortedBy { order[Doc.id(it)] ?: Int.MAX_VALUE }
         if (sorted.map { Doc.id(it) } != ids()) {
             blocks.clear()
             blocks.addAll(sorted)
         }
         sync.schedule()
+        if (partial) onPartialUndo()
     }
 
     // ---------- 远端改动 ----------

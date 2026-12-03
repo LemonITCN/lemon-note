@@ -223,9 +223,9 @@ object Commands {
             "app.new_database" -> store.createDatabase().let { r -> nav.push(Route.Page(r.asObj()["page"].asObj().str("id"))) }
             "app.daily" -> nav.push(Route.Page(openDaily(store, null)))
             "app.daily.prev", "app.daily.next" -> {
+                // §13.7.1：按当前日记标题解析日期，找最近的上一篇 / 下一篇
                 val cur = currentPage?.let { store.pages[it]?.title }?.let { Time.parseDate(it) } ?: java.util.Calendar.getInstance()
-                cur.add(java.util.Calendar.DAY_OF_MONTH, if (id.endsWith("prev")) -1 else 1)
-                nav.push(Route.Page(openDaily(store, Time.ymd(cur))))
+                nav.push(Route.Page(openDaily(store, Time.ymd(cur), if (id.endsWith("prev")) "prev" else "next")))
             }
             "app.graph" -> nav.push(Route.Graph())
             "app.agent" -> nav.push(Route.Agent)

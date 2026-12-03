@@ -69,6 +69,7 @@
   "android.editor.toggle_h1": "Toggle heading 1",
   "android.editor.toggle_h2": "Toggle heading 2",
   "android.editor.toggle_h3": "Toggle heading 3",
+  "android.editor.undo_partial": "Some content was changed by others and was not fully undone",
   "android.embed.open": "Open in browser",
   "android.export.children": "Include subpages",
   "android.file.no_app": "No app can open this file",

@@ -58,7 +58,8 @@ class DocTest {
 
     @Test
     fun leavesInDocumentOrder() {
-        assertEquals(listOf(listOf(0, 0), listOf(0, 1, 0, 0), listOf(1, 0), listOf(1, 1)), Doc.leafPaths(list))
+        // 叶子编号只数文本块（§11.8），原子块不编号
+        assertEquals(listOf(listOf(0, 0), listOf(0, 1, 0, 0), listOf(1, 0)), Doc.leafPaths(list))
         val rows = Doc.rows(list)
         assertEquals(4, rows.size)
         assertEquals(Doc.MarkerKind.Bullet, rows[0].marker)
@@ -67,6 +68,8 @@ class DocTest {
         assertEquals(1, rows[1].markerDepth)
         assertEquals(Doc.MarkerKind.None, rows[3].marker)
         assertEquals("image", rows[3].type)
+        assertEquals(-1, rows[3].leaf)
+        assertEquals(listOf(1, 1), rows[3].path)
     }
 
     @Test
@@ -204,6 +207,9 @@ class BlockSyncTest {
         val ops = sync.computeOps()
         val byId = ops.associateBy { it["id"] }
         assertEquals("put", byId["x"]!!["op"])
+        // 合并基准：已确认的块带 base_data，新块不带（§9.7）
+        assertEquals(Json.canonical(b), Json.canonical(byId["b"]!!["base_data"]))
+        assertTrue(!byId["x"]!!.containsKey("base_data"))
         val px = byId["x"]!!["position"] as String
         assertTrue(px > "a0" && px < "a1")
         assertEquals("a1", byId["b"]!!["position"])
@@ -254,6 +260,11 @@ class UndoTest {
         assertFalse(u.canUndo)
         assertTrue(u.canRedo)
         assertEquals("hi", Doc.leafText(u.popRedo()!!.after.blocks["a"]!!))
+    }
+
+    @Test
+    fun nodeSelUsesPath() {
+        assertEquals(mapOf("kind" to "node", "block" to "b", "path" to listOf(0, 2)), Sel.node("b", listOf(0, 2)).toJson())
     }
 
     @Test

@@ -147,7 +147,7 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
     var sheet by remember { mutableStateOf<String?>(null) }
     var sheetSel by remember { mutableStateOf<Sel?>(null) }
     var blockMenu by remember { mutableStateOf<String?>(null) }
-    var atomEdit by remember { mutableStateOf<Triple<JObj, String, Int>?>(null) }
+    var atomEdit by remember { mutableStateOf<Triple<JObj, String, List<Int>>?>(null) }
     var panel by remember { mutableStateOf<String?>(null) }
     var commentDraft by remember { mutableStateOf<JObj?>(null) }
     var confirm by remember { mutableStateOf<ConfirmRequest?>(null) }
@@ -177,6 +177,7 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
             val ed = PageEditor(store, id, r.arr("blocks").map { BlockDoc.from(it.asObj()) }, roleAtLeast(r.str("role"), "editor") && !r.obj("flags").bool("locked") && r.obj("page").long("trashed_at") == 0L)
             ed.onError = { e -> if (e !is RpcException || e.code != RpcException.NOT_IMPLEMENTED) Toasts.error(errorText(e, s)) }
             ed.onConflict = { if (System.currentTimeMillis() - conflictAt > 10_000) { conflictAt = System.currentTimeMillis(); Toasts.info(s["page.conflict"]) } }
+            ed.onPartialUndo = { Toasts.info(s["android.editor.undo_partial"]) }
             editor = ed
             runCatching { store.api.post("/api/pages/$id/visit") }
             if (block != null) {
@@ -302,9 +303,11 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
                     when (se.str("kind")) {
                         "create_page" -> {
                             val m = store.createPage(spaceId = page.str("space_id"), parentId = id, title = se.str("title"))
-                            if (se.str("block").isNotEmpty()) ed.command("set_attrs", mapOf("attrs" to mapOf("pageId" to m.id)), Sel("node", se.str("block"), se.obj("leaf").let { 0 }))
-                            else ed.insertBlock(mapOf("type" to "childPage", "attrs" to mapOf("pageId" to m.id)))
-                            if (se.str("then") != "stay") {
+                            when (se.str("then")) {
+                                "pick" -> ed.pick("page", m.id, m.title)
+                                else -> ed.insertBlock(mapOf("type" to "childPage", "attrs" to mapOf("pageId" to m.id)))
+                            }
+                            if (se.str("then") != "pick") {
                                 ed.flush()
                                 nav.push(Route.Page(m.id))
                             }
@@ -316,20 +319,19 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
                         }
                         "open_picker" -> sheet = "picker:" + se.str("picker")
                         "choose_file" -> {
-                            uploadTarget = Sel("node", se.str("block"), (se["leaf"] as? Number)?.toInt() ?: 0)
+                            uploadTarget = Sel.node(se.str("block"), se.arr("path").map { (it as Number).toInt() })
                             val accept = se.str("accept").ifEmpty { "*/*" }
                             if (accept.startsWith("image")) sheet = "image" else pickAny.launch(accept)
                         }
                         "edit_node" -> {
                             val b = ed.block(se.str("block")) ?: return@launch
-                            val leaf = (se["leaf"] as? Number)?.toInt() ?: 0
-                            val p = Doc.leafPaths(b).getOrNull(leaf) ?: return@launch
-                            atomEdit = Triple(Doc.nodeAt(b, p) ?: return@launch, se.str("block"), leaf)
+                            val p = se.arr("path").map { (it as Number).toInt() }
+                            atomEdit = Triple(Doc.nodeAt(b, p) ?: return@launch, se.str("block"), p)
                         }
                         "move_to_page" -> moveBlocksTo(store, se.str("page_id"), se.arr("blocks").map { it.asObj() })
                         "duplicate_page" -> {
                             val m = store.duplicatePage(se.str("page_id"))
-                            if (se.str("block").isNotEmpty()) ed.command("set_attrs", mapOf("attrs" to mapOf("pageId" to m.id)), Sel("node", se.str("block"), 0))
+                            if (se.str("block").isNotEmpty()) ed.command("set_attrs", mapOf("attrs" to mapOf("pageId" to m.id)), Sel.node(se.str("block"), se.arr("path").map { (it as Number).toInt() }))
                         }
                         "open_page" -> nav.push(Route.Page(se.str("page_id")))
                     }

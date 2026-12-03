@@ -87,7 +87,7 @@ class EditorUi(
     val phone: Boolean,
     val onBlockMenu: (String) -> Unit,
     val onOpenPage: (String) -> Unit,
-    val onAtom: (JObj, String, Int) -> Unit,
+    val onAtom: (JObj, String, List<Int>) -> Unit,
 )
 
 val LocalEditorUi = staticCompositionLocalOf<EditorUi?> { null }
@@ -137,7 +137,7 @@ private fun RowsColumn(block: JObj, rows: List<Doc.Row>, rev: Int) {
     for ((k, r) in visible.withIndex()) {
         val prev = visible.getOrNull(k - 1)
         val next = visible.getOrNull(k + 1)
-        androidx.compose.runtime.key(r.leaf) { LeafRow(block, r, rev, prev, next) }
+        androidx.compose.runtime.key(r.path) { LeafRow(block, r, rev, prev, next) }
     }
 }
 
@@ -150,7 +150,7 @@ private fun ColumnsBlock(block: JObj, rows: List<Doc.Row>, rev: Int) {
             val w = col.obj("attrs")["width"]?.let { (it as? Number)?.toFloat() } ?: (1f / cols.size)
             Column(Modifier.weight(w.coerceIn(0.05f, 1f)).padding(end = 12.dp)) {
                 val mine = rows.filter { it.path.firstOrNull() == ci && !it.hidden }
-                for ((k, r) in mine.withIndex()) androidx.compose.runtime.key(r.leaf) { LeafRow(block, r, rev, mine.getOrNull(k - 1), mine.getOrNull(k + 1)) }
+                for ((k, r) in mine.withIndex()) androidx.compose.runtime.key(r.path) { LeafRow(block, r, rev, mine.getOrNull(k - 1), mine.getOrNull(k + 1)) }
             }
         }
     }
@@ -175,7 +175,7 @@ private fun TableBlock(block: JObj, rows: List<Doc.Row>, rev: Int) {
                                 .background(if (header) c.bgSoft else Color.Transparent)
                                 .border(0.5.dp, c.border).padding(horizontal = 8.dp, vertical = 6.dp),
                         ) {
-                            for (r in inCell) androidx.compose.runtime.key(r.leaf) { LeafRow(block, r, rev, null, null, inTable = true, bold = header) }
+                            for (r in inCell) androidx.compose.runtime.key(r.path) { LeafRow(block, r, rev, null, null, inTable = true, bold = header) }
                         }
                     }
                 }
@@ -339,7 +339,7 @@ private fun TextLeaf(blockId: String, r: Doc.Row, rev: Int, fg: Color?, bold: Bo
     Column(box) {
         if (code) {
             val lang = r.node.obj("attrs").str("language")
-            Txt(lang.ifEmpty { "plain text" }, Modifier.padding(bottom = 4.dp).clickable { ui.onAtom(r.node, blockId, r.leaf) }, size = 11.sp, color = c.text3)
+            Txt(lang.ifEmpty { "plain text" }, Modifier.padding(bottom = 4.dp).clickable { ui.onAtom(r.node, blockId, r.path) }, size = 11.sp, color = c.text3)
         }
         AndroidView(
             factory = { ctx ->

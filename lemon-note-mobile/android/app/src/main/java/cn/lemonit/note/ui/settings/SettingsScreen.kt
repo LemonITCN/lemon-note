@@ -537,12 +537,13 @@ private fun ColumnScope.DailyPage(store: WorkspaceStore) {
     var pick by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(store.currentSpaceId) {
         runCatching {
-            val sp = store.api.get("/api/spaces").arr("spaces").map { it.asObj() }.firstOrNull { it.obj("space").str("id") == store.currentSpaceId }
-            val st = sp?.obj("space")?.obj("settings")?.ifEmpty { null } ?: sp?.obj("settings") ?: emptyMap()
-            val d = st.obj("daily")
-            format = d.str("format", "YYYY-MM-DD"); parent = d.str("parent_id", d.str("folder")); template = d.str("template_id", d.str("template"))
+            val d = store.api.get("/api/daily/settings", mapOf("space" to store.currentSpaceId)).let { it.obj("settings").ifEmpty { it } }
+            format = d.str("format", "YYYY-MM-DD"); parent = d.str("parent_id"); template = d.str("template_id")
             openOnStart = d.bool("open_on_start")
-            tplParent = st.obj("templates").str("parent_id", st.obj("templates").str("folder"))
+        }
+        runCatching {
+            val t = store.api.get("/api/templates/settings", mapOf("space" to store.currentSpaceId)).let { it.obj("settings").ifEmpty { it } }
+            tplParent = t.str("parent_id")
         }
     }
     fun title(id: String) = store.pages[id]?.title?.ifEmpty { s["common.untitled"] } ?: s["common.none"]
@@ -556,13 +557,9 @@ private fun ColumnScope.DailyPage(store: WorkspaceStore) {
     Spacer(Modifier.height(10.dp))
     Btn(s["common.save"], {
         store.act(scope, s, s["common.saved"]) {
-            store.api.patch(
-                "/api/spaces/${store.currentSpaceId}",
-                mapOf("settings" to mapOf(
-                    "daily" to mapOf("format" to format, "parent_id" to parent, "template_id" to template, "open_on_start" to openOnStart),
-                    "templates" to mapOf("parent_id" to tplParent),
-                )),
-            )
+            // §13.7.1：GET|PUT /api/daily/settings?space=、/api/templates/settings?space=（要空间管理员）
+            store.api.request("PUT", "/api/daily/settings", mapOf("parent_id" to parent, "format" to format, "template_id" to template, "open_on_start" to openOnStart), mapOf("space" to store.currentSpaceId))
+            store.api.request("PUT", "/api/templates/settings", mapOf("parent_id" to tplParent), mapOf("space" to store.currentSpaceId))
             AppState.prefs().edit().putBoolean("daily.open.${store.ws.id}", openOnStart).apply()
         }
     }, kind = BtnKind.Primary)

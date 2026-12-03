@@ -114,7 +114,7 @@ class BlockHost(private val store: WorkspaceStore, val pageId: String, val block
         block = nb
         val r = store.api.post(
             "/api/pages/$pageId/ops",
-            mapOf("ops" to listOf(mapOf("op" to "put", "id" to blockId, "type" to nb.str("type"), "data" to nb, "position" to position, "base_version" to version, "base_seq" to seq))),
+            mapOf("ops" to listOf(mapOf("op" to "put", "id" to blockId, "type" to nb.str("type"), "data" to nb, "position" to position, "base_version" to version, "base_seq" to seq, "base_data" to b))),
         )
         r.arr("results").firstOrNull()?.asObj()?.let { x ->
             version = x.long("version", version)

@@ -32,7 +32,8 @@ class BlockSync(
     private val submit: suspend (List<Map<String, Any?>>) -> JObj,
     private val debounceMs: Long = 150,
 ) {
-    data class Known(val id: String, val position: String, val json: String, val version: Long, val seq: Long)
+    /** 已确认的块：内容（规范化 JSON 串与对象，对象作 put 的 base_data）、位置、版本与序号。 */
+    data class Known(val id: String, val position: String, val json: String, val version: Long, val seq: Long, val data: JObj? = null)
 
     enum class State { Saved, Saving, Error, Offline }
 
@@ -121,12 +122,14 @@ class BlockSync(
             val cj = Json.canonical(n)
             val k = known[id]
             if (k != null && k.json == cj && k.position == positions[i]) return@forEachIndexed
-            ops.add(
-                linkedMapOf(
-                    "op" to "put", "id" to id, "type" to n.str("type"), "data" to n, "position" to positions[i],
-                    "base_version" to (k?.version ?: 0L), "base_seq" to (k?.seq ?: 0L), "_json" to cj,
-                ),
+            val op = linkedMapOf<String, Any?>(
+                "op" to "put", "id" to id, "type" to n.str("type"), "data" to n, "position" to positions[i],
+                "base_version" to (k?.version ?: 0L), "base_seq" to (k?.seq ?: 0L), "_json" to cj,
             )
+            // 合并基准（§9.7 硬性约定）：上次确认的块内容。副本引擎上 base_seq 不可用，只认 base_data；
+            // 不带基准时服务器以当前内容为基准做差异，后台刚合并进来的别人的字会被当成本地删掉的。
+            if (k != null) op["base_data"] = k.data ?: Json.parse(k.json)
+            ops.add(op)
         }
         for ((id, k) in known) if (id !in present) ops.add(linkedMapOf("op" to "del", "id" to id, "base_version" to k.version, "base_seq" to k.seq))
         return ops
@@ -181,7 +184,8 @@ class BlockSync(
             val merged = ro["data"]?.asObj()?.takeIf { it.isNotEmpty() }
             val mergedJson = merged?.let { Json.canonical(it) } ?: sent
             val seq = ro.long("seq", ro.long("version"))
-            known[id] = Known(id, op["position"] as String, mergedJson, ro.long("version"), seq)
+            @Suppress("UNCHECKED_CAST")
+            known[id] = Known(id, op["position"] as String, mergedJson, ro.long("version"), seq, merged ?: (op["data"] as? JObj))
             if (merged != null && mergedJson != sent) onMerged(id, merged, seq, sent)
         }
         if (conflict) onConflict()
@@ -194,7 +198,7 @@ class BlockSync(
             return
         }
         val old = known[id]
-        known[id] = Known(id, position ?: old?.position ?: "", Json.canonical(json), version, seq)
+        known[id] = Known(id, position ?: old?.position ?: "", Json.canonical(json), version, seq, json)
     }
 
     fun destroy() {

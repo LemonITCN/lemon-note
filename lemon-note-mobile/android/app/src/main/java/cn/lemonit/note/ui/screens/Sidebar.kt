@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.lemonit.note.core.RpcException
 import cn.lemonit.note.core.asObj
+import cn.lemonit.note.core.str
 import cn.lemonit.note.data.AppState
 import cn.lemonit.note.data.PageIconSpec
 import cn.lemonit.note.data.PageMeta
@@ -233,7 +234,9 @@ private fun LazyListScope.tree(
         }
         if (store.expanded[p.id] == true) {
             val kids = store.children(p.spaceId, p.id)
-            if (kids.isEmpty()) item(key = "e-" + p.id) {
+            val files = store.looseFiles[p.id].orEmpty()
+            for (f in files) item(key = "f-" + f.str("id")) { FileRow(f, depth + 1) }
+            if (kids.isEmpty() && files.isEmpty()) item(key = "e-" + p.id) {
                 Txt(Ln.s["android.tree.empty"], Modifier.padding(start = (40 + depth * 14).dp, top = 4.dp, bottom = 4.dp), size = 13.sp, color = Ln.colors.text3)
             } else tree(store, kids, depth + 1, canEdit, onOpen, onMenu, onAdd)
         }
@@ -262,6 +265,22 @@ private fun TreeRow(store: WorkspaceStore, p: PageMeta, depth: Int, canEdit: Boo
         Spacer(Modifier.width(8.dp))
         Txt(p.title.ifEmpty { Ln.s["common.untitled"] }, Modifier.weight(1f), color = if (active) c.text else c.text2, maxLines = 1)
         if (canEdit && !p.isFile) IconBtn("plus", { onAdd(p.id) }, size = 30.dp, iconSize = 15.dp, tint = c.text3)
+    }
+}
+
+/** 散落文件（§6.6、§13.7.1）：点开原生预览。 */
+@Composable
+private fun FileRow(f: cn.lemonit.note.core.JObj, depth: Int) {
+    val nav = LocalNav.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp).height(34.dp).clip(RoundedCornerShape(5.dp))
+            .clickable { nav.push(Route.File(f.str("id"), f.str("name"), f.str("mime"), f.str("page_id"))) }
+            .padding(start = (depth * 14 + 28).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LnIcon(if (f.str("mime").startsWith("image/")) "image" else "file", 16.dp, Ln.colors.text3)
+        Spacer(Modifier.width(8.dp))
+        Txt(f.str("name"), color = Ln.colors.text2, size = 14.sp, maxLines = 1)
     }
 }
 
@@ -415,8 +434,11 @@ private fun isDescendant(store: WorkspaceStore, id: String, ancestor: String): B
 }
 
 /** 打开某天的日记（§13.6 POST /api/daily），返回页面 id。 */
-suspend fun openDaily(store: WorkspaceStore, date: String?): String {
-    val r = store.api.post("/api/daily", mapOf("space" to store.currentSpaceId, "space_id" to store.currentSpaceId, "date" to date))
+suspend fun openDaily(store: WorkspaceStore, date: String?, direction: String? = null): String {
+    val r = store.api.post(
+        "/api/daily",
+        mapOf("space" to store.currentSpaceId, "date" to date, "direction" to direction, "tz" to java.util.TimeZone.getDefault().id),
+    )
     val meta = (r["meta"] ?: r["page"] ?: r).asObj()
     val m = PageMeta.from(meta)
     if (m.id.isNotEmpty()) store.upsert(m)
