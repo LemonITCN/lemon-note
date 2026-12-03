@@ -1,0 +1,81 @@
+{
+ "name": "并发给同一段加不同链接",
+ "desc": "同一种格式取 id 大的操作（副本 b）。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abc"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "abc",
+      "marks": [
+       {
+        "type": "link",
+        "attrs": {
+         "href": "https://a"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "abc",
+      "marks": [
+       {
+        "type": "link",
+        "attrs": {
+         "href": "https://b"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "abc",
+    "marks": [
+     {
+      "type": "link",
+      "attrs": {
+       "href": "https://b"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

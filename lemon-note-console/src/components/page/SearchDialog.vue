@@ -10,6 +10,16 @@ import { useWorkspace } from '@/stores/workspace'
 import { api } from '@/api/client'
 import type { PageMeta } from '@/api/types'
 import { formatRelative } from '@/lib/time'
+import IconBtn from '@/components/ui/IconBtn.vue'
+import { useToast } from '@/stores/toast'
+import { errorText } from '@/i18n'
+
+const toast = useToast()
+async function bookmarkSearch() {
+  const query = q.value.trim()
+  if (!query) return
+  try { await ws.bookmark('search', { query }, query); toast.success(t('bookmarks.added')) } catch (e) { toast.error(errorText(e)) }
+}
 
 const { t } = useI18n()
 const ui = useUI()
@@ -37,7 +47,7 @@ const results = computed(() => {
 })
 
 watch(() => ui.searchOpen, async (v) => {
-  if (v) { q.value = ''; sel.value = 0; remote.value = []; await nextTick(); input.value?.focus() }
+  if (v) { q.value = ui.searchQuery; ui.searchQuery = ''; sel.value = 0; remote.value = []; await nextTick(); input.value?.focus() }
 })
 watch(q, (v) => {
   sel.value = 0
@@ -77,6 +87,7 @@ function path(p: PageMeta) {
         <div class="bar">
           <Icon name="search" :size="18" />
           <input ref="input" v-model="q" :placeholder="t('nav.search')" @keydown="onKey" />
+          <IconBtn v-if="q.trim()" icon="star" :size="16" :label="t('bookmarks.saveSearch')" @click="bookmarkSearch" />
           <span class="ln-kbd">Esc</span>
         </div>
         <div class="results">

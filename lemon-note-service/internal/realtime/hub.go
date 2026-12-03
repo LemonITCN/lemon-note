@@ -23,6 +23,25 @@ type Hub struct {
 	log   *slog.Logger
 	mu    sync.RWMutex
 	conns map[string]*Conn
+
+	hookMu  sync.RWMutex
+	onClose []func(*Conn)
+}
+
+// OnClose 注册连接断开时的回调（例如在线状态的离开通知）。
+func (h *Hub) OnClose(fn func(*Conn)) {
+	h.hookMu.Lock()
+	h.onClose = append(h.onClose, fn)
+	h.hookMu.Unlock()
+}
+
+// ForEach 遍历当前全部连接（回调里不能再调用会加写锁的 Hub 方法）。
+func (h *Hub) ForEach(fn func(*Conn)) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for _, c := range h.conns {
+		fn(c)
+	}
 }
 
 // Conn 是一个浏览器连接。
@@ -34,11 +53,41 @@ type Conn struct {
 	send   chan []byte
 	mu     sync.Mutex
 	subs   map[string]bool // page:<id>
+	flags  map[string]bool // 连接级标记（例如 sync：客户端同步引擎的连接，接收 sync.poke 与 crdt 直推）
 	// OnMessage 处理客户端发来的其他消息（例如智能体浏览器工具的回执）
 	closed chan struct{}
 	// local 不为空表示进程内连接（桌面核心，见 AddLocal）：消息交给它，不经 WebSocket，并且不看页面订阅
 	local *localQueue
 }
+
+// SetFlag 设置连接级标记。
+func (c *Conn) SetFlag(k string, v bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.flags == nil {
+		c.flags = map[string]bool{}
+	}
+	c.flags[k] = v
+}
+
+// Flag 读连接级标记。
+func (c *Conn) Flag(k string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.flags[k]
+}
+
+// Subscribed 判断连接是否订阅了频道（page:<id>）。
+func (c *Conn) Subscribed(ch string) bool { return c.subscribed(ch) }
+
+// Send 给这个连接发一条消息。
+func (c *Conn) Send(m Message) {
+	b, _ := json.Marshal(m)
+	c.enqueue(b)
+}
+
+// SendRaw 发送已编码的消息。
+func (c *Conn) SendRaw(b []byte) { c.enqueue(b) }
 
 func New(cat *catalog.Catalog, st *store.Store, log *slog.Logger) *Hub {
 	h := &Hub{cat: cat, log: log, conns: map[string]*Conn{}}
@@ -59,6 +108,7 @@ type blockEvent struct {
 	Data     json.RawMessage `json:"data,omitempty"`
 	Position string          `json:"position,omitempty"`
 	Version  int64           `json:"version,omitempty"`
+	Seq      int64           `json:"seq,omitempty"` // 块的服务器序号（desktop.md §9.7，提交时作为 base_seq）
 }
 
 func (h *Hub) onCommit(c store.Commit) {
@@ -86,6 +136,7 @@ func (h *Hub) onCommit(c store.Commit) {
 			}
 			ev.Position, _ = op.Row["position"].(string)
 			ev.Version = toInt(op.Row["version"])
+			ev.Seq = toInt(op.Row["seq"])
 			blocksByPage[pid] = append(blocksByPage[pid], ev)
 		case "notifications":
 			if uid, _ := op.Row["user_id"].(string); uid != "" {
@@ -230,7 +281,12 @@ func (c *Conn) enqueue(b []byte) {
 
 // Handler 接受 WebSocket 连接。userID 由上层认证后传入；onClientMessage 处理未知类型的客户端消息。
 func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, userID string, onClientMessage func(conn *Conn, typ string, data json.RawMessage)) {
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
+	h.ServeOpts(w, r, userID, nil, onClientMessage)
+}
+
+// ServeOpts 同 Serve；acceptOrigins 非空时允许这些来源（桌面客户端不带 Origin，不需要）。
+func (h *Hub) ServeOpts(w http.ResponseWriter, r *http.Request, userID string, acceptOrigins []string, onClientMessage func(conn *Conn, typ string, data json.RawMessage)) {
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: acceptOrigins})
 	if err != nil {
 		return
 	}
@@ -245,6 +301,12 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, userID string, onCli
 		h.mu.Unlock()
 		close(c.closed)
 		ws.CloseNow()
+		h.hookMu.RLock()
+		hooks := append([]func(*Conn){}, h.onClose...)
+		h.hookMu.RUnlock()
+		for _, fn := range hooks {
+			fn(c)
+		}
 	}()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

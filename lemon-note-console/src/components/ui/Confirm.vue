@@ -6,7 +6,7 @@ const c = useConfirm()
 </script>
 
 <template>
-  <Modal v-model:open="c.state.open" :title="c.state.title" :width="400" @update:open="(v: boolean) => !v && c.resolve(false)">
+  <Modal v-model:open="c.state.open" top :title="c.state.title" :width="400" @update:open="(v: boolean) => !v && c.resolve(false)">
     <p class="msg">{{ c.state.message }}</p>
     <template #footer>
       <Btn @click="c.resolve(false)">{{ $t('common.cancel') }}</Btn>

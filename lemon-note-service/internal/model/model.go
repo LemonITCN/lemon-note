@@ -38,6 +38,7 @@ type User struct {
 	LastLoginAt       *int64  `db:"last_login_at" json:"last_login_at,omitempty"`
 	CreatedAt         int64   `db:"created_at" json:"created_at"`
 	UpdatedAt         int64   `db:"updated_at" json:"updated_at"`
+	Clk               string  `db:"clk" json:"-"`
 }
 
 type APIToken struct {
@@ -52,6 +53,7 @@ type APIToken struct {
 	LastUsedAt *int64 `db:"last_used_at" json:"last_used_at,omitempty"`
 	CreatedAt  int64  `db:"created_at" json:"created_at"`
 	RevokedAt  *int64 `db:"revoked_at" json:"revoked_at,omitempty"`
+	Kind       string `db:"kind" json:"kind"`
 }
 
 // 空间
@@ -70,6 +72,7 @@ type Space struct {
 	CreatedAt int64  `db:"created_at" json:"created_at"`
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
 	DeletedAt *int64 `db:"deleted_at" json:"deleted_at,omitempty"`
+	Clk       string `db:"clk" json:"-"`
 }
 
 // 空间 / 页面角色，数值越大权限越高
@@ -110,6 +113,7 @@ type SpaceMember struct {
 	Role      string `db:"role" json:"role"`
 	CreatedAt int64  `db:"created_at" json:"created_at"`
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+	Clk       string `db:"clk" json:"-"`
 }
 
 // 页面类型
@@ -139,6 +143,7 @@ type Page struct {
 	TrashedAt  *int64  `db:"trashed_at" json:"trashed_at,omitempty"`
 	TrashedBy  *string `db:"trashed_by" json:"trashed_by,omitempty"`
 	TrashRoot  *string `db:"trash_root" json:"trash_root,omitempty"`
+	Clk        string  `db:"clk" json:"-"`
 }
 
 // PageFlags 是页面的各种开关。
@@ -176,6 +181,9 @@ type Block struct {
 	CreatedBy string `db:"created_by" json:"created_by"`
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
 	UpdatedBy string `db:"updated_by" json:"updated_by"`
+	Clk       string `db:"clk" json:"-"`
+	CRDT      string `db:"crdt" json:"-"`
+	Seq       int64  `db:"seq" json:"seq"`
 }
 
 type Database struct {
@@ -185,6 +193,7 @@ type Database struct {
 	RowCounter int64  `db:"row_counter" json:"row_counter"`
 	CreatedAt  int64  `db:"created_at" json:"created_at"`
 	UpdatedAt  int64  `db:"updated_at" json:"updated_at"`
+	Clk        string `db:"clk" json:"-"`
 }
 
 type DBView struct {
@@ -198,6 +207,7 @@ type DBView struct {
 	CreatedBy  string  `db:"created_by" json:"created_by"`
 	CreatedAt  int64   `db:"created_at" json:"created_at"`
 	UpdatedAt  int64   `db:"updated_at" json:"updated_at"`
+	Clk        string  `db:"clk" json:"-"`
 }
 
 type PageVersion struct {
@@ -210,6 +220,7 @@ type PageVersion struct {
 	Meta      string `db:"meta" json:"-"`
 	CreatedAt int64  `db:"created_at" json:"created_at"`
 	CreatedBy string `db:"created_by" json:"created_by"`
+	Clk       string `db:"clk" json:"-"`
 }
 
 type CommentThread struct {
@@ -221,6 +232,7 @@ type CommentThread struct {
 	ResolvedBy *string `db:"resolved_by" json:"resolved_by,omitempty"`
 	CreatedAt  int64   `db:"created_at" json:"created_at"`
 	CreatedBy  string  `db:"created_by" json:"created_by"`
+	Clk        string  `db:"clk" json:"-"`
 }
 
 type Comment struct {
@@ -232,6 +244,7 @@ type Comment struct {
 	CreatedBy string `db:"created_by" json:"created_by"`
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
 	DeletedAt *int64 `db:"deleted_at" json:"deleted_at,omitempty"`
+	Clk       string `db:"clk" json:"-"`
 }
 
 type Favorite struct {
@@ -240,6 +253,10 @@ type Favorite struct {
 	PageID    string `db:"page_id" json:"page_id"`
 	Position  string `db:"position" json:"position"`
 	CreatedAt int64  `db:"created_at" json:"created_at"`
+	Clk       string `db:"clk" json:"-"`
+	Kind      string `db:"kind" json:"kind"`
+	Target    string `db:"target" json:"-"`
+	GroupID   string `db:"group_id" json:"group_id"`
 }
 
 type File struct {
@@ -255,6 +272,8 @@ type File struct {
 	CreatedAt int64   `db:"created_at" json:"created_at"`
 	CreatedBy string  `db:"created_by" json:"created_by"`
 	DeletedAt *int64  `db:"deleted_at" json:"deleted_at,omitempty"`
+	Clk       string  `db:"clk" json:"-"`
+	Loose     bool    `db:"loose" json:"loose,omitempty"`
 }
 
 // 分享类型
@@ -279,6 +298,7 @@ type PageShare struct {
 	CreatedAt       int64   `db:"created_at" json:"created_at"`
 	CreatedBy       string  `db:"created_by" json:"created_by"`
 	RevokedAt       *int64  `db:"revoked_at" json:"revoked_at,omitempty"`
+	Clk             string  `db:"clk" json:"-"`
 }
 
 type Notification struct {
@@ -338,10 +358,22 @@ type AIProvider struct {
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
 }
 
+// BookmarkGroup 是书签分组（desktop.md §13.4）。
+type BookmarkGroup struct {
+	ID        string `db:"id" json:"id"`
+	UserID    string `db:"user_id" json:"user_id"`
+	Name      string `db:"name" json:"name"`
+	Position  string `db:"position" json:"position"`
+	CreatedAt int64  `db:"created_at" json:"created_at"`
+	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+	Clk       string `db:"clk" json:"-"`
+}
+
 type Setting struct {
 	ID        string `db:"id" json:"id"`
 	Value     string `db:"value" json:"value"`
 	UpdatedAt int64  `db:"updated_at" json:"updated_at"`
+	Clk       string `db:"clk" json:"-"`
 }
 
 type BackupTarget struct {

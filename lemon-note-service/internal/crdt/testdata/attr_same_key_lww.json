@@ -1,0 +1,51 @@
+{
+ "name": "并发设置同一属性",
+ "desc": "后写者胜。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "x"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1",
+     "color": "red"
+    },
+    "content": [
+     "x"
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1",
+     "color": "blue"
+    },
+    "content": [
+     "x"
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1",
+   "color": "blue"
+  },
+  "content": [
+   "x"
+  ]
+ }
+}
