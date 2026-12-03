@@ -6,7 +6,7 @@ import UIKit
 final class PagePanelViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
     let pageID: String
     private weak var host: PageViewController?
-    private var tab: String
+    private var curTab: String
     private let seg: UISegmentedControl
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private let body = UIView()
@@ -18,7 +18,7 @@ final class PagePanelViewController: UIViewController, UITableViewDataSource, UI
     init(pageID: String, host: PageViewController, initialTab: String) {
         self.pageID = pageID
         self.host = host
-        tab = PagePanelViewController.tabs.contains(initialTab) ? initialTab : "outline"
+        curTab = PagePanelViewController.tabs.contains(initialTab) ? initialTab : "outline"
         seg = UISegmentedControl(items: PagePanelViewController.tabs.map { Icon.image(PagePanelViewController.icon($0), size: 16) })
         super.init(nibName: nil, bundle: nil)
     }
@@ -34,11 +34,11 @@ final class PagePanelViewController: UIViewController, UITableViewDataSource, UI
         view.backgroundColor = C.bg
         if presentingViewController != nil { navigationItem.leftBarButtonItem = closeButton() }
         for (i, t) in PagePanelViewController.tabs.enumerated() { seg.imageForSegment(at: i)?.accessibilityLabel = tr("ios.panel." + t) }
-        seg.selectedSegmentIndex = PagePanelViewController.tabs.firstIndex(of: tab) ?? 0
+        seg.selectedSegmentIndex = PagePanelViewController.tabs.firstIndex(of: curTab) ?? 0
         seg.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            self.tab = PagePanelViewController.tabs[self.seg.selectedSegmentIndex]
-            UserDefaults.standard.set(self.tab, forKey: "ln.panel.tab")
+            self.curTab = PagePanelViewController.tabs[self.seg.selectedSegmentIndex]
+            UserDefaults.standard.set(self.curTab, forKey: "ln.panel.curTab")
             self.show()
         }, for: .valueChanged)
         table.dataSource = self
@@ -51,13 +51,13 @@ final class PagePanelViewController: UIViewController, UITableViewDataSource, UI
     }
 
     private func show() {
-        title = tr("ios.panel." + tab)
+        title = tr("ios.panel." + curTab)
         child?.willMove(toParent: nil)
         child?.view.removeFromSuperview()
         child?.removeFromParent()
         child = nil
         table.removeFromSuperview()
-        switch tab {
+        switch curTab {
         case "comments":
             let c = CommentsViewController(pageID: pageID, host: host)
             embed(c)
@@ -81,7 +81,7 @@ final class PagePanelViewController: UIViewController, UITableViewDataSource, UI
 
     private func loadData() async {
         guard let s = Session.current else { return }
-        switch tab {
+        switch curTab {
         case "backlinks", "outgoing":
             links = (try? await s.get("/api/links/\(pageID)")) ?? .null
         case "tags":
@@ -94,15 +94,15 @@ final class PagePanelViewController: UIViewController, UITableViewDataSource, UI
 
     private var outline: [(id: String, level: Int, text: String)] { DocModel.outline(host?.blocksForPanel ?? []) }
 
-    func numberOfSections(in tableView: UITableView) -> Int { tab == "backlinks" ? 2 : 1 }
+    func numberOfSections(in tableView: UITableView) -> Int { curTab == "backlinks" ? 2 : 1 }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        if tab == "backlinks" { return section == 0 ? tr("ios.panel.backlinks") : tr("ios.panel.unlinked") }
+        if curTab == "backlinks" { return section == 0 ? tr("ios.panel.backlinks") : tr("ios.panel.unlinked") }
         return nil
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch tab {
+        switch curTab {
         case "outline": return outline.count
         case "backlinks": return section == 0 ? links["backlinks"].arrayValue.count : links["unlinked"].arrayValue.count
         case "outgoing": return links["outgoing"].arrayValue.count
@@ -144,7 +144,7 @@ final class PagePanelViewController: UIViewController, UITableViewDataSource, UI
         let c = tableView.dequeueReusableCell(withIdentifier: "c", for: indexPath)
         var cfg = c.defaultContentConfiguration()
         c.accessoryView = nil
-        switch tab {
+        switch curTab {
         case "outline":
             let o = outline[indexPath.row]
             cfg.text = o.text.isEmpty ? tr("common.untitled") : o.text
@@ -192,7 +192,7 @@ final class PagePanelViewController: UIViewController, UITableViewDataSource, UI
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        switch tab {
+        switch curTab {
         case "outline": host?.scrollTo(block: outline[indexPath.row].id); closeIfSheet()
         case "backlinks":
             let j = indexPath.section == 0 ? links["backlinks"][indexPath.row] : links["unlinked"][indexPath.row]
@@ -649,7 +649,7 @@ enum Commands {
     }
 
     static func supported(_ id: String) -> Bool {
-        !(id.hasPrefix("tab.") || id.hasPrefix("split.") || id.hasPrefix("vault.") || id.hasPrefix("mcp.") || id.hasPrefix("update."))
+        !(id.hasPrefix("curTab.") || id.hasPrefix("split.") || id.hasPrefix("vault.") || id.hasPrefix("mcp.") || id.hasPrefix("update."))
     }
 
     static func run(_ id: String) {

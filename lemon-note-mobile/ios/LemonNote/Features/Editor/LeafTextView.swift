@@ -177,7 +177,7 @@ final class LeafTextView: UITextView {
             guard let p = position(from: beginningOfDocument, offset: headOff) else { continue }
             let r = caretRect(for: p)
             if c.anchor != c.head, let a = position(from: beginningOfDocument, offset: max(0, min(len, c.anchor))),
-               let range = textRange(from: a < p ? a : p, to: a < p ? p : a) {
+               let range = textRange(from: compare(a, to: p) == .orderedAscending ? a : p, to: compare(a, to: p) == .orderedAscending ? p : a) {
                 for sr in selectionRects(for: range) where sr.rect.width > 0 {
                     let l = CALayer()
                     l.frame = sr.rect

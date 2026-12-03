@@ -77,8 +77,8 @@ final class AddServerViewController: UIViewController, UITextFieldDelegate {
 
     private func setMode(_ m: String) {
         mode = m
-        fullCard.selected = m == "full"
-        ondemandCard.selected = m == "ondemand"
+        fullCard.isChosen = m == "full"
+        ondemandCard.isChosen = m == "ondemand"
         limitField.superview?.isHidden = m != "ondemand"
     }
 
@@ -136,7 +136,7 @@ final class AddServerViewController: UIViewController, UITextFieldDelegate {
 
 /// 缓存模式卡片。
 final class ModeCard: UIControl {
-    var selected = false { didSet { refresh() } }
+    var isChosen = false { didSet { refresh() } }
     private let check = UIImageView()
 
     init(icon: String, title: String, detail: String) {
@@ -161,11 +161,11 @@ final class ModeCard: UIControl {
     required init?(coder: NSCoder) { fatalError() }
 
     private func refresh() {
-        layer.borderColor = (selected ? C.accent : C.border).resolvedColor(with: traitCollection).cgColor
-        backgroundColor = selected ? C.accentSoft : C.bgSoft
-        check.image = selected ? Icon.image("check", size: 18) : nil
+        layer.borderColor = (isChosen ? C.accent : C.border).resolvedColor(with: traitCollection).cgColor
+        backgroundColor = isChosen ? C.accentSoft : C.bgSoft
+        check.image = isChosen ? Icon.image("check", size: 18) : nil
         check.tintColor = C.accent
-        accessibilityValue = selected ? tr("common.enabled") : nil
+        accessibilityValue = isChosen ? tr("common.enabled") : nil
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {

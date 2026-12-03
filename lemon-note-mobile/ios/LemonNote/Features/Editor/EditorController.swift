@@ -963,7 +963,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
                 guard let op = ops.first(where: { $0.id == res["id"].str }) else { continue }
                 if res["conflict"].boolValue { conflict = true }
                 let seq = res["seq"].int ?? res["version"].int ?? op.baseSeq + 1
-                let merged = res["data"].isObject ? res["data"] : nil
+                let merged: JSON? = res["data"].isObject ? res["data"] : nil
                 ledger.confirm(op, seq: seq, merged: merged, deleted: res["deleted"].boolValue)
                 guard op.op == "put", let i = index(of: op.id) else { continue }
                 blocks[i].seq = seq

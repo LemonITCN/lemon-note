@@ -1,6 +1,7 @@
 import LemonNoteShared
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// 智能体（网页版 stores/agent.ts + components/agent/*，spec §9）：会话列表、流式消息（Markdown 原生渲染）、思考、工具调用、
 /// 计划卡片、审批与提问卡片、权限模式、模型与思考档位、停止、撤销本轮、引用（页面、选中的文字）、图片。
@@ -852,4 +853,3 @@ extension IconButton {
     func tint(_ c: UIColor) { tintColor = c }
 }
 
-import UniformTypeIdentifiers

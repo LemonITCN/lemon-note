@@ -362,45 +362,39 @@ final class PageViewController: UIViewController {
         guard let s = session, !data.isNull else { return [] }
         let f = flags
         let fav = s.isFavorite(pageID)
-        var items: [MenuItem] = [
-            .group([
-                .item(fav ? tr("page.unfavorite") : tr("page.favorite"), fav ? "star-filled" : "star") { [weak self] in
-                    guard let self else { return }
-                    Task { do { try await s.setFavorite(self.pageID, !fav) } catch { Toast.error(error) } }
-                },
-                .item(tr("page.share"), "share") { [weak self] in self?.share() },
-                .item(tr("page.history"), "history") { [weak self] in self?.history() },
-                .item(tr("comments.title"), "comment") { [weak self] in self?.openPanel("comments") },
-            ]),
-            .group([
-                .item(tr("page.fullWidth"), "full-width", checked: f["full_width"].boolValue) { [weak self] in self?.setFlag("full_width", JSON(!f["full_width"].boolValue)) },
-                .item(tr("page.smallText"), "small-text", checked: f["small_text"].boolValue) { [weak self] in self?.setFlag("small_text", JSON(!f["small_text"].boolValue)) },
-                .sub(tr("page.font"), "font", ["default", "serif", "mono"].map { k in
-                    .item(tr("page.font" + k.prefix(1).uppercased() + k.dropFirst()), "font", checked: (f["font"].string ?? "default") == k || (k == "default" && f["font"].str.isEmpty)) { [weak self] in
-                        self?.setFlag("font", JSON(k))
-                    }
-                }),
-                .item(f["locked"].boolValue ? tr("page.unlock") : tr("page.lock"), f["locked"].boolValue ? "unlock" : "lock", disabled: !Role.atLeast(role, "editor")) { [weak self] in
-                    self?.setFlag("locked", JSON(!f["locked"].boolValue))
-                },
-            ]),
-            .group([
-                .item(tr("ios.panel.title"), "panel-right") { [weak self] in self?.openPanel(nil) },
-                .item(tr("editor.addToChat"), "assistant") { [weak self] in
-                    guard let self else { return }
-                    ChatRefs.add(["kind": JSON(self.isDatabase ? "database" : "page"), "id": JSON(self.pageID), "title": JSON(self.title_), "icon": self.page["icon"]])
-                },
-                .item(tr("page.copyLink"), "link") { [weak self] in PageActions.copyLink(self?.pageID ?? "") },
-                .item(tr("io.export"), "download") { [weak self] in
-                    guard let self else { return }
-                    self.presentSheet(ExportViewController(pageID: self.pageID, title: self.title_, hasChildren: !self.data["children"].arrayValue.isEmpty))
-                },
-                .item(tr("ios.template.insert"), "template", disabled: !canEdit) { [weak self] in
-                    guard let self else { return }
-                    self.presentSheet(TemplatePickerViewController(mode: .insert(pageID: self.pageID)))
-                },
-            ]),
+        let pageID = self.pageID
+        let g1: [MenuItem] = [
+            .item(fav ? tr("page.unfavorite") : tr("page.favorite"), fav ? "star-filled" : "star") {
+                Task { do { try await s.setFavorite(pageID, !fav) } catch { Toast.error(error) } }
+            },
+            .item(tr("page.share"), "share") { [weak self] in self?.share() },
+            .item(tr("page.history"), "history") { [weak self] in self?.history() },
+            .item(tr("comments.title"), "comment") { [weak self] in self?.openPanel("comments") },
         ]
+        let curFont = f["font"].str.isEmpty ? "default" : f["font"].str
+        let fontKeys: [(String, String)] = [("default", "page.fontDefault"), ("serif", "page.fontSerif"), ("mono", "page.fontMono")]
+        let fonts: [MenuItem] = fontKeys.map { k, label in
+            MenuItem.item(tr(label), "font", checked: curFont == k) { [weak self] in self?.setFlag("font", JSON(k)) }
+        }
+        let fullWidth = f["full_width"].boolValue, small = f["small_text"].boolValue, locked = f["locked"].boolValue
+        let g2: [MenuItem] = [
+            .item(tr("page.fullWidth"), "full-width", checked: fullWidth) { [weak self] in self?.setFlag("full_width", JSON(!fullWidth)) },
+            .item(tr("page.smallText"), "small-text", checked: small) { [weak self] in self?.setFlag("small_text", JSON(!small)) },
+            .sub(tr("page.font"), "font", fonts),
+            .item(locked ? tr("page.unlock") : tr("page.lock"), locked ? "unlock" : "lock", disabled: !Role.atLeast(role, "editor")) { [weak self] in
+                self?.setFlag("locked", JSON(!locked))
+            },
+        ]
+        let g3: [MenuItem] = [
+            .item(tr("ios.panel.title"), "panel-right") { [weak self] in self?.openPanel(nil) },
+            .item(tr("editor.addToChat"), "assistant") { [weak self] in self?.addToChat() },
+            .item(tr("page.copyLink"), "link") { PageActions.copyLink(pageID) },
+            .item(tr("io.export"), "download") { [weak self] in self?.export() },
+            .item(tr("ios.template.insert"), "template", disabled: !canEdit) { [weak self] in
+                self?.presentSheet(TemplatePickerViewController(mode: .insert(pageID: pageID)))
+            },
+        ]
+        var items: [MenuItem] = [.group(g1), .group(g2), .group(g3)]
         if canEdit {
             items.append(.group([
                 .item(tr("page.duplicate"), "duplicate") { [weak self] in
@@ -416,6 +410,14 @@ final class PageViewController: UIViewController {
         }
         if let d = PageInfo.lastEdited(page) { items.append(.group([MenuItem(title: d, icon: "clock", disabled: true)])) }
         return items
+    }
+
+    private func addToChat() {
+        ChatRefs.add(["kind": JSON(isDatabase ? "database" : "page"), "id": JSON(pageID), "title": JSON(title_), "icon": page["icon"]])
+    }
+
+    private func export() {
+        presentSheet(ExportViewController(pageID: pageID, title: title_, hasChildren: !data["children"].arrayValue.isEmpty))
     }
 
     private func trash() {

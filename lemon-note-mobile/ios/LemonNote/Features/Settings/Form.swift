@@ -18,10 +18,18 @@ struct FormSection {
     var title: String?
     var footer: String?
     var rows: [FormRow]
-    init(_ title: String? = nil, footer: String? = nil, _ rows: [FormRow]) {
+    init(_ title: String?, footer: String? = nil, _ rows: [FormRow]) {
         self.title = title
         self.footer = footer
         self.rows = rows
+    }
+
+    init(footer: String?, _ rows: [FormRow]) {
+        self.init(nil, footer: footer, rows)
+    }
+
+    init(_ rows: [FormRow]) {
+        self.init(nil, footer: nil, rows)
     }
 }
 

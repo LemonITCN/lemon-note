@@ -98,7 +98,6 @@ final class CommentsViewController: UITableViewController {
                 draft = nil
                 replyTo = nil
                 input.text = ""
-                input.placeholder("")
                 await load()
             } catch { Toast.error(error) }
         }
@@ -176,10 +175,6 @@ final class CommentsViewController: UITableViewController {
     }
 }
 
-extension UITextView {
-    func placeholder(_ s: String) {}
-}
-
 final class CommentCell: UITableViewCell {
     private let avatar = AvatarView(size: 26)
     private let name = UILabel()
@@ -218,7 +213,7 @@ final class ShareViewController: UITableViewController, UISearchBarDelegate {
     private let pageID: String
     private let pageTitle: String
     private var data: JSON = .null
-    private var tab = 0
+    private var tabIndex = 0
     private var query = ""
     static let roles = ["admin", "editor", "commenter", "viewer"]
 
@@ -246,7 +241,7 @@ final class ShareViewController: UITableViewController, UISearchBarDelegate {
         navigationItem.leftBarButtonItem = closeButton()
         let seg = UISegmentedControl(items: [tr("share.invite"), tr("share.publish")])
         seg.selectedSegmentIndex = 0
-        seg.addAction(UIAction { [weak self, weak seg] _ in self?.tab = seg?.selectedSegmentIndex ?? 0; self?.tableView.reloadData() }, for: .valueChanged)
+        seg.addAction(UIAction { [weak self, weak seg] _ in self?.tabIndex = seg?.selectedSegmentIndex ?? 0; self?.tableView.reloadData() }, for: .valueChanged)
         navigationItem.titleView = seg
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "c")
         Task { await load() }
@@ -265,7 +260,7 @@ final class ShareViewController: UITableViewController, UISearchBarDelegate {
 
     // 邀请页：搜索 / 候选 / 直接分享 / 继承 / 空间；发布页：状态与选项
     private var sections: [String] {
-        if tab == 0 {
+        if tabIndex == 0 {
             var s = manage ? ["search", "candidates"] : ["nomanage"]
             s += ["direct", "inherited", "space"]
             return s
@@ -639,7 +634,7 @@ final class ExportViewController: UITableViewController {
     private let pageTitle: String
     private let hasChildren: Bool
     private var format = "md"
-    private var children = true
+    private var withChildren = true
 
     init(pageID: String, title: String, hasChildren: Bool) {
         self.pageID = pageID
@@ -672,8 +667,8 @@ final class ExportViewController: UITableViewController {
         } else {
             cfg.text = tr("io.includeChildren")
             let sw = UISwitch()
-            sw.isOn = children
-            sw.addAction(UIAction { [weak self, weak sw] _ in self?.children = sw?.isOn ?? true }, for: .valueChanged)
+            sw.isOn = withChildren
+            sw.addAction(UIAction { [weak self, weak sw] _ in self?.withChildren = sw?.isOn ?? true }, for: .valueChanged)
             c.accessoryView = sw
         }
         c.contentConfiguration = cfg
@@ -693,7 +688,7 @@ final class ExportViewController: UITableViewController {
                 let dir = AppCore.tempDir.appendingPathComponent("export-" + UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 let r = try await AppCore.shared.call("api.save", ["ws": JSON(s.wsID), "path": JSON("/api/pages/\(pageID)/export"),
-                                                                   "query": ["format": JSON(format), "children": JSON(children && hasChildren ? "1" : "0")],
+                                                                   "query": ["format": JSON(format), "children": JSON(withChildren && hasChildren ? "1" : "0")],
                                                                    "to": JSON(dir.path), "name": JSON(base)], timeout: 300)
                 let url = URL(fileURLWithPath: r["path"].str)
                 let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)

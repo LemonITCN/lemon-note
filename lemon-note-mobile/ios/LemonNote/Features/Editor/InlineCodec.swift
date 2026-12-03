@@ -9,14 +9,14 @@ extension NSAttributedString.Key {
 }
 
 /// 包一层让 JSON 能放进 NSAttributedString 的属性。
-final class JSONBox: NSObject {
+nonisolated final class JSONBox: NSObject {
     let value: JSON
     init(_ v: JSON) { value = v }
     override func isEqual(_ object: Any?) -> Bool { (object as? JSONBox)?.value == value }
     override var hash: Int { value.canonical().hashValue }
 }
 
-final class MarksBox: NSObject {
+nonisolated final class MarksBox: NSObject {
     let marks: [Mark]
     init(_ m: [Mark]) { marks = m }
     override func isEqual(_ object: Any?) -> Bool {

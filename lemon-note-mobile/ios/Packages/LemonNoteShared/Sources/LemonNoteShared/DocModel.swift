@@ -92,6 +92,21 @@ public struct RenderLine: Equatable {
     public var column: Int?
     /// 块颜色（最近的祖先 color 属性）
     public var blockColor: String?
+
+    public init(kind: Kind, path: [Int], nodeType: String, attrs: JSON, indent: Int, marker: Marker, quoteDepth: Int, calloutColor: String?,
+                toggleHeadingLevel: Int, column: Int?, blockColor: String?) {
+        self.kind = kind
+        self.path = path
+        self.nodeType = nodeType
+        self.attrs = attrs
+        self.indent = indent
+        self.marker = marker
+        self.quoteDepth = quoteDepth
+        self.calloutColor = calloutColor
+        self.toggleHeadingLevel = toggleHeadingLevel
+        self.column = column
+        self.blockColor = blockColor
+    }
 }
 
 public enum DocModel {
