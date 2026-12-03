@@ -14,6 +14,9 @@
 #   MACOS_CERTIFICATE_P12 / MACOS_CERTIFICATE_PASSWORD / MACOS_SIGN_IDENTITY   Developer ID 证书（.p12 的 base64），没配时做临时签名
 #   APPLE_NOTARY_KEY_P8 / APPLE_NOTARY_KEY_ID / APPLE_NOTARY_ISSUER_ID         公证（App Store Connect API 密钥，.p8 的 base64）
 #   WINDOWS_CERTIFICATE_PFX / WINDOWS_CERTIFICATE_PASSWORD                     Windows 代码签名证书（.pfx 的 base64）
+#   RELEASE_SIGNING_KEY                                                        发布签名私钥（Ed25519 32 字节种子的 base64，
+#                                                                              releasesign keygen 生成）：配置后核心编进对应公钥、
+#                                                                              Release 附带 SHA256SUMS.sig，客户端开启在线升级
 name: Build
 
 on:
@@ -160,6 +163,17 @@ jobs:
           echo "$WINDOWS_CERTIFICATE_PFX" | base64 --decode > "$RUNNER_TEMP/cert.pfx"
           echo "WINDOWS_CERT_FILE=$RUNNER_TEMP/cert.pfx" >> "$GITHUB_ENV"
           echo "WINDOWS_CERT_PASSWORD=$WINDOWS_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
+      - name: 发布签名公钥（配置了 RELEASE_SIGNING_KEY 时编进核心）
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            K="$(cd lemon-note-service && go run ./internal/selfupdate/releasesign pubkey)"
+            echo "LEMON_NOTE_RELEASE_PUBKEY=$K" >> "$GITHUB_ENV"
+            echo "已配置发布签名，公钥：${K}"
+          else
+            echo "没有配置 RELEASE_SIGNING_KEY：核心不带发布公钥，客户端在线升级关闭"
+          fi
       - name: 交叉编译（Linux 8 种架构、Windows 2 种架构）
         run: OUT=out scripts/build-all.sh linux windows
       - name: 自测（Linux amd64：启动、首次设置接口、内嵌前端、停止）
@@ -225,6 +239,17 @@ jobs:
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/cert.p12"
           echo "MACOS_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+      - name: 发布签名公钥（配置了 RELEASE_SIGNING_KEY 时编进核心）
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            K="$(cd lemon-note-service && go run ./internal/selfupdate/releasesign pubkey)"
+            echo "LEMON_NOTE_RELEASE_PUBKEY=$K" >> "$GITHUB_ENV"
+            echo "已配置发布签名，公钥：${K}"
+          else
+            echo "没有配置 RELEASE_SIGNING_KEY：核心不带发布公钥，客户端在线升级关闭"
+          fi
       - name: 命令行版（Apple 芯片 + Intel 通用单文件）
         run: |
           OUT=out scripts/build-all.sh darwin
@@ -492,6 +517,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: lemon-note-service/go.sum
       - uses: actions/download-artifact@v8
         with:
           path: art
@@ -499,15 +528,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MAC_NOTARIZED: ${{ secrets.MACOS_SIGN_IDENTITY != '' && secrets.APPLE_NOTARY_KEY_P8 != '' }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           V="$(scripts/version.sh)"
           if [ "$GITHUB_REF_TYPE" = tag ]; then TAG="$GITHUB_REF_NAME"; else TAG="v$V"; fi
           mkdir -p out
           for d in cli macos windows linux-gui-amd64 linux-gui-arm64 android; do
-            find "art/$d" -maxdepth 1 -type f ! -name SHA256SUMS -exec cp {} out/ \;
+            find "art/$d" -maxdepth 1 -type f ! -name SHA256SUMS ! -name SHA256SUMS.sig -exec cp {} out/ \;
           done
           (cd out && sha256sum * > SHA256SUMS)
           cat out/SHA256SUMS
+          # 发布签名：配置了 RELEASE_SIGNING_KEY 时签出 SHA256SUMS.sig（客户端在线升级只认签名有效的清单），没配置时跳过
+          if [ -n "$RELEASE_SIGNING_KEY" ]; then
+            (cd lemon-note-service && go run ./internal/selfupdate/releasesign sign "$GITHUB_WORKSPACE/out/SHA256SUMS" &&
+              go run ./internal/selfupdate/releasesign verify "$GITHUB_WORKSPACE/out/SHA256SUMS")
+          fi
 
           DL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           row() { [ -f "out/$3" ] && echo "| $1 | $2 | [$3]($DL/$3) |" || true; }
@@ -565,7 +600,11 @@ jobs:
               echo "macOS 首次打开如果提示无法验证开发者，到「系统设置 → 隐私与安全性」底部点「仍要打开」；命令行版用 \`xattr -d com.apple.quarantine lemon-note\` 去掉隔离标记。"
               echo
             fi
-            echo "校验：[SHA256SUMS]($DL/SHA256SUMS)"
+            if [ -f out/SHA256SUMS.sig ]; then
+              echo "校验：[SHA256SUMS]($DL/SHA256SUMS)、签名 [SHA256SUMS.sig]($DL/SHA256SUMS.sig)（Ed25519）"
+            else
+              echo "校验：[SHA256SUMS]($DL/SHA256SUMS)"
+            fi
             echo
             echo "## 更新内容"
             echo

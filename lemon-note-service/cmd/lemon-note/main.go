@@ -15,6 +15,7 @@ import (
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/app"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/config"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/logx"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/version"
 	"github.com/kardianos/service"
@@ -73,6 +74,7 @@ func usage() {
                                     （lemon-note backup help 查看详细说明）
   lemon-note config [选项]           显示当前生效的配置（选项会写回配置文件）
   lemon-note desktop --rpc stdio     原生客户端的公共核心（由界面拉起，经标准输入输出通信，见 docs/desktop.md）
+  lemon-note desktop-update …        客户端在线升级的替换程序（只由客户端的 update.apply 启动，见 docs/desktop.md §16）
   lemon-note version
 
 选项：
@@ -106,6 +108,8 @@ func main() {
 		err = runConfig(args)
 	case "desktop":
 		err = runDesktop(args)
+	case "desktop-update":
+		err = desktop.RunUpdateHelper(args)
 	case "version", "--version", "-v":
 		fmt.Printf("Lemon Note %s %s %s\n", version.Version, version.Commit, version.Date)
 	case "help", "-h", "--help":

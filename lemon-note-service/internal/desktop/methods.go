@@ -142,7 +142,8 @@ func (c *Core) methodNames() []string {
 	return out
 }
 
-var installKinds = map[string]bool{"app_bundle": true, "installer": true, "portable": true, "deb": true, "rpm": true, "tarball": true}
+var installKinds = map[string]bool{installAppBundle: true, installInstaller: true, installPortable: true, installDeb: true, installRPM: true,
+	installTarball: true, installAppImage: true}
 
 // core.hello {ui, ui_version, os_version, lang, theme, metrics, install_kind?} →
 // {version, protocol, data_dir, cache_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, methods, updated?, update_error?}
@@ -167,7 +168,7 @@ func (c *Core) mHello(ctx context.Context, p json.RawMessage) (any, error) {
 		return nil, badRequest("ui 只能是 macos、windows、linux、ios、android")
 	}
 	if in.InstallKind != "" && !installKinds[in.InstallKind] {
-		return nil, badRequest("install_kind 只能是 app_bundle、installer、portable、deb、rpm、tarball（开发版不传）")
+		return nil, badRequest("install_kind 只能是 app_bundle、installer、portable、deb、rpm、tarball、appimage（开发版不传）")
 	}
 	theme := in.Theme
 	if theme != "dark" {

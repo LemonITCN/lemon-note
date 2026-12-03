@@ -89,7 +89,7 @@ desktop.lock           单实例锁
 
 | 方法 | 参数 | 返回 / 说明 |
 |---|---|---|
-| `core.hello` | 同 Lemi（ui、ui_version、os_version、lang、theme、metrics、install_kind） | `{version, protocol: 1, data_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, updated?, update_error?}` |
+| `core.hello` | 同 Lemi（ui、ui_version、os_version、lang、theme、metrics、install_kind） | `{version, protocol: 1, data_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, update_enabled, updated?, update_error?}`（`install_kind` 另认 `appimage`，见 §16） |
 | `core.strings` / `core.icons` / `core.palette` / `core.set_theme` / `core.logs` / `core.shutdown` / `qr.encode` | 同 Lemi | 同 Lemi |
 | `core.settings.get` / `core.settings.set` | — / 部分字段 | 客户端设置（§14.7） |
 | `ws.list` | `{}` | `{workspaces: [Workspace], active}`；服务器工作区的 Workspace 带 `server: {seq, state, stage, user, username, error}`（与 `server.state` 事件同形） |
@@ -1221,7 +1221,23 @@ lemon-note/
 - 在线升级：照 Lemi §11.4（Ed25519 签名清单、后台下载、替换重启），签名私钥放仓库 Secrets，没配置时关闭在线升级。
 - 签名：macOS 有证书就签名公证，没有就临时签名；Windows 有证书就签。
 
-- 实现状态（模块 C）：在线升级在没有配置发布签名公钥的构建里关闭，`update.*` 回 `update_unavailable`（`extra.reason = "unsigned_build"`），`core.hello` 带 `update_enabled: false`；配置签名后再接 Lemi 的下载、验签与替换程序。
+- 在线升级实现说明（模块 C，`internal/selfupdate` + `internal/desktop/update*.go`；协议、字段、联网规则、错误码与界面流程照 Lemi §11.4，下面只写不同之处）：
+  - 签名与公钥：Release 附带 `SHA256SUMS` 与 `SHA256SUMS.sig`（Ed25519 签 `SHA256SUMS` 原始字节，内容是签名的标准 base64）。公钥构建时经 `-ldflags "-X github.com/LemonITCN/lemon-note/lemon-note-service/internal/selfupdate.releasePublicKey=<base64>"` 写入，`scripts/lib.sh` 的 `ln_ldflags` 在设置了 `LEMON_NOTE_RELEASE_PUBKEY` 时自动加上。CI：仓库 Secret `RELEASE_SIGNING_KEY`（32 字节种子的 base64，`go run ./internal/selfupdate/releasesign keygen <目录>` 生成）存在时，`cli`、`macos` 任务用 `releasesign pubkey` 算出公钥编进核心，`release` 任务用 `releasesign sign` 签出 `SHA256SUMS.sig` 一起上传；没配置时跳过。私钥用于正式发布后不要更换（换了以后旧客户端验不过新签名，只能手动下载）。
+  - 没有公钥的构建（本机开发版、没配 Secret 的 CI）：`update.check` / `update.download` / `update.apply` 一律回 `update_unavailable`（`extra.reason = "unsigned_build"`），不联网；`core.hello` 的 `update_enabled: false`（有公钥且不是移动模式时为 `true`）。移动模式下 `update.*` 回 `unsupported`。
+  - 版本：GitHub `LemonITCN/lemon-note` 版本列表里 `v*` 标签中版本号最大的正式版（草稿、预发布不算；CI 构建号版本 `0.1.0.42` 按数字段比较）。不接受降级与同版本。设置 `update_channel` 目前不起作用，自动检查只看 `check_update`。
+  - 安装包与安装方式（`install_kind` 新增 `appimage`；文件名与 `build.yml` 发布的一致，`<架构>` 为 `amd64` / `arm64`）：
+
+| install_kind | 安装包 | 安装办法 |
+|---|---|---|
+| `app_bundle` | `LemonNote-<版本>-macos-universal.dmg` | 挂载 DMG，拷出 `LemonNote.app`，代码签名须与当前 .app 同一签名身份，新核心 `Contents/Helpers/lemon-note-core version` 对得上，原子交换后 `open` 重新打开 |
+| `installer` | `LemonNote-<版本>-windows-<架构>-setup.exe` | 静默运行（Inno Setup 参数 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /LOG=…`），再打开 `LemonNote.exe` |
+| `portable` | `LemonNote-<版本>-windows-<架构>.zip` | 解压到程序目录旁的临时目录，须有 `LemonNote.exe` 与 `lemon-note-core.exe` 且新核心版本对，整目录交换后打开 |
+| `appimage` | `LemonNote-<版本>-linux-<架构>.AppImage` | 位置取 AppImage 运行时设的 `APPIMAGE`（核心在 `APPDIR` 下的相对路径经 `--core` 传给替换程序）；新文件拷到原文件旁，`--appimage-extract <核心路径>` 解出核心检查版本，再改名替换原 `.AppImage`，打开新的 |
+| `deb` | `lemon-note_<版本>_<架构>.deb` | 下载校验后给出 `sudo apt install '<路径>'`（没有 apt 时 `sudo dpkg -i`），`action: manual` |
+| `rpm` / `tarball` | 不发布 | `can_install: false`，`reason` 提示到官网下载 |
+
+  - 替换程序：`lemon-note-core desktop-update --data … --kind … --package … --sha256 … --version … --target … [--core …] --wait-pid <界面> --wait-pid <核心> [--relaunch …]`，由 `update.apply` 把核心拷到 `<数据目录>/update/helper-*/` 后独立启动（Unix 新会话、Windows 脱离控制台与作业对象）；同一时间只运行一个（`update/helper.lock`）。流程：等界面与核心退出（最多 10 分钟）→ 再核对 SHA-256、拒绝降级 → 按上表安装（检查都在临时目录里做，失败保留原程序）→ 写 `update/last.json`（`{ok, from, to, message, at}`，`message` 只有中文）→ 重新打开 → 删掉自己。日志 `<数据目录>/logs/update.log`。核心下次启动时读走 `last.json`，`core.hello` 带 `updated: {from, to, at}` 或 `update_error: {version, message, at}`，并清理用过的替换程序、半截文件与不比当前新的安装包。
+  - 下载进度：`update.download {op}` 发 `file.progress {op, done, total, finished?}`（最多每 100 毫秒一次）。
 
 ## 17. 自测与验收
 
