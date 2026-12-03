@@ -51,6 +51,12 @@ function copyLink() {
   toast.success(t('common.copied'))
 }
 
+function bookmark() {
+  const n = node.value
+  if (!n?.attrs.id) return
+  props.editor.emit('lnBookmarkBlock' as any, { id: n.attrs.id, text: (n.textContent || '').slice(0, 80) })
+}
+
 function chat() {
   const n = node.value
   if (!n) return
@@ -88,6 +94,7 @@ const turnItems = [['text', 'text'], ['h1', 'h1'], ['h2', 'h2'], ['h3', 'h3'], [
         </DropdownMenuSub>
         <DropdownMenuItem class="ln-menu-item" @select="duplicate"><Icon name="duplicate" :size="16" /><span class="ln-menu-label">{{ t('editor.duplicateBlock') }}</span><span class="ln-menu-hint">⌘D</span></DropdownMenuItem>
         <DropdownMenuItem class="ln-menu-item" @select="copyLink"><Icon name="link" :size="16" /><span class="ln-menu-label">{{ t('editor.copyBlockLink') }}</span></DropdownMenuItem>
+        <DropdownMenuItem class="ln-menu-item" @select="bookmark"><Icon name="star" :size="16" /><span class="ln-menu-label">{{ t('bookmarks.add') }}</span></DropdownMenuItem>
         <DropdownMenuSeparator class="ln-menu-sep" />
         <DropdownMenuItem class="ln-menu-item danger" @select="remove"><Icon name="trash" :size="16" /><span class="ln-menu-label">{{ t('editor.deleteBlock') }}</span><span class="ln-menu-hint">Del</span></DropdownMenuItem>
       </DropdownMenuContent>

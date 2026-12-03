@@ -15,6 +15,9 @@ import * as A from './atoms'
 import { SlashCommand } from './slash'
 import { LnMention } from './mention'
 import { FileDrop } from './filedrop'
+import { CollabCursors } from './collabCursors'
+import { TagChips } from './tagChips'
+import { PageLink } from './pageLink'
 import { i18n } from '@/i18n'
 
 const lowlight = createLowlight(common)
@@ -49,6 +52,9 @@ export function buildExtensions(opts: { placeholder?: boolean } = {}): AnyExtens
     SlashCommand,
     LnMention,
     FileDrop,
+    CollabCursors,
+    TagChips,
+    PageLink,
     ...(opts.placeholder === false ? [] : [Placeholder.configure({
       includeChildren: false,
       placeholder: ({ node, editor }) => {
