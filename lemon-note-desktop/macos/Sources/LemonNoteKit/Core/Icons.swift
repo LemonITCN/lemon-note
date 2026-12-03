@@ -6,7 +6,7 @@ import AppKit
 /// 也接受 {name: "<path d=…/><circle …/>"}（与网页版同一份 SVG 片段）。
 public enum Icons {
     nonisolated struct Part { let path: CGPath; let stroke: Bool; let fill: Bool; let opacity: CGFloat; let dash: [CGFloat]; let color: NSColor? }
-    nonisolated struct Def { let w: CGFloat; let h: CGFloat; let parts: [Part]; let color: NSColor? }
+    nonisolated struct Def { let w: CGFloat; let h: CGFloat; let parts: [Part]; let color: NSColor?; var sw: CGFloat? = nil }
 
     // 只在启动时（主线程）写，绘制时可能在任意线程读
     nonisolated(unsafe) private static var defs: [String: Def] = [:]
@@ -27,7 +27,8 @@ public enum Icons {
             }
             if parts.isEmpty, let svg = v["svg"].string { out[name] = SVGMarkup.parse(svg); continue }
             let c = v["color"].string.flatMap { NSColor(css: $0) }
-            out[name] = Def(w: CGFloat(v["w"].double ?? 24), h: CGFloat(v["h"].double ?? 24), parts: parts, color: c)
+            // sw：图标自带线宽（Lucide 与文件类型图标为 2，§12.2），其余按网页版 1.6
+            out[name] = Def(w: CGFloat(v["w"].double ?? 24), h: CGFloat(v["h"].double ?? 24), parts: parts, color: c, sw: v["sw"].double.map { CGFloat($0) })
         }
         defs.merge(out) { _, b in b }
         cache.removeAll()
@@ -88,7 +89,7 @@ public enum Icons {
         let s = min(rect.width / d.w, rect.height / d.h)
         ctx.translateBy(x: rect.minX + (rect.width - d.w * s) / 2, y: rect.minY + (rect.height - d.h * s) / 2)
         ctx.scaleBy(x: s, y: s)
-        ctx.setLineWidth(lineWidth * 24 / max(d.w, 1) * (rect.width < 15 ? 1.08 : 1))
+        ctx.setLineWidth(lineWidth * (d.sw ?? 1.6) / 1.6 * 24 / max(d.w, 1) * (rect.width < 15 ? 1.08 : 1))
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         for p in d.parts {

@@ -41,7 +41,7 @@ final class MindmapWindow: PanelWindow {
         }
         bar.flexible()
         bar.add(NSTextField.label(tr("mac.mindmap.keysHint"), font: Theme.smallFont, color: Palette.color("text-3")))
-        bar.add(GhostIconButton("expand", size: 15, tooltip: tr("mac.diagram.fit")) { [weak self] in self?.canvas.fit() })
+        bar.add(GhostIconButton("view:fit", size: 15, tooltip: tr("mac.diagram.fit")) { [weak self] in self?.canvas.fit() })
         bar.add(Button(title: tr("common.done"), primary: true) { [weak self] in self?.close() })
         let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 1120, height: 740))
         root.addSubview(bar)
@@ -143,7 +143,7 @@ final class MindmapCanvas: NSView, NSTextFieldDelegate {
             self.data = r["data"]
             self.changed = true
             if !r["selected"].str.isEmpty { self.selected = r["selected"].str }
-            self.refresh()
+            self.refresh(fit: op == "set_layout")
             then?()
         }
     }

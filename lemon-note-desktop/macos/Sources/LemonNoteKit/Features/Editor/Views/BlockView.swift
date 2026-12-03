@@ -130,6 +130,7 @@ final class BlockView: FlippedView {
             v.path = p
             v.blockID = id
             v.leafType = PM.type(leaf)
+            if v.leafType == "codeBlock" { v.codeLanguage = leaf["attrs"]["language"].str; v.isContinuousSpellCheckingEnabled = false; v.isGrammarCheckingEnabled = false }
             v.strike = isCheckedTask(p)
             v.isEditable = ctx?.editable ?? false
             v.isSelectable = true

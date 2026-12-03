@@ -37,6 +37,7 @@ public final class Scene {
         var tip: Int?
         var act: Int?
         var id: String?
+        var evenOdd = false
         init(kind: Kind) { self.kind = kind }
     }
 
@@ -69,7 +70,12 @@ public final class Scene {
         tips = j["tips"].arrayValue
         acts = j["acts"].arrayValue
         camera = j["camera"]
+        // 场景级字形表（公式，§12.4）：千分之一 em、原点在基线左端；同一字形只建一次路径
+        var table: [String: CGPath] = [:]
+        if case .object(let o) = j["glyphs"] { for k in o.keys { table[k] = Icons.path(from: o.dict[k] ?? .null) } }
+        Scene.glyphTable = table
         nodes = j["items"].arrayValue.compactMap { Scene.parse($0) }
+        Scene.glyphTable = [:]
         collectHits(nodes, dx: 0, dy: 0, inherited: nil)
     }
 
@@ -96,6 +102,9 @@ public final class Scene {
 
     static func num(_ j: JSON, _ k: String, _ d: CGFloat = 0) -> CGFloat { CGFloat(j[k].double ?? Double(d)) }
 
+    /// 解析当前场景时用的字形表（只在主线程解析时设置）
+    nonisolated(unsafe) static var glyphTable: [String: CGPath] = [:]
+
     static func parse(_ j: JSON) -> Node? {
         // Lemi 的键是 t，§12.4 的扩展写作 k，两种都认
         let t = j["t"].string ?? j["k"].str
@@ -119,6 +128,12 @@ public final class Scene {
             let c = j["clip"].arrayValue.map { CGFloat($0.double ?? 0) }
             n = Node(kind: .image(CGRect(x: num(j, "x"), y: num(j, "y"), width: num(j, "w"), height: num(j, "h")), j["src"].str,
                                   c.count == 4 ? CGRect(x: c[0], y: c[1], width: c[2], height: c[3]) : nil))
+        case "glyph" where j["g"].isString:
+            // 字形 = 字形表里的轮廓缩放 size/1000 后平移到 (x, y)，按非零环绕填充
+            guard let gp = glyphTable[j["g"].str] else { return nil }
+            let k = num(j, "size", 16) / 1000
+            var t = CGAffineTransform(translationX: num(j, "x"), y: num(j, "y")).scaledBy(x: k, y: k)
+            n = Node(kind: .path(gp.copy(using: &t) ?? gp))
         case "glyph":
             n = Node(kind: .glyph(CGPoint(x: num(j, "x"), y: num(j, "y")), UInt32(j["cp"].intValue), num(j, "size", 16), j["font"].string ?? "math"))
         case "group":
@@ -131,6 +146,7 @@ public final class Scene {
             return nil
         }
         n.fill = paint(j["fill"])
+        n.evenOdd = j["rule"].str == "evenodd"
         n.stroke = j["stroke"].string.flatMap { cg($0) }
         n.sw = CGFloat(j["sw"].double ?? 1)
         n.dash = j["dash"].arrayValue.map { CGFloat($0.double ?? 0) }
@@ -300,7 +316,7 @@ public final class Scene {
             if let f = n.fill {
                 switch f {
                 case .color(let c):
-                    ctx.addPath(path); ctx.setFillColor(c); ctx.fillPath()
+                    ctx.addPath(path); ctx.setFillColor(c); ctx.fillPath(using: n.evenOdd ? .evenOdd : .winding)
                 case .linear(let a, let b, let g):
                     ctx.saveGState(); ctx.addPath(path); ctx.clip()
                     ctx.drawLinearGradient(g, start: a, end: b, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])

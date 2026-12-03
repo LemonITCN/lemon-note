@@ -32,6 +32,10 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
     var placeholder = ""
     var showPlaceholderAlways = false
     var isCode: Bool { leafType == "codeBlock" }
+    /// 代码块的语言（着色用）
+    var codeLanguage = ""
+    private var highlightSeq = 0
+    private var highlightTask: Task<Void, Never>?
     var strike = false
     /// 协作者光标：[(颜色, 名字, 区间)]
     var remoteCursors: [(NSColor, String, NSRange)] = [] { didSet { needsDisplay = true } }
@@ -107,6 +111,7 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
         restyling = false
         typingAttributes = style.baseAttributes
         needsDisplay = true
+        if isCode { highlight(delay: 0) }
         for case let cell as InlineAtomCell in atomCells() { cell.hostView = self }
     }
 
@@ -135,6 +140,32 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
         return ceil(h + textContainerInset.height * 2)
     }
 
+    // MARK: 代码着色（核心 code.tokens：[[开始, 长度, 类别]]，UTF-16 偏移，§12.6）
+
+    func highlight(delay ms: Int) {
+        highlightSeq += 1
+        let my = highlightSeq
+        highlightTask?.cancel()
+        highlightTask = Task { [weak self] in
+            if ms > 0 { try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000) }
+            guard let self, !Task.isCancelled, my == self.highlightSeq, let ts = self.textStorage else { return }
+            let text = ts.string
+            guard text.utf16.count < 200_000 else { return }
+            guard let r = try? await Core.shared.call("code.tokens", ["lang": JSON(self.codeLanguage), "text": JSON(text)]),
+                  my == self.highlightSeq, let ts2 = self.textStorage, ts2.string == text, !self.hasMarkedText() else { return }
+            self.restyling = true
+            ts2.beginEditing()
+            ts2.addAttribute(.foregroundColor, value: self.style.color, range: NSRange(location: 0, length: ts2.length))
+            for t in r["tokens"].arrayValue {
+                let a = t[0].intValue, l = t[1].intValue
+                guard a >= 0, l > 0, a + l <= ts2.length else { continue }
+                ts2.addAttribute(.foregroundColor, value: Palette.syntax(t[2].str), range: NSRange(location: a, length: l))
+            }
+            ts2.endEditing()
+            self.restyling = false
+        }
+    }
+
     // MARK: 变化
 
     func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions, range editedRange: NSRange, changeInLength delta: Int) {
@@ -150,6 +181,7 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
 
     func textDidChange(_ notification: Notification) {
         needsDisplay = true
+        if isCode { highlight(delay: 250) }
         host?.leafChanged(self)
     }
 
