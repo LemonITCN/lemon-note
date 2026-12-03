@@ -1,0 +1,20 @@
+gantt
+    title 版本迭代（周五周六休息）
+    dateFormat YYYY-MM-DD
+    axisFormat %m-%d
+    tickInterval 1week
+    weekday monday
+    excludes weekends
+    weekend friday
+    todayMarker off
+    topAxis
+    section 设计
+        交互稿           :done,    des1, 2026-01-05, 4d
+        视觉稿           :active,  des2, after des1, 3d
+    section 开发
+        编辑器           :crit,    dev1, after des2, 6d
+        同步             :         dev2, after des1, 5d
+        评审通过         :milestone, m1, after dev1, 0d
+    section 发布
+        灰度             :crit, active, 2026-01-26, 3d
+        全量             :2d
