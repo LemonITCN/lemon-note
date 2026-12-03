@@ -291,6 +291,9 @@ func smacof(D [][]float64, xs, ys []float64, pinned []bool) {
 	maxIter := 300
 	if work := n * n; work > 0 {
 		maxIter = max(30, min(300, 60_000_000/work))
+		if n > 1000 {
+			maxIter = max(10, 30_000_000/work)
+		}
 	}
 	prev := math.Inf(1)
 	for it := 0; it < maxIter; it++ {

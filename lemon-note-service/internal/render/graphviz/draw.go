@@ -264,7 +264,7 @@ func (r *renderer) drawNode(out *[]scene.Item, gn *gnode) {
 	}
 	// 标签
 	if gn.html != nil {
-		r.drawHTML(out, gn.html, cx-gn.html.w/2, cy-gn.html.h/2, gn.fontColor, pen)
+		r.drawHTML(out, gn.html, cx-gn.html.w/2, cy-gn.html.h/2, gn.fontColor, pen, gn.fontSet)
 	} else if gn.text != nil {
 		ty := cy
 		switch gn.labelLoc {
@@ -349,7 +349,8 @@ func (r *renderer) drawRecord(out *[]scene.Item, f *rfield, x0, y0 float64, pen 
 }
 
 // drawHTML 画 HTML 标签：左上角在 (x, y)。
-func (r *renderer) drawHTML(out *[]scene.Item, l *hlabel, x, y float64, color, pen string) {
+// fixed 为真时 color 是写明的 fontcolor；否则深色主题下在有底色的表格、单元格里按底色的明暗换成黑色。
+func (r *renderer) drawHTML(out *[]scene.Item, l *hlabel, x, y float64, color, pen string, fixed bool) {
 	if l.text != nil {
 		r.drawText(out, l.text, x+l.w/2, y+l.h/2, l.w, color)
 		return
@@ -392,6 +393,10 @@ func (r *renderer) drawHTML(out *[]scene.Item, l *hlabel, x, y float64, color, p
 				continue
 			}
 			cx, cy := cellContentPos(c)
+			ccolor := color
+			if bg := firstNonEmpty(c.bg, t.bg); !fixed && r.th.Dark && bg != "" {
+				ccolor = scene.Contrast(bg, "#000000", color)
+			}
 			if c.content.text != nil {
 				in := c.border + c.padding
 				space := c.w - 2*in
@@ -399,9 +404,9 @@ func (r *renderer) drawHTML(out *[]scene.Item, l *hlabel, x, y float64, color, p
 				if c.align == "" || c.align == "center" {
 					tx = x + c.x + c.w/2
 				}
-				r.drawTextIn(out, c.content.text, tx, y+cy+c.content.h/2, c.content.w, space, c.align, color)
+				r.drawTextIn(out, c.content.text, tx, y+cy+c.content.h/2, c.content.w, space, c.align, ccolor)
 			} else {
-				r.drawHTML(out, c.content, x+cx, y+cy, color, cpen)
+				r.drawHTML(out, c.content, x+cx, y+cy, ccolor, cpen, fixed)
 			}
 		}
 	}
@@ -787,4 +792,13 @@ func portLabelPos(tip pt, away [2]float64, ang, dist float64, tb *textBlock) pt 
 	side += sgn * (math.Abs(nx)*tb.w/2 + math.Abs(ny)*tb.h/2 + 1)
 	along += math.Abs(away[0])*tb.w/2 + math.Abs(away[1])*tb.h/2
 	return pt{tip[0] + away[0]*along + nx*side, tip[1] + away[1]*along + ny*side}
+}
+
+func firstNonEmpty(a ...string) string {
+	for _, s := range a {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
 }

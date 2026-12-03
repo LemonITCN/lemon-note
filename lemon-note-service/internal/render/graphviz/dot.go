@@ -8,12 +8,13 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/layout"
 )
 
-// 超过这个规模时 dot 改用 fastLayered（layout 包的交叉最小化与坐标分配在上千节点时太慢）。
-const dotFastLimit = 450
+// 分层图（实节点加长边的虚拟点）估计超过这个规模时 dot 改用 fastLayered：layout 包的交叉最小化与坐标分配
+// 大约按规模的三次方增长，800 左右约 0.5 秒。
+const dotFastLimit = 800
 
 // layoutDot 是 dot 引擎：layout 包的分层布局，子图框、rank 约束、连线文字放在线旁。
 func (r *renderer) layoutDot() {
-	if len(r.nodes)+len(r.edges) > dotFastLimit {
+	if len(r.nodes)+len(r.edges) > 2*dotFastLimit || r.layeredSize() > dotFastLimit {
 		r.fastMode = true
 		r.fastLayered()
 		return
@@ -258,4 +259,77 @@ func segRect(a, b pt, x, y, w, h float64) bool {
 		return true
 	}
 	return clip(-dx, a[0]-x) && clip(dx, x+w-a[0]) && clip(-dy, a[1]-y) && clip(dy, y+h-a[1])
+}
+
+// layeredSize 粗估分层图的规模：实节点数加上长边要插的虚拟点数（按深度优先去环后的最长路分层估算，偏大）。
+func (r *renderer) layeredSize() int {
+	n := len(r.nodes)
+	out := make([][]int, n)
+	for _, ge := range r.edges {
+		if ge.t != ge.h && ge.constraint {
+			out[ge.t.idx] = append(out[ge.t.idx], ge.h.idx)
+		}
+	}
+	// 去环：深度优先，回边丢掉
+	state := make([]uint8, n)
+	type frame struct{ v, i int }
+	var keep [][2]int
+	for s := 0; s < n; s++ {
+		if state[s] != 0 {
+			continue
+		}
+		state[s] = 1
+		stack := []frame{{s, 0}}
+		for len(stack) > 0 {
+			f := &stack[len(stack)-1]
+			if f.i < len(out[f.v]) {
+				w := out[f.v][f.i]
+				f.i++
+				switch state[w] {
+				case 0:
+					state[w] = 1
+					keep = append(keep, [2]int{f.v, w})
+					stack = append(stack, frame{w, 0})
+				case 2:
+					keep = append(keep, [2]int{f.v, w})
+				}
+				continue
+			}
+			state[f.v] = 2
+			stack = stack[:len(stack)-1]
+		}
+	}
+	indeg := make([]int, n)
+	adj := make([][]int, n)
+	for _, e := range keep {
+		indeg[e[1]]++
+		adj[e[0]] = append(adj[e[0]], e[1])
+	}
+	rank := make([]int, n)
+	q := []int{}
+	for v := 0; v < n; v++ {
+		if indeg[v] == 0 {
+			q = append(q, v)
+		}
+	}
+	for k := 0; k < len(q); k++ {
+		u := q[k]
+		for _, w := range adj[u] {
+			rank[w] = max(rank[w], rank[u]+1)
+			if indeg[w]--; indeg[w] == 0 {
+				q = append(q, w)
+			}
+		}
+	}
+	total := n
+	for _, ge := range r.edges {
+		d := rank[ge.t.idx] - rank[ge.h.idx]
+		if d < 0 {
+			d = -d
+		}
+		if d > 1 {
+			total += d - 1
+		}
+	}
+	return total
 }

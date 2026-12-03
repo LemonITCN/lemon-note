@@ -84,6 +84,7 @@ type gnode struct {
 	ports      map[string][4]float64 // 端口矩形（相对节点左上角）
 	pen, fill  string
 	fontColor  string
+	fontSet    bool // 写了 fontcolor
 	penW       float64
 	xlabel     *textBlock
 	tip        string
@@ -302,12 +303,21 @@ func (r *renderer) wrap(tb *textBlock) {
 
 func (r *renderer) build() {
 	g := r.g
+	base := r.ink
+	// 深色主题下写了浅色 bgcolor 时，没写颜色的线与字按底色选深色
+	if r.th.Dark && hasColor(r.root, "bgcolor") {
+		if bg := r.color(r.root["bgcolor"], ""); bg != "" {
+			base = scene.Contrast(bg, "#000000", r.ink)
+		}
+	}
+	r.ink = base
 	// 子图框
 	var walk func(s *subgraph, parent *gcluster, depth int)
 	walk = func(s *subgraph, parent *gcluster, depth int) {
 		for _, c := range s.children {
 			p, d := parent, depth
 			if c.isCluster() {
+				r.ink = r.inkIn(parent, base)
 				gc := r.buildCluster(c, parent, depth)
 				r.clusters = append(r.clusters, gc)
 				r.clOf[c] = gc
@@ -318,14 +328,47 @@ func (r *renderer) build() {
 	}
 	walk(g.root, nil, 0)
 	for _, n := range g.nodes {
+		var cl *gcluster
+		if n.cluster != nil {
+			cl = r.clOf[n.cluster]
+		}
+		r.ink = r.inkIn(cl, base)
 		gn := r.buildNode(n)
 		gn.idx = len(r.nodes)
 		r.nodes = append(r.nodes, gn)
 		r.byName[n.name] = gn
 	}
 	for _, e := range g.edges {
+		t, h := r.byName[e.tail.name], r.byName[e.head.name]
+		r.ink = r.inkIn(commonCluster(t.cluster, h.cluster), base)
 		r.edges = append(r.edges, r.buildEdge(e))
 	}
+	r.ink = base
+}
+
+// inkIn 是子图 c 里没写颜色的线与字的颜色：深色主题下，所在（或外层）子图写了填充色时按填充色的明暗选黑色或正文色。
+func (r *renderer) inkIn(c *gcluster, base string) string {
+	if !r.th.Dark {
+		return base
+	}
+	for ; c != nil; c = c.parent {
+		if c.fill != "" {
+			return scene.Contrast(c.fill, "#000000", base)
+		}
+	}
+	return base
+}
+
+// commonCluster 两个子图最近的共同祖先（含自身），没有返回 nil。
+func commonCluster(a, b *gcluster) *gcluster {
+	for x := a; x != nil; x = x.parent {
+		for y := b; y != nil; y = y.parent {
+			if x == y {
+				return x
+			}
+		}
+	}
+	return nil
 }
 
 func (r *renderer) buildCluster(s *subgraph, parent *gcluster, depth int) *gcluster {
@@ -489,6 +532,7 @@ func (r *renderer) buildNode(n *node) *gnode {
 		}
 	}
 	gn.fontColor = r.textColor(a, gn.fill)
+	gn.fontSet = hasColor(a, "fontcolor")
 	gn.penW = r.penWidth(a, gn.st)
 	gn.labelLoc = 'c'
 	switch strings.ToLower(plainValue(a["labelloc"])) {

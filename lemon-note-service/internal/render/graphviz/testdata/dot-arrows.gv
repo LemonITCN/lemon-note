@@ -1,0 +1,23 @@
+digraph arrows {
+  rankdir=LR
+  node [shape=box, width=0.4, height=0.3, fontsize=10]
+  edge [fontsize=10]
+  a1 -> b1 [arrowhead=normal, label=normal]
+  a2 -> b2 [arrowhead=inv, label=inv]
+  a3 -> b3 [arrowhead=dot, label=dot]
+  a4 -> b4 [arrowhead=odot, label=odot]
+  a5 -> b5 [arrowhead=none, label=none]
+  a6 -> b6 [arrowhead=empty, label=empty]
+  a7 -> b7 [arrowhead=vee, label=vee]
+  a8 -> b8 [arrowhead=diamond, label=diamond]
+  a9 -> b9 [arrowhead=odiamond, label=odiamond]
+  a10 -> b10 [arrowhead=box, label=box]
+  a11 -> b11 [arrowhead=obox, label=obox]
+  a12 -> b12 [arrowhead=tee, label=tee]
+  a13 -> b13 [arrowhead=crow, label=crow]
+  a14 -> b14 [arrowhead=curve, label=curve]
+  a15 -> b15 [arrowhead=lnormal, label=lnormal]
+  a16 -> b16 [arrowhead=invdot, label=invdot]
+  a17 -> b17 [dir=both, arrowtail=diamond, arrowhead=onormal, label="both"]
+  a18 -> b18 [dir=back, label=back, arrowsize=1.5]
+}
