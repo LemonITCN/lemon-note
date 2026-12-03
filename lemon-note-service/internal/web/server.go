@@ -107,7 +107,12 @@ type AuthInfo struct {
 	Token    *model.APIToken
 	CanWrite bool
 	Spaces   []string // 令牌限定的空间，空表示不限
+	// Device 表示用原生客户端的设备令牌登录（desktop.md §8.1）：等同网页会话，可用实时连接与只限网页的操作
+	Device bool
 }
+
+// Interactive 表示是交互式登录（网页会话或设备令牌）。
+func (a *AuthInfo) Interactive() bool { return a != nil && (a.Session != nil || a.Device) }
 
 // AuthOf 返回请求身份（未登录为 nil）。
 func AuthOf(r *http.Request) *AuthInfo {
@@ -270,7 +275,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			raw := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 			if strings.HasPrefix(raw, auth.TokenPrefix) {
 				if t, u, err := s.Auth.LookupToken(r.Context(), raw); err == nil {
-					info = &AuthInfo{User: u, Token: t, CanWrite: tokenCanWrite(t), Spaces: tokenSpaces(t)}
+					info = &AuthInfo{User: u, Token: t, CanWrite: tokenCanWrite(t), Spaces: tokenSpaces(t), Device: t.Kind == auth.TokenDevice}
 				}
 			}
 		} else if c, err := r.Cookie(sessionCookie); err == nil {
@@ -354,7 +359,7 @@ func (s *Server) RequireAdmin(next http.Handler) http.Handler { return s.require
 func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := AuthOf(r)
-		if a == nil || a.User.Role != model.RoleAdmin || a.Token != nil {
+		if a == nil || a.User.Role != model.RoleAdmin || (a.Token != nil && !a.Device) {
 			s.writeError(w, r, errForbidden())
 			return
 		}

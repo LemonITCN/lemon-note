@@ -1,0 +1,64 @@
+{
+ "name": "清空段落同时有人在末尾输入",
+ "desc": "",
+ "base": {
+  "type": "callout",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "ab"
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     "c"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    0,
+    2,
+    ""
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    2,
+    2,
+    "x"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "callout",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "x"
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     "c"
+    ]
+   }
+  ]
+ }
+}

@@ -8,6 +8,7 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/catalog"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/fracidx"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/ids"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/pages"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/store"
@@ -33,6 +34,7 @@ func (s *Server) routesPages(r chi.Router) {
 	r.Get("/api/favorites", s.h(s.handleFavorites))
 	r.Put("/api/favorites/{id}", s.h(s.handleAddFavorite))
 	r.Delete("/api/favorites/{id}", s.h(s.handleRemoveFavorite))
+	s.routesBookmarks(r)
 }
 
 // PageRole 返回当前请求对页面的角色（含令牌的空间限定）。
@@ -180,8 +182,20 @@ func (s *Server) handleCreatePage(w http.ResponseWriter, r *http.Request) error 
 		}
 	} else {
 		var err error
+		var props json.RawMessage
+		if len(in.Props) > 0 && string(in.Props) != "null" {
+			var m map[string]json.RawMessage
+			if json.Unmarshal(in.Props, &m) != nil {
+				return errBad("页面属性必须是 JSON 对象")
+			}
+			pp, err := pages.NormalizePageProps(m, nil)
+			if err != nil {
+				return errBad(err.Error())
+			}
+			props = json.RawMessage(lnmd.PropsJSON(pp))
+		}
 		p, err = s.Pages.Create(r.Context(), uid, pages.CreateInput{SpaceID: in.SpaceID, ParentID: in.ParentID, Kind: model.KindPage,
-			Title: in.Title, Icon: in.Icon, AfterID: in.AfterID, First: in.First, Flags: in.Flags, Blocks: in.Blocks})
+			Title: in.Title, Icon: in.Icon, AfterID: in.AfterID, First: in.First, Flags: in.Flags, Blocks: in.Blocks, Props: props})
 		if err != nil {
 			return err
 		}
@@ -200,11 +214,11 @@ func (s *Server) handlePatchPage(w http.ResponseWriter, r *http.Request) error {
 	if err := readJSON(r, &patch); err != nil {
 		return err
 	}
-	if patch.Props != nil && meta.DatabaseID == "" {
-		patch.Props = nil
-	}
-	if patch.Props != nil {
+	if patch.Props != nil && meta.DatabaseID != "" {
 		return errBad("数据库行属性请使用数据库接口修改")
+	}
+	if meta.Kind == model.KindDatabase {
+		patch.Props, patch.PropsPatch = nil, nil
 	}
 	p, err := s.Pages.Update(r.Context(), UserOf(r).ID, id, patch)
 	if err != nil {
@@ -395,7 +409,7 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) handleFavorites(w http.ResponseWriter, r *http.Request) error {
 	uid := UserOf(r).ID
 	var favs []model.Favorite
-	if err := s.Store.Select(r.Context(), &favs, "SELECT * FROM favorites WHERE user_id = ?", uid); err != nil {
+	if err := s.Store.Select(r.Context(), &favs, "SELECT * FROM favorites WHERE user_id = ? AND kind IN ('', 'page')", uid); err != nil {
 		return err
 	}
 	slices.SortFunc(favs, func(a, b model.Favorite) int {
@@ -433,7 +447,8 @@ func (s *Server) handleAddFavorite(w http.ResponseWriter, r *http.Request) error
 		if err != nil {
 			pos, _ = fracidx.Between("", "")
 		}
-		return tx.Put("favorites", model.Favorite{ID: ids.New(), UserID: uid, PageID: id, Position: pos, CreatedAt: model.Now()})
+		return tx.Put("favorites", model.Favorite{ID: ids.New(), UserID: uid, PageID: id, Position: pos, CreatedAt: model.Now(),
+			Kind: "page", Target: `{"page_id":"` + id + `"}`})
 	})
 	if err != nil {
 		return err

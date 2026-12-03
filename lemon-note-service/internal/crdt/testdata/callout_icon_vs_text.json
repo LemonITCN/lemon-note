@@ -1,0 +1,63 @@
+{
+ "name": "标注框改图标与打字",
+ "desc": "",
+ "base": {
+  "type": "callout",
+  "attrs": {
+   "icon": "a",
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "t"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "callout",
+    "attrs": {
+     "icon": "b",
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "t"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    1,
+    1,
+    "x"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "callout",
+  "attrs": {
+   "icon": "b",
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "tx"
+    ]
+   }
+  ]
+ }
+}

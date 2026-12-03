@@ -1,5 +1,6 @@
 import type { AnyExtension } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
+import Link from '@tiptap/extension-link'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table'
 import TextAlign from '@tiptap/extension-text-align'
@@ -15,6 +16,9 @@ import * as A from './atoms'
 import { SlashCommand } from './slash'
 import { LnMention } from './mention'
 import { FileDrop } from './filedrop'
+import { CollabCursors } from './collabCursors'
+import { TagChips } from './tagChips'
+import { PageLink } from './pageLink'
 import { i18n } from '@/i18n'
 
 const lowlight = createLowlight(common)
@@ -30,10 +34,12 @@ export function buildExtensions(opts: { placeholder?: boolean } = {}): AnyExtens
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
       codeBlock: false,
-      link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: '_blank' } },
+      link: false,
       dropcursor: { color: 'var(--accent)', width: 2 },
       trailingNode: { node: 'paragraph' } as any,
     }),
+    // 链接标记不向后延续（在链接末尾继续打字不算链接），与 CRDT、编辑语义核心的规则一致；TipTap 默认开了自动链接就会延续
+    Link.extend({ inclusive: () => false }).configure({ openOnClick: false, autolink: true, HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: '_blank' } }),
     CodeBlockLowlight.configure({ lowlight, defaultLanguage: null }),
     TaskList,
     TaskItem.configure({ nested: true }),
@@ -49,6 +55,9 @@ export function buildExtensions(opts: { placeholder?: boolean } = {}): AnyExtens
     SlashCommand,
     LnMention,
     FileDrop,
+    CollabCursors,
+    TagChips,
+    PageLink,
     ...(opts.placeholder === false ? [] : [Placeholder.configure({
       includeChildren: false,
       placeholder: ({ node, editor }) => {

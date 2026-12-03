@@ -1,0 +1,65 @@
+{
+ "name": "段落转列表与打字",
+ "desc": "",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "item"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "bulletList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "item"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    4,
+    4,
+    "s"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "items"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,102 @@
+{
+ "name": "思维导图加子节点与改中心主题",
+ "desc": "",
+ "base": {
+  "type": "mindmap",
+  "attrs": {
+   "data": {
+    "layout": "logicalStructure",
+    "root": {
+     "id": "r",
+     "text": "center",
+     "children": [
+      {
+       "id": "c1",
+       "text": "one",
+       "children": []
+      }
+     ]
+    }
+   },
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "mindmap",
+    "attrs": {
+     "data": {
+      "layout": "logicalStructure",
+      "root": {
+       "id": "r",
+       "text": "center",
+       "children": [
+        {
+         "id": "c1",
+         "text": "one",
+         "children": []
+        },
+        {
+         "id": "c2",
+         "text": "two",
+         "children": []
+        }
+       ]
+      }
+     },
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "mindmap",
+    "attrs": {
+     "data": {
+      "layout": "logicalStructure",
+      "root": {
+       "id": "r",
+       "text": "hub",
+       "children": [
+        {
+         "id": "c1",
+         "text": "one",
+         "children": []
+        }
+       ]
+      }
+     },
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "mindmap",
+  "attrs": {
+   "data": {
+    "layout": "logicalStructure",
+    "root": {
+     "id": "r",
+     "text": "hub",
+     "children": [
+      {
+       "id": "c1",
+       "text": "one",
+       "children": []
+      },
+      {
+       "id": "c2",
+       "text": "two",
+       "children": []
+      }
+     ]
+    }
+   },
+   "id": "b1"
+  }
+ }
+}

@@ -10,8 +10,9 @@ import (
 
 // Selection 是选区（§11）。偏移一律是叶子里的 UTF-16 偏移。
 //
-//	{kind:"text", block, leaf, anchor, head}  文本选区（只在一个叶子里；跨块拖选由界面转成块选择）
-//	{kind:"node", block, leaf}                选中一个原子叶子（图片、分隔线、公式块……）
+//	{kind:"text", block, leaf, anchor, head}  文本选区（只在一个文本叶子里；leaf 是 CRDT 叶子编号，§10.6）
+//	{kind:"node", block, path}                选中一个原子块（图片、分隔线、公式块……）；path 是它在顶层块里的
+//	                                          子节点下标路径，顶层块本身为 []
 //	{kind:"blocks", ids:[…]}                  块选择（顶层块，按页面顺序）
 type Selection struct {
 	Kind   string   `json:"kind"`
@@ -19,6 +20,7 @@ type Selection struct {
 	Leaf   int      `json:"leaf"`
 	Anchor int      `json:"anchor"`
 	Head   int      `json:"head"`
+	Path   []int    `json:"path,omitempty"`
 	IDs    []string `json:"ids,omitempty"`
 }
 
@@ -35,11 +37,15 @@ func (s Selection) MarshalJSON() ([]byte, error) {
 			IDs  []string `json:"ids"`
 		}{s.Kind, ids})
 	case "node":
+		p := s.Path
+		if p == nil {
+			p = []int{}
+		}
 		return json.Marshal(struct {
 			Kind  string `json:"kind"`
 			Block string `json:"block"`
-			Leaf  int    `json:"leaf"`
-		}{s.Kind, s.Block, s.Leaf})
+			Path  []int  `json:"path"`
+		}{s.Kind, s.Block, p})
 	}
 	return json.Marshal(struct {
 		Kind   string `json:"kind"`
@@ -79,18 +85,20 @@ type SideEffect struct {
 	// 文件后上传，结果写回 block）、upload（粘贴 / 拖入的文件：上传 file 后写回 block）、edit_node（打开原子块的
 	// 编辑器）、move_to_page（把 blocks 追加到 page_id 页面末尾）、duplicate_page（复制 page_id 页面，新页面 id 写回
 	// block 的 pageId）。
-	Kind   string    `json:"kind"`
-	Block  string    `json:"block,omitempty"`
-	Leaf   *int      `json:"leaf,omitempty"`
-	PageID string    `json:"page_id,omitempty"`
-	Title  string    `json:"title,omitempty"`
-	Accept string    `json:"accept,omitempty"`
-	Picker string    `json:"picker,omitempty"`
-	File   *FileRef  `json:"file,omitempty"`
-	Blocks []Node    `json:"blocks,omitempty"`
-	Range  *Range    `json:"range,omitempty"`
-	Attr   string    `json:"attr,omitempty"`
-	Then   string    `json:"then,omitempty"`
+	Kind  string `json:"kind"`
+	Block string `json:"block,omitempty"`
+	// Leaf 是相关节点为文本叶子时的叶子编号；Path 是相关节点在顶层块里的子节点路径（原子块用它定位）。
+	Leaf   *int     `json:"leaf,omitempty"`
+	Path   []int    `json:"path,omitempty"`
+	PageID string   `json:"page_id,omitempty"`
+	Title  string   `json:"title,omitempty"`
+	Accept string   `json:"accept,omitempty"`
+	Picker string   `json:"picker,omitempty"`
+	File   *FileRef `json:"file,omitempty"`
+	Blocks []Node   `json:"blocks,omitempty"`
+	Range  *Range   `json:"range,omitempty"`
+	Attr   string   `json:"attr,omitempty"`
+	Then   string   `json:"then,omitempty"`
 	// Data 是粘贴 HTML 里的 data: 图片地址（upload 时由界面解码上传）。
 	Data string `json:"data,omitempty"`
 }
@@ -128,7 +136,7 @@ type Result struct {
 	// Changed 是结果里内容有变化或新建的块 id（按结果顺序）；顺序变化由界面比较 id 序列得出。
 	Changed []string `json:"changed"`
 	// Removed 是窗口里被删掉的块 id。
-	Removed []string `json:"removed"`
+	Removed []string  `json:"removed"`
 	Sel     Selection `json:"sel"`
 	// Marks 不为空时是光标处继续输入应使用的标记（例如切换了加粗、拆块后延续格式）。
 	Marks *[]Mark `json:"marks,omitempty"`
@@ -289,16 +297,11 @@ func (e *ed) placeSel(s Selection) error {
 		if top < 0 {
 			return badRequest("选区所在的块不在请求里：%s", s.Block)
 		}
-		p := leafPathOf(&e.doc, top, s.Leaf)
+		p := textLeafPathOf(&e.doc, top, s.Leaf)
 		if p == nil {
 			return badRequest("选区的叶子序号超出范围：%d", s.Leaf)
 		}
 		n := e.at(p)
-		if !isTextblock(n.Type) {
-			// 文本选区落在原子叶子上：当作节点选区
-			setAttr(n, aSel, true)
-			return nil
-		}
 		cs := leafCells(n)
 		a := indexAt(cs, s.Anchor)
 		h := indexAt(cs, s.Head)
@@ -308,9 +311,9 @@ func (e *ed) placeSel(s Selection) error {
 		if top < 0 {
 			return badRequest("选区所在的块不在请求里：%s", s.Block)
 		}
-		p := leafPathOf(&e.doc, top, s.Leaf)
+		p := subPath(&e.doc, top, s.Path)
 		if p == nil {
-			return badRequest("选区的叶子序号超出范围：%d", s.Leaf)
+			return badRequest("节点选区的路径不存在：%v", s.Path)
 		}
 		setAttr(e.at(p), aSel, true)
 	case "blocks":
@@ -533,25 +536,27 @@ func (e *ed) finish() *Result {
 	return &res
 }
 
-// extractSel 从树里找出哨兵，换成 Selection，并去掉哨兵。
+// extractSel 从树里找出哨兵，换成 Selection，并去掉哨兵。文本哨兵优先于节点哨兵。
 func (e *ed) extractSel() Selection {
-	var sel Selection
-	found := false
+	var text, node *Selection
 	for ti := range e.doc.Content {
 		top := &e.doc.Content[ti]
-		for li, lp := range leafPaths(top, path{ti}) {
-			n := e.at(lp)
+		tls := textLeafPaths(top, path{ti})
+		walkNodes(top, path{ti}, func(n *Node, p path) bool {
 			if n.Attrs != nil {
 				if _, ok := n.Attrs[aSel]; ok {
 					delAttr(n, aSel)
-					if !found {
-						sel = Selection{Kind: "node", Block: nodeID(top), Leaf: li}
-						found = true
+					if node == nil {
+						s := Selection{Kind: "node", Block: nodeID(top), Path: append([]int{}, p[1:]...)}
+						if !isLeaf(n) {
+							s = Selection{Kind: "blocks", IDs: []string{nodeID(top)}}
+						}
+						node = &s
 					}
 				}
 			}
 			if !isTextblock(n.Type) {
-				continue
+				return true
 			}
 			has := false
 			for _, c := range n.Content {
@@ -560,47 +565,28 @@ func (e *ed) extractSel() Selection {
 					break
 				}
 			}
-			if !has {
-				continue
-			}
-			cs, a, h := takeSentinels(toCells(n.Content))
-			setLeafCells(n, cs)
-			if h < 0 {
-				h = a
-			}
-			if a < 0 {
-				a = h
-			}
-			if !found || sel.Kind == "node" {
-				sel = Selection{Kind: "text", Block: nodeID(top), Leaf: li, Anchor: offsetAt(cs, a), Head: offsetAt(cs, h)}
-				found = true
-			}
-		}
-		// 非叶子的顶层节点被选中（例如表格、分栏）：转为块选择
-		if top.Attrs != nil {
-			if _, ok := top.Attrs[aSel]; ok {
-				delAttr(top, aSel)
-				if !found {
-					sel = Selection{Kind: "blocks", IDs: []string{nodeID(top)}}
-					found = true
+			if has {
+				cs, a, h := takeSentinels(toCells(n.Content))
+				setLeafCells(n, cs)
+				if h < 0 {
+					h = a
+				}
+				if a < 0 {
+					a = h
+				}
+				if text == nil {
+					s := Selection{Kind: "text", Block: nodeID(top), Leaf: indexOfPath(tls, p), Anchor: offsetAt(cs, a), Head: offsetAt(cs, h)}
+					text = &s
 				}
 			}
-		}
-		walkNodes(top, path{ti}, func(n *Node, p path) bool {
-			if n.Attrs != nil {
-				if _, ok := n.Attrs[aSel]; ok {
-					delAttr(n, aSel)
-					if !found {
-						sel = Selection{Kind: "blocks", IDs: []string{nodeID(top)}}
-						found = true
-					}
-				}
-			}
-			return !isTextblock(n.Type)
+			return false
 		})
 	}
-	if found {
-		return sel
+	if text != nil {
+		return *text
+	}
+	if node != nil {
+		return *node
 	}
 	if e.selBlocks != nil {
 		var keep []string

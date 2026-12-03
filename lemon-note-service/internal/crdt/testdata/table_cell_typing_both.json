@@ -1,0 +1,94 @@
+{
+ "name": "两人在不同单元格打字",
+ "desc": "",
+ "base": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "b"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    1,
+    "1"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    1,
+    1,
+    1,
+    "2"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a1"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "b2"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,57 @@
+{
+ "name": "先后编辑经过同步",
+ "desc": "同步后再编辑，结果按顺序叠加。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abc"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    3,
+    3,
+    "d"
+   ]
+  },
+  {
+   "sync": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    4,
+    4,
+    "e"
+   ]
+  },
+  {
+   "r": "a",
+   "text": [
+    0,
+    0,
+    1,
+    ""
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "bcde"
+  ]
+ }
+}

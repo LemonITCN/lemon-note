@@ -17,7 +17,7 @@ func TestModelsCoverTables(t *testing.T) {
 		"favorites": model.Favorite{}, "files": model.File{}, "page_shares": model.PageShare{}, "notifications": model.Notification{},
 		"agent_conversations": model.AgentConversation{}, "agent_messages": model.AgentMessage{}, "agent_checkpoints": model.AgentCheckpoint{},
 		"ai_providers": model.AIProvider{}, "settings": model.Setting{}, "backup_targets": model.BackupTarget{}, "backup_runs": model.BackupRun{},
-		"audit_logs": model.AuditLog{}, "sessions": model.Session{}, "login_attempts": model.LoginAttempt{}, "recent_pages": model.RecentPage{},
+		"audit_logs": model.AuditLog{}, "sessions": model.Session{}, "login_attempts": model.LoginAttempt{}, "recent_pages": model.RecentPage{}, "bookmark_groups": model.BookmarkGroup{},
 	}
 	for table, v := range cases {
 		tab, ok := store.TableByName(table)

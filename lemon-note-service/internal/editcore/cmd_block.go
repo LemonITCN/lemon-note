@@ -341,7 +341,9 @@ func (e *ed) turnBlocks(kind string) error {
 		np, ok := e.turnUnit(path{i}, kind)
 		if ok {
 			changed = true
-			out = append(out, nodeID(&e.doc.Content[np[0]]))
+			// 转成列表时可能已与前一个列表合并
+			k := min(np[0], len(e.doc.Content)-1)
+			out = append(out, nodeID(&e.doc.Content[k]))
 		} else {
 			out = append(out, id)
 		}

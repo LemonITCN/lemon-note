@@ -1,0 +1,92 @@
+{
+ "name": "思维导图并发改同一节点文字",
+ "desc": "节点文字整体后写者胜。",
+ "base": {
+  "type": "mindmap",
+  "attrs": {
+   "data": {
+    "layout": "logicalStructure",
+    "root": {
+     "id": "r",
+     "text": "c",
+     "children": [
+      {
+       "id": "n",
+       "text": "x",
+       "children": []
+      }
+     ]
+    }
+   },
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "mindmap",
+    "attrs": {
+     "data": {
+      "layout": "logicalStructure",
+      "root": {
+       "id": "r",
+       "text": "c",
+       "children": [
+        {
+         "id": "n",
+         "text": "from a",
+         "children": []
+        }
+       ]
+      }
+     },
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "mindmap",
+    "attrs": {
+     "data": {
+      "layout": "logicalStructure",
+      "root": {
+       "id": "r",
+       "text": "c",
+       "children": [
+        {
+         "id": "n",
+         "text": "from b",
+         "children": []
+        }
+       ]
+      }
+     },
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "mindmap",
+  "attrs": {
+   "data": {
+    "layout": "logicalStructure",
+    "root": {
+     "id": "r",
+     "text": "c",
+     "children": [
+      {
+       "id": "n",
+       "text": "from b",
+       "children": []
+      }
+     ]
+    }
+   },
+   "id": "b1"
+  }
+ }
+}

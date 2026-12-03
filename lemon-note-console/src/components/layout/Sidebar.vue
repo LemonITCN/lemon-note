@@ -18,6 +18,9 @@ import NewSpaceDialog from './NewSpaceDialog.vue'
 import InboxButton from './InboxButton.vue'
 import ImportDialog from '@/components/io/ImportDialog.vue'
 import { dbApi } from '@/lib/db'
+import BookmarksSection from './BookmarksSection.vue'
+import LooseFileRow from './LooseFileRow.vue'
+import { openToday } from '@/lib/notesActions'
 
 const { t } = useI18n()
 const ws = useWorkspace()
@@ -30,7 +33,7 @@ const importOpen = ref(false)
 const rootDrop = ref(false)
 const roots = computed(() => (ws.currentSpace ? ws.children(ws.currentSpace.space.id, undefined) : []))
 const canEdit = computed(() => roleAtLeast(ws.currentSpace?.role || '', 'editor'))
-const showFav = ref(true)
+const rootFiles = computed(() => (ws.currentSpace ? ws.looseFiles.get(ws.currentSpace.space.id) || [] : []))
 const showShared = ref(true)
 
 const spaceMenu = computed(() => [
@@ -57,6 +60,13 @@ async function newPage() {
   try {
     const p = await ws.createPage({})
     router.push(`/p/${p.id}`)
+    if (ui.isMobile) ui.mobileSidebar = false
+  } catch (e) { toast.error(errorText(e)) }
+}
+
+async function today() {
+  try {
+    await openToday(router)
     if (ui.isMobile) ui.mobileSidebar = false
   } catch (e) { toast.error(errorText(e)) }
 }
@@ -89,16 +99,11 @@ async function dropToRoot(e: DragEvent) {
       <div class="quick">
         <button class="item" @click="ui.searchOpen = true"><Icon name="search" :size="17" /><span>{{ t('nav.search') }}</span></button>
         <RouterLink to="/" class="item"><Icon name="home" :size="17" /><span>{{ t('nav.home') }}</span></RouterLink>
+        <button class="item" @click="today"><Icon name="daily" :size="17" /><span>{{ t('nav.daily') }}</span></button>
+        <RouterLink v-if="ui.isMobile" :to="{ name: 'graph' }" class="item" @click="ui.mobileSidebar = false"><Icon name="graph" :size="17" /><span>{{ t('nav.graph') }}</span></RouterLink>
         <InboxButton />
       </div>
-      <template v-if="ws.favorites.length">
-        <button class="sec" @click="showFav = !showFav">{{ t('nav.favorites') }}<Icon :name="showFav ? 'chevron-down' : 'chevron-right'" :size="12" /></button>
-        <template v-if="showFav">
-          <RouterLink v-for="p in ws.favorites" :key="p.id" :to="`/p/${p.id}`" class="item fav">
-            <PageIcon :icon="p.icon" :kind="p.kind" :size="17" /><span class="ln-ellipsis">{{ p.title || t('common.untitled') }}</span>
-          </RouterLink>
-        </template>
-      </template>
+      <BookmarksSection />
       <template v-if="ws.shared.length">
         <button class="sec" @click="showShared = !showShared">{{ t('nav.shared') }}<Icon :name="showShared ? 'chevron-down' : 'chevron-right'" :size="12" /></button>
         <template v-if="showShared">
@@ -112,6 +117,7 @@ async function dropToRoot(e: DragEvent) {
         <IconBtn v-if="canEdit" class="sec-add" icon="plus" :size="14" :label="t('nav.newPage')" @click="newPage" />
       </div>
       <TreeNode v-for="p in roots" :key="p.id" :page="p" :depth="0" :can-edit="canEdit" />
+      <LooseFileRow v-for="f in rootFiles" :key="f.id" :file="f" :depth="0" />
       <button v-if="canEdit && !roots.length" class="item faint" @click="newPage"><Icon name="plus" :size="16" /><span>{{ t('nav.newPage') }}</span></button>
     </div>
     <div class="bottom">

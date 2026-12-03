@@ -1,0 +1,128 @@
+{
+ "name": "白板并发改不同元素",
+ "desc": "",
+ "base": {
+  "type": "whiteboard",
+  "attrs": {
+   "data": {
+    "elements": [
+     {
+      "id": "e1",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "version": 1,
+      "versionNonce": 1
+     },
+     {
+      "id": "e2",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "version": 1,
+      "versionNonce": 1
+     }
+    ],
+    "appState": {
+     "viewBackgroundColor": "#fff"
+    }
+   },
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "whiteboard",
+    "attrs": {
+     "data": {
+      "elements": [
+       {
+        "id": "e1",
+        "type": "rectangle",
+        "x": 10,
+        "y": 0,
+        "version": 2,
+        "versionNonce": 1
+       },
+       {
+        "id": "e2",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "version": 1,
+        "versionNonce": 1
+       }
+      ],
+      "appState": {
+       "viewBackgroundColor": "#fff"
+      }
+     },
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "whiteboard",
+    "attrs": {
+     "data": {
+      "elements": [
+       {
+        "id": "e1",
+        "type": "rectangle",
+        "x": 0,
+        "y": 0,
+        "version": 1,
+        "versionNonce": 1
+       },
+       {
+        "id": "e2",
+        "type": "rectangle",
+        "x": 20,
+        "y": 0,
+        "version": 2,
+        "versionNonce": 1
+       }
+      ],
+      "appState": {
+       "viewBackgroundColor": "#000"
+      }
+     },
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "whiteboard",
+  "attrs": {
+   "data": {
+    "elements": [
+     {
+      "id": "e1",
+      "type": "rectangle",
+      "x": 10,
+      "y": 0,
+      "version": 2,
+      "versionNonce": 1
+     },
+     {
+      "id": "e2",
+      "type": "rectangle",
+      "x": 20,
+      "y": 0,
+      "version": 2,
+      "versionNonce": 1
+     }
+    ],
+    "appState": {
+     "viewBackgroundColor": "#000"
+    }
+   },
+   "id": "b1"
+  }
+ }
+}

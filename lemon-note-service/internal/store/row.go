@@ -290,3 +290,9 @@ func assign(fv reflect.Value, v any) error {
 	}
 	return nil
 }
+
+// NormalizeValue 按列类型规整一个值（来自 JSON 的 json.Number、base64 字符串等）。
+func NormalizeValue(c Column, v any) (any, error) { return normalize(c, v) }
+
+// ValuesEqual 比较两个规整后的值。
+func ValuesEqual(a, b any) bool { return valuesEqual(a, b) }
