@@ -1193,6 +1193,39 @@ Selection（偏移一律 UTF-16）：
 - **视觉**：标签栏高 36，标签宽 120–220，激活标签与内容同底色、其余透明；面包屑超过 4 级时中间折叠成「…」（点开列出）；侧栏分节「书签（含分组）/ 分享给我 / 页面」，书签分组可新建、改名、删除、拖入；右侧面板宽 320 可拖；代码着色 8 类颜色取 Palette 的 syntax 表；设置窗口内容宽 600，行高 ≥ 28，说明一律放 i 气泡。白板工具与视图按钮用核心的 `wb:*`、`view:fit`（§12.2）；图标的线宽按核心给的 `sw`（缺省 1.6）。
 - **资源计数**：「设置 → 关于 → 资源计数」打开后每秒刷新：存活的页面视图、块视图、叶子文本视图、Scene、位图（张数与字节）、图谱、预览、编辑器窗口与进程内存；`--selftest-ui <目录>` 打开 / 关闭最大页面 50 次、切换工作区 20 次，前后内存差写进 `<目录>/report.json`。
 
+### 14.11 Linux 实现约定（模块 H 的决定）
+
+工程与构建
+- `lemon-note-desktop/linux`（Cargo，程序名 `LemonNote`）：gtk4-rs 0.10（特性 `v4_6`，GTK 4.6 起）、pangocairo、zbus（托盘 StatusNotifierItem）、serde_json、async-channel、libc；RPC、Scene、图标、托盘、单实例、核心崩溃重启从 `lemi-desktop/linux` 复制后改名。核心路径：环境变量 `LEMON_NOTE_CORE`，否则程序同目录的 `lemon-note-core`。
+- 文案 `internal/desktop/strings/linux.{zh-CN,en}.json`（`linux.*` 键）；核心起不来时启动失败页用界面内置的几条兜底文案。
+- `scripts/build-linux.sh [--arch x86_64|aarch64|all] [--only tar|deb|rpm] [--selftest] [--no-docker]`：宿主机交叉编译 `lemon-note-core`（`CGO_ENABLED=0`，版本与 ldflags 用 `scripts/lib.sh`），界面在构建镜像 `lemon-note-gtk-build:<架构>`（`linux/docker/build.Dockerfile`，Ubuntu 22.04 + GTK 4.6，缓存卷 `lemon-note-gtk-cargo-registry`、`lemon-note-gtk-target-<架构>`）里编；组装成 `/opt/lemon-note/{LemonNote, lemon-note-core, install-kind, share/}`，`/usr/bin/lemon-note-desktop` 链接、菜单项 `cn.lemonit.LemonNote.desktop`、AppStream `cn.lemonit.LemonNote.metainfo.xml`、hicolor 图标（16–512 PNG 由 rsvg-convert 从 SVG 生成 + scalable SVG）。产物 `LemonNote-Desktop-<版本>-linux-<x86_64|aarch64>.{tar.gz,deb,rpm}` 与 `SHA256SUMS-linux-desktop`。deb / rpm 的版本号把预发布的 `-` 换成 `~`（`0.1.0-dev` → `0.1.0~dev`）。
+- 与服务器带界面版（Wails，`scripts/package-linux.sh`：deb 包名 `lemon-note`、`/usr/bin/lemon-note-gui`、`/usr/share/doc/lemon-note`）可以同时安装：原生客户端的 deb / rpm 包名是 `lemon-note-desktop`，命令 `/usr/bin/lemon-note-desktop`（不占用服务器命令行程序的名字 `lemon-note`），文档目录 `/usr/share/doc/lemon-note-desktop`，桌面项与图标 id `cn.lemonit.LemonNote`（带界面版是 `cn.lemonit.note`）。AppImage 暂不出（需要另装 appimagetool）。
+- 依赖：deb `Depends: libgtk-4-1 (>= 4.6)`，`Recommends: libpoppler-glib8, libgtk-4-media-gstreamer`；rpm `Requires: gtk4 >= 4.6`，`Recommends: poppler-glib`（`AutoReqProv: no`，核心是静态程序）。
+- 程序目录里的 `install-kind` 文件写 `tarball` / `deb` / `rpm`，界面读它作为 `core.hello` 的 `install_kind`（在线升级据此决定替换方式）；在 AppImage 里运行（设了 `APPIMAGE`、`APPDIR` 且程序在 `APPDIR` 下）时报告 `appimage`。在线升级在核心 `update_enabled: false` 时只显示当前版本与「这个构建没有启用在线升级」，不检查、不显示按钮。
+- 自测 `LemonNote --selftest-ui <目录> [--vault <仓库>] [--lang zh-CN|en]`：用临时数据目录启动真核心，建示例页面（或打开给定仓库），截图 01–13（含 02b 重内容），编辑冒烟（输入、回车拆块、提交），虚拟化检查（400 块的大页面只为可见附近建视图），同一大页面开关 50 次、切换工作区 20 次，前后 `malloc_trim` 后比较私有内存（`/proc/self/smaps_rollup` 的 Private_*，差 < 10 MB）与资源计数（等计数连续两次不变再取起点与终点），结果写 `report.json`，退出码 0 为通过。仓库被宿主机占用（`vault_locked`）时自测自动 `take_over`。容器里跑：`xvfb-run` + `dbus-run-session`，`GSK_RENDERER=cairo`。
+
+窗口与布局
+- 客户端装饰：隐藏系统标题栏，竖条 52 + 智能体面板 | 侧栏 | 工作台 | 右侧面板用嵌套 `GtkPaned`；标签栏所在行是 `GtkWindowHandle`（空白处拖动窗口），右上角 `GtkWindowControls`（按系统设置显示按钮）。窗口大小、侧栏 / 右侧面板宽度与开关记在 `ui.linux_window`。
+- 客户端设置的界面自有键一律放 `ui` 下的第一层独立键（核心只按第一层合并 `ui`）：`ui.linux_window`、`ui.linux_zoom`（界面缩放）、`ui.linux_space_<ws>`（当前空间）、`ui.linux_expanded_<ws>`（页面树展开）、`ui.linux_agent_conv_<ws>`（智能体当前会话）；主题写顶层 `theme`，密度 `appearance.density` 取 `compact|comfortable|spacious`，界面字体 `appearance.ui_font_family`，启动时打开 `startup_open`（`last_tabs|daily|page`）与 `startup_page`（`<ws>:<page_id>`），标签与分屏 `layouts.<ws>`。
+- 页面树是虚拟化的 `GtkListView`，行的键里带展开状态（`pg:<深度>:<id>:<open>`），折叠箭头随重建刷新；行右侧的「…」「+」悬停才显示，不挤占标题。
+- 页面内容列宽 708 + 左侧把手栏 48（`GUTTER`）居中；查找栏在滚动区上方。文本块是 `GtkTextView`，建好后与布局变化时补一次延迟 60 ms 的 `queue_resize`（GTK 4.6 在分配过程中丢掉的重新测量会让文本视图停在旧高度，表现为大页面 / 数据库标题空白）。
+- 托盘（StatusNotifierItem，没有托盘宿主时不显示）：显示窗口、新建页面、立即同步、待上传数、退出。关闭行为同 §14.6（默认直接退出）。
+
+与核心的约定（界面侧）
+- 实时：`page.open` / `page.close {ws, page}`（引用计数），在线状态 `presence.send`，偏移按 §15.1 口径（每个文本块开头计 1，再加 UTF-16 单位，行内原子计 1），另带 `leaf` 便于同端精确定位；`ws.send {ws, type, data}` 只用于 `client_tool_result`。
+- 块提交按 §9.7 带 `base_version`、`base_seq`、`base_data`，响应有 `data` 时以它为准；撤销遇他人改动走 `edit.merge3`；远端 `seq` ≤ 已知的丢弃。
+- 服务器工作区：接 `server.state`（`seq` 小于已知的丢弃），当前工作区变成 `auth_required` 时弹一次登录；切换到未登录的服务器工作区先登录；`server.login` 带 `device_name`（主机名），按 `stage` 走 `totp` → `server.mfa`、`totp_setup` → `server.totp_setup`（`qr` 原生绘制）→ `server.totp_confirm`、`must_change_password` → `server.change_password`。
+- 导出用 `api.save {ws, path: /api/pages/{id}/export, query, to: 目标文件夹, name}`，保存对话框已确认覆盖时先删旧文件；老核心没有 `api.save` 时退回经 `api` 取内容再写文件。
+- 日记与模板设置只走引擎接口 `GET|PUT /api/daily/settings?space=`、`/api/templates/settings?space=`（本地仓库与服务器相同，整体 PUT，`vault.json` 由核心投影，界面不写）；上级页面与日记模板用页面选择器选，空表示空间根目录；「启动时打开今天的日记」读日记设置的 `open_on_start`。
+- 书签用 `/api/bookmarks`（块书签 `kind: "block"`），404 时退回 `/api/favorites`；未链接的提及一键链接照 §15.1 在界面里做（取那一页、把块里第一处标题或别名换成页面提及、带 `base_data` 提交）。
+- 图谱：用 `graph.get` 的坐标与颜色，标题按节点的 `label_zoom` 显示（缩放 ≥ 它才画，0 总是画）；核心没有布局（`laid_out: false` 或节点都在一点）时界面先做一次简单力导向兜底，老核心没有 `label_zoom` 时按缩放 > 0.7 或节点少于 60 个显示。白板工具与「适应窗口」用 `wb:*`、`view:fit` 图标。
+- 重内容：`render.*`、`mindmap.edit`、`whiteboard.hit / edit`、`code.tokens` 回 `not_implemented` 或未知方法时显示源码与占位；Scene 认 `t` / `k` 两种类型键、SVG 路径字符串 `d`、`glyph` + 场景字形表、`image`。块公式按场景自然宽度居中显示。
+- 图标：`core.icons` 的部件线宽取部件 `sw`，没有时取图标级 `sw`，再没有用 1.6。
+- 文件预览：图片按显示尺寸解码；PDF 运行时 `dlopen("libpoppler-glib.so.8")`（可选依赖，只渲染可见页），没有时只给「用默认程序打开」；音视频用 `GtkVideo` + `GtkMediaFile`（GStreamer 媒体后端可选）。
+
+内存（§14.8）
+- 资源计数种类：`page_view`、`editor`、`block_view`、`text_view`、`scene`、`scene_editor`、`scene_image`、`bitmap`、`db_view`、`db_rowprops`、`tab_view`、`graph_view`、`file_preview`、`pdf_doc`、`comments_panel`、`agent_message`、`palette`、`subscription`，在「设置 → 关于 → 诊断」里显示；位图缓存 LRU 64 MB，按显示尺寸解码，按页面令牌释放；退出时先清工作台再断开主窗口引用，计数在线程局部存储析构后不再访问。
+
 ## 15. 网页版改动（lemon-note-console）
 
 - 块同步（`components/editor/blockSync.ts`）：提交带 `base_seq`，收到响应用合并后的 `data` 更新已确认状态；编辑中的块收到远端改动：提交本地改动后用服务器合并结果替换（保持光标，用文本差异映射光标位置），保证不丢本地输入。
