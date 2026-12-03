@@ -2,10 +2,10 @@ package client_test
 
 import (
 	"context"
-	"os"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"strings"
 	"testing"
 
