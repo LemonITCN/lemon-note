@@ -138,7 +138,8 @@ func Render(req RenderRequest, th *theme.Theme) (*scene.Scene, error) {
 			}
 			if f := r.frameOf(e); f != nil {
 				x0, y0 := r.view.Apply(f.X, f.Y)
-				items = []scene.Item{&scene.Group{Items: items, Clip: &[4]float64{x0, y0, f.W * r.zoom, f.H * r.zoom}}}
+				fr := math.Min(8, math.Min(math.Abs(f.W*r.zoom), math.Abs(f.H*r.zoom))/2)
+				items = []scene.Item{&scene.Group{Items: items, Clip: &[4]float64{x0, y0, f.W * r.zoom, f.H * r.zoom}, ClipR: fr}}
 			}
 			r.items = append(r.items, items...)
 		}
@@ -386,7 +387,7 @@ func (r *renderer) imageSrc(e *Elem) string {
 	return ""
 }
 
-// image 画图片。绘制指令的图片不能旋转、翻转，旋转过的图片按中心不变、不旋转画（见汇报里的已知差异）。
+// image 画图片：旋转（元素 angle）与翻转（scale 为负）交给图片元素的 rot、flip_x、flip_y（绕中心）。
 func (r *renderer) image(e *Elem, m rough.Matrix) []scene.Item {
 	cx, cy := m.Apply(e.W/2, e.H/2)
 	w, h := math.Abs(e.W)*r.zoom, math.Abs(e.H)*r.zoom
@@ -413,6 +414,8 @@ func (r *renderer) image(e *Elem, m rough.Matrix) []scene.Item {
 	if e.Roundness != nil {
 		im.R = cornerRadius(math.Min(math.Abs(e.W), math.Abs(e.H)), e) * r.zoom
 	}
+	im.Rot = e.Angle * 180 / math.Pi
+	im.FlipX, im.FlipY = e.Scale[0] < 0, e.Scale[1] < 0
 	return []scene.Item{im}
 }
 
