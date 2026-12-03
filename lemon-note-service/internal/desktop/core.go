@@ -100,6 +100,7 @@ type Core struct {
 	engines map[string]*engineSlot
 	tasks   *taskList
 	secrets *secretStore
+	retiredSet
 	mcp     *mcpListener
 	updater *updater
 
@@ -137,7 +138,7 @@ func Run(ctx context.Context, opts Options) error {
 		opts.OutboxInterval = 30 * time.Second
 	}
 	c := &Core{opts: opts, dataDir: dir, cacheDir: cache, calls: map[int64]*call{}, shutdownCh: make(chan struct{}),
-		engines: map[string]*engineSlot{}, remotes: map[string]*remote{}, lang: normalizeLang(opts.Lang), stop: make(chan struct{})}
+		engines: map[string]*engineSlot{}, remotes: map[string]*remote{}, retiredSet: retiredSet{retired: map[string]bool{}}, lang: normalizeLang(opts.Lang), stop: make(chan struct{})}
 	c.log, c.logRing, c.logCloser = setupLog(filepath.Join(dir, logsDirName), os.Getenv("LEMON_NOTE_LOG_LEVEL"), opts.Stderr)
 	defer c.logCloser.Close()
 	c.out = newWriter(opts.Out, func(err error) {

@@ -48,7 +48,14 @@ func (c *Core) flushClosedOutboxes() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		s, _, err := c.engineFor(ctx, it.ID)
+		var s *engineSlot
+		var err error
+		if it.Kind == wsServer {
+			// 云端工作区自己的外箱（借用托管仓库之前留下的）：打开自己的副本推，推完由 retireReplica 删掉
+			s, err = c.openOwnReplica(ctx, it)
+		} else {
+			s, _, err = c.engineFor(ctx, it.ID)
+		}
 		if err != nil {
 			cancel()
 			c.log.Info("后台推送外箱：打不开引擎", "ws", it.ID, "err", err)
@@ -63,7 +70,10 @@ func (c *Core) flushClosedOutboxes() {
 			pending = s.syncer.Status().Pending
 		}
 		c.log.Info("后台推送外箱", "ws", it.ID, "remaining", pending)
-		if it.ID != active && pending == 0 && !c.tasks.busy(it.ID) {
+		if _, covered := c.coverOf(it); covered && pending == 0 {
+			c.closeEngine(it.ID, "outbox_flushed")
+			c.retireReplica(it)
+		} else if it.ID != active && pending == 0 && !c.tasks.busy(it.ID) {
 			c.closeEngine(it.ID, "outbox_flushed")
 		} else {
 			_, _ = c.ws.update(it.ID, func(x *wsItem) error { x.Outbox = pending; return nil })

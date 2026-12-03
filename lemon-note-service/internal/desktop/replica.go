@@ -24,8 +24,22 @@ import (
 
 func (c *Core) replicaDir(ws string) string { return filepath.Join(c.dataDir, replicasDirName, ws) }
 
-// openReplicaEngine 打开（或取已打开的）云端工作区的副本引擎并启动同步。没有设备令牌时回 auth_required。
+// openReplicaEngine 取云端工作区的本地引擎：这个账号有托管完成的本地仓库时借用仓库的引擎（§8.4 去重，见 cover.go），
+// 否则打开自己的副本引擎。
 func (c *Core) openReplicaEngine(ctx context.Context, it wsItem) (*engineSlot, error) {
+	if vw, ok := c.coverOf(it); ok {
+		s, err := c.openVaultEngine(ctx, vw, false)
+		if err == nil {
+			c.retireReplica(it)
+			return s, nil
+		}
+		c.log.Info("托管仓库打不开，云端工作区暂用自己的副本", "ws", it.ID, "vault", vw.ID, "err", err)
+	}
+	return c.openOwnReplica(ctx, it)
+}
+
+// openOwnReplica 打开（或取已打开的）云端工作区自己的副本引擎并启动同步。没有设备令牌时回 auth_required。
+func (c *Core) openOwnReplica(ctx context.Context, it wsItem) (*engineSlot, error) {
 	s := c.slot(it.ID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,7 +105,8 @@ func (c *Core) openReplicaEngine(ctx context.Context, it wsItem) (*engineSlot, e
 			return fail(vaultOpenError(err))
 		}
 		s.v, s.a, s.syncer = v, v.App, syncer
-		s.client = &http.Client{Transport: &inprocTransport{handler: v.Handler()}}
+		s.gate = &engineGate{}
+		s.client.Store(&http.Client{Transport: &inprocTransport{handler: v.Handler(), gate: s.gate}})
 	} else {
 		a, err := app.OpenDesktop(ctx, app.DesktopConfig{DataDir: dataDir, CacheDir: cache, HostDir: c.cacheDir, Log: c.log.With("ws", it.ID),
 			Replica: true, Owner: app.DesktopOwner{UserID: it.UserID, SpaceID: "replica", Username: it.Username}})
@@ -106,7 +121,8 @@ func (c *Core) openReplicaEngine(ctx context.Context, it wsItem) (*engineSlot, e
 			return fail(err)
 		}
 		s.a, s.syncer = a, sy
-		s.client = &http.Client{Transport: &inprocTransport{handler: a}}
+		s.gate = &engineGate{}
+		s.client.Store(&http.Client{Transport: &inprocTransport{handler: a, gate: s.gate}})
 	}
 	c.attachEvents(s)
 	s.state = engReady
@@ -147,9 +163,7 @@ func (c *Core) syncEvent(ws string, ev client.Event) {
 var forwardedServerMsgs = map[string]bool{"client_tool": true, "notifications": true}
 
 func (c *Core) syncerOf(ws string) *client.Syncer {
-	c.engMu.Lock()
-	s := c.engines[ws]
-	c.engMu.Unlock()
+	s := c.liveSlot(ws)
 	if s == nil {
 		return nil
 	}
@@ -234,9 +248,7 @@ func (c *Core) pendingCount(ws string) int {
 }
 
 func (c *Core) serverSpacesSummary(it wsItem) any {
-	c.engMu.Lock()
-	s := c.engines[it.ID]
-	c.engMu.Unlock()
+	s := c.liveSlot(it.ID)
 	if s == nil || s.a == nil {
 		return nil
 	}

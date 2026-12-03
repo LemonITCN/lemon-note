@@ -43,6 +43,9 @@ type wsItem struct {
 	// MCP 本机 MCP 是否开启（§7.7，只对本地仓库）；MCPTokenID 是给它发的个人访问令牌（重置时撤销）
 	MCP        bool   `json:"mcp,omitempty"`
 	MCPTokenID string `json:"mcp_token_id,omitempty"`
+	// HostServer / HostUser 本地仓库托管完成后绑定的服务器工作区与账号（§8.4 去重：这个账号的云端工作区借用仓库的引擎）
+	HostServer string `json:"host_server,omitempty"`
+	HostUser   string `json:"host_user,omitempty"`
 	// Outbox 引擎关闭时还没推到服务器的外箱条数（§5.2：离线时引擎不保持打开，联网后核心在后台短暂打开推送）
 	Outbox int `json:"outbox,omitempty"`
 }

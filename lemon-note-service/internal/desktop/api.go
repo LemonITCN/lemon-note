@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -285,11 +286,15 @@ func (c *Core) engineDo(ctx context.Context, s *engineSlot, call *apiCall) (*htt
 	if s.connID != "" {
 		req.Header.Set("X-Lemon-Conn", s.connID)
 	}
-	client := s.client
+	client := s.client.Load()
 	if client == nil {
 		return nil, Errf(CodeWSClosed, "工作区的引擎没有打开")
 	}
-	return client.Do(req)
+	resp, err := client.Do(req)
+	if errors.Is(err, errEngineClosed) {
+		return nil, Errf(CodeWSClosed, "工作区的引擎正在关闭，请重试")
+	}
+	return resp, err
 }
 
 // engineJSON 调本机引擎的 JSON 接口，状态 ≥ 400 转成错误。
