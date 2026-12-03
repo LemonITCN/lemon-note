@@ -448,10 +448,43 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  android:
+    name: 安卓客户端（APK）
+    runs-on: ubuntu-24.04
+    env:
+      LEMON_NOTE_KEYSTORE_B64: ${{ secrets.LEMON_NOTE_KEYSTORE_B64 }}
+      LEMON_NOTE_KEYSTORE_PASSWORD: ${{ secrets.LEMON_NOTE_KEYSTORE_PASSWORD }}
+      LEMON_NOTE_KEY_ALIAS: ${{ secrets.LEMON_NOTE_KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: lemon-note-service/go.sum
+      - name: 解出签名密钥（没有配置时用调试签名）
+        if: env.LEMON_NOTE_KEYSTORE_B64 != ''
+        run: |
+          echo "$LEMON_NOTE_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.p12"
+          echo "LEMON_NOTE_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+      - name: 单元测试与打包（核心 aar + APK）
+        run: |
+          export LEMON_NOTE_VERSION_NAME="$(scripts/version.sh)"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          lemon-note-mobile/scripts/build-android.sh test
+          lemon-note-mobile/scripts/build-android.sh release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: lemon-note-mobile/build/android/LemonNote-*
+          if-no-files-found: error
+
   release:
     name: 发布
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [test, test-db, cli, macos, windows, linux-gui, docker]
+    needs: [test, test-db, cli, macos, windows, linux-gui, docker, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -470,7 +503,7 @@ jobs:
           V="$(scripts/version.sh)"
           if [ "$GITHUB_REF_TYPE" = tag ]; then TAG="$GITHUB_REF_NAME"; else TAG="v$V"; fi
           mkdir -p out
-          for d in cli macos windows linux-gui-amd64 linux-gui-arm64; do
+          for d in cli macos windows linux-gui-amd64 linux-gui-arm64 android; do
             find "art/$d" -maxdepth 1 -type f ! -name SHA256SUMS -exec cp {} out/ \;
           done
           (cd out && sha256sum * > SHA256SUMS)

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 只放系统要求的资源文案；界面文案一律来自核心 core.strings -->
+    <string name="app_name">Lemon Note</string>
+</resources>
