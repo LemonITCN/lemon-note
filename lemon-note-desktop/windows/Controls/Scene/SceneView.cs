@@ -12,31 +12,46 @@ using TK = LemonNote.Theme.K;
 namespace LemonNote;
 
 /// <summary>
-/// 绘制指令渲染（docs/desktop.md §8.4）：图表、Mermaid、ER 图等由核心排好版，这里用 DrawingContext 照着画。
-/// rect / line / path（M L C Q Z）/ circle / text / group（裁剪、透明度、平移），线性渐变填充；坐标是逻辑像素，高分屏自动清晰。
-/// 悬停显示 tips，点击执行 acts（原样交给所在页面带回下一次渲染请求），有 camera 的 3D 图拖动时以不超过 30 次/秒的频率请求新视角。
+/// 绘制指令渲染（Scene，格式同 Lemi §8.4，扩展见 docs/desktop.md §12.4）：图表、Mermaid、Graphviz、公式、思维导图、白板由核心排好版，
+/// 这里用 DrawingContext 照着画。条目类型键 t（Lemi 写法）与 k（§12.4 写法）都认：
+/// rect / line / path（d 为 Lemi 命令数组或 SVG 路径字符串）/ circle / text / group / image（file:附件 id 或 data: 内联，按显示尺寸解码）/
+/// glyph（公式字形：Windows 自带的 Cambria Math 画码点）；线性渐变填充；坐标是逻辑像素，高分屏自动清晰。
+/// 悬停显示 tips，点击执行 acts，有 camera 的 3D 图拖动时以不超过 30 次/秒的频率请求新视角。
+/// 持有 Scene 时计一个 scene（§14.8）；不用时必须 Dispose（释放 Scene 与图片）。
 /// </summary>
-internal sealed class SceneView : FrameworkElement
+internal sealed class SceneView : FrameworkElement, IDisposable
 {
     private JObj? scene;
     private readonly List<(Rect Box, Geometry? Shape, int Tip, int Act, string Id)> hits = new();
     private readonly Popup tipPopup = new() { AllowsTransparency = true, Placement = PlacementMode.Relative, IsHitTestVisible = false };
     private int hoverTip = -1;
-    /// <summary>按坐标轴提示（§8.4 axis_tips）里鼠标所在的分段；-1 为不在任何分段</summary>
+    private CountedResource? counted;
+    /// <summary>按坐标轴提示（axis_tips）里鼠标所在的分段；-1 为不在任何分段</summary>
     private int axisSeg = -1;
 
-    /// <summary>宽度放不下时整体等比缩小（Mermaid 返回自然大小，§8.6）；不放大</summary>
+    /// <summary>宽度放不下时整体等比缩小（Mermaid 返回自然大小）；不放大</summary>
     public bool FitWidth;
-    /// <summary>按 id 平移的条目（ER 图拖动表格时）</summary>
+    /// <summary>固定缩放（思维导图、缩略图用；与 FitWidth 叠加时取较小者）</summary>
+    public double Zoom = 1;
+    /// <summary>图片所在的工作区（file:附件 id 取图用）</summary>
+    public string Ws = "";
+    /// <summary>按 id 平移的条目（拖动中预览）</summary>
     public readonly Dictionary<string, Vector> Offsets = new();
-    /// <summary>替换掉没有 id 的顶层条目（ER 图拖动中用 render.erd_edges 的连线代替原连线）</summary>
     public JObj? EdgesOverride;
     public string? HighlightId;
 
     public event Action<JObj>? ActInvoked;
     public event Action<JObj>? CameraChanged;
-    /// <summary>在有 id 的条目上按下鼠标（ER 图开始拖动表格）</summary>
+    /// <summary>在有 id 的条目上按下鼠标；返回 true 表示已处理</summary>
     public Func<string, Point, bool>? IdPressed;
+    /// <summary>为 false 时不处理鼠标（白板、思维导图自己做命中）</summary>
+    public bool Interactive = true;
+
+    // 图片：本视图解码过的（file:、data:），Scene 换掉或 Dispose 时释放
+    private readonly Dictionary<string, ImageSource?> images = new(StringComparer.Ordinal);
+    private readonly object imageOwner = new();
+    private long dataBytes;
+    private long dataCount;
 
     public SceneView()
     {
@@ -60,7 +75,15 @@ internal sealed class SceneView : FrameworkElement
         get => scene;
         set
         {
+            if (ReferenceEquals(value, scene)) return;
             scene = value;
+            if (value != null && counted == null) counted = new CountedResource("scene");
+            if (value == null)
+            {
+                counted?.Dispose();
+                counted = null;
+            }
+            ReleaseImages();
             BuildHits();
             InvalidateMeasure();
             InvalidateVisual();
@@ -74,59 +97,170 @@ internal sealed class SceneView : FrameworkElement
     protected override Size MeasureOverride(Size available)
     {
         if (scene == null) return new Size(0, 0);
-        var s = FitWidth && !double.IsInfinity(available.Width) && SceneWidth > available.Width && SceneWidth > 0 ? available.Width / SceneWidth : 1;
+        var s = ScaleFor(available.Width);
         return new Size(SceneWidth * s, SceneHeight * s);
     }
 
-    /// <summary>当前缩放（FitWidth 时按实际宽度算）</summary>
-    private double Scale => FitWidth && SceneWidth > 0 && ActualWidth > 0 && ActualWidth < SceneWidth ? ActualWidth / SceneWidth : 1;
+    private double ScaleFor(double width)
+    {
+        var s = Zoom > 0 ? Zoom : 1;
+        if (FitWidth && !double.IsInfinity(width) && SceneWidth * s > width && SceneWidth > 0) s = width / SceneWidth;
+        return s;
+    }
+
+    /// <summary>当前缩放（命中测试与外部换算用）</summary>
+    public double Scale
+    {
+        get
+        {
+            var s = Zoom > 0 ? Zoom : 1;
+            if (FitWidth && SceneWidth > 0 && ActualWidth > 0 && ActualWidth < SceneWidth * s) s = ActualWidth / SceneWidth;
+            return s;
+        }
+    }
 
     protected override void OnRender(DrawingContext dc)
     {
         if (scene == null) return;
         var s = Scale;
-        if (s < 1) dc.PushTransform(new ScaleTransform(s, s));
-        Paint(dc, scene, Offsets, EdgesOverride, HighlightId, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        if (Math.Abs(s - 1) > 0.0001) dc.PushTransform(new ScaleTransform(s, s));
+        Paint(dc, scene, Offsets, EdgesOverride, HighlightId, VisualTreeHelper.GetDpi(this).PixelsPerDip, ResolveImage);
         DrawAxisPointer(dc);
-        if (s < 1) dc.Pop();
+        if (Math.Abs(s - 1) > 0.0001) dc.Pop();
     }
 
+    // ================= 图片 =================
+
+    private ImageSource? ResolveImage(JObj o)
+    {
+        var src = o.Str("src");
+        if (src.Length == 0) return null;
+        if (images.TryGetValue(src, out var img)) return img;
+        images[src] = null;
+        var decodeW = (int)Math.Ceiling(Math.Max(16, o.Num("w") * Math.Max(1, Scale) * PixelsPerDip()));
+        if (src.StartsWith("data:", StringComparison.Ordinal))
+        {
+            var bmp = DecodeData(src, decodeW);
+            images[src] = bmp;
+            if (bmp != null)
+            {
+                var bytes = (long)bmp.PixelWidth * bmp.PixelHeight * 4;
+                dataBytes += bytes;
+                dataCount++;
+                ResourceCounter.Add("bitmap");
+                ResourceCounter.Add("bitmap_bytes", bytes);
+            }
+            return bmp;
+        }
+        var ws = Ws.Length > 0 ? Ws : Workspaces.ActiveId;
+        var weak = new WeakReference<SceneView>(this);
+        var forScene = scene;
+        Ui.Run(async () =>
+        {
+            var b = await ImageLoader.Get(ws, src, decodeW, imageOwner);
+            if (!weak.TryGetTarget(out var me) || !ReferenceEquals(me.scene, forScene)) return;
+            me.images[src] = b;
+            me.InvalidateVisual();
+        });
+        return null;
+    }
+
+    private double PixelsPerDip()
+    {
+        try { return VisualTreeHelper.GetDpi(this).PixelsPerDip; }
+        catch { return 1; }
+    }
+
+    private static BitmapSource? DecodeData(string uri, int decodeWidth)
+    {
+        try
+        {
+            var comma = uri.IndexOf(',');
+            if (comma < 0 || uri.IndexOf(";base64", 0, comma, StringComparison.Ordinal) < 0) return null;
+            var bytes = Convert.FromBase64String(uri.Substring(comma + 1));
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.StreamSource = new MemoryStream(bytes);
+            bi.DecodePixelWidth = Math.Max(16, Math.Min(4096, decodeWidth));
+            bi.EndInit();
+            bi.Freeze();
+            return bi;
+        }
+        catch { return null; }
+    }
+
+    private void ReleaseImages()
+    {
+        images.Clear();
+        ImageLoader.ReleaseOwner(imageOwner);
+        if (dataBytes > 0)
+        {
+            ResourceCounter.Remove("bitmap_bytes", dataBytes);
+            dataBytes = 0;
+        }
+        // data: 图每张计过一个 bitmap
+        if (dataCount > 0)
+        {
+            ResourceCounter.Remove("bitmap", dataCount);
+            dataCount = 0;
+        }
+    }
+
+
+    public void Dispose()
+    {
+        HideTip();
+        Scene = null;
+        Theme.Changed.Unwatch(this);
+        ActInvoked = null;
+        CameraChanged = null;
+        IdPressed = null;
+    }
+
+    // ================= 绘制 =================
+
+    /// <summary>条目类型：t（Lemi）或 k（§12.4）</summary>
+    public static string KindOf(JObj o) => o.Str("t", o.Str("k"));
+
     /// <summary>把整个场景画到 DrawingContext（导出 PNG 也用它）</summary>
-    public static void Paint(DrawingContext dc, JObj scene, Dictionary<string, Vector>? offsets = null, JObj? edges = null, string? highlight = null, double ppd = 1)
+    public static void Paint(DrawingContext dc, JObj scene, Dictionary<string, Vector>? offsets = null, JObj? edges = null, string? highlight = null, double ppd = 1, Func<JObj, ImageSource?>? image = null)
     {
         var w = scene.Num("w");
         var h = scene.Num("h");
         var bg = scene.Str("bg");
         if (bg.Length > 0) dc.DrawRectangle(Theme.BrushOf(Colors2.Parse(bg)), null, new Rect(0, 0, w, h));
-        DrawItems(dc, scene.ArrOrEmpty("items"), ppd, offsets, edges, highlight);
-    }
-
-    /// <summary>顶层条目；ER 图拖动中 id 为 __edges 的连线组换成 render.erd_edges 的结果（§8.6）</summary>
-    private static void DrawItems(DrawingContext dc, JArr items, double ppd, Dictionary<string, Vector>? offsets, JObj? edges, string? highlight = null)
-    {
-        foreach (var it in items)
+        var ctx = new PaintCtx { Ppd = ppd, Image = image };
+        foreach (var it in scene.ArrOrEmpty("items"))
         {
             if (it is not JObj o) continue;
             var id = o.Str("id");
             if (edges != null && id == "__edges")
             {
                 foreach (var e in edges.ArrOrEmpty("items"))
-                    if (e is JObj eo) DrawItem(dc, eo, ppd);
+                    if (e is JObj eo) DrawItem(dc, eo, ctx, 0);
                 continue;
             }
             Vector off = default;
             var moved = id.Length > 0 && offsets != null && offsets.TryGetValue(id, out off);
             if (moved) dc.PushTransform(new TranslateTransform(off.X, off.Y));
-            DrawItem(dc, o, ppd);
+            DrawItem(dc, o, ctx, 0);
             if (highlight != null && id == highlight && Bounds(o) is { } hb)
                 dc.DrawRoundedRectangle(null, new Pen(Theme.BrushOf(Theme.Accent), 2), Rect.Inflate(hb, 2, 2), 4, 4);
             if (moved) dc.Pop();
         }
     }
 
-    private static void DrawItem(DrawingContext dc, JObj o, double ppd)
+    private sealed class PaintCtx
     {
-        switch (o.Str("t"))
+        public double Ppd = 1;
+        public Func<JObj, ImageSource?>? Image;
+    }
+
+    private static void DrawItem(DrawingContext dc, JObj o, PaintCtx ctx, int depth)
+    {
+        if (depth > 64) return;
+        switch (KindOf(o))
         {
             case "rect":
             {
@@ -142,17 +276,40 @@ internal sealed class SceneView : FrameworkElement
                 break;
             }
             case "path":
-            {
-                var g = PathOf(o);
-                dc.DrawGeometry(FillOf(o), PenOf(o), g);
+                dc.DrawGeometry(FillOf(o), PenOf(o), PathOf(o));
                 break;
-            }
             case "circle":
                 dc.DrawEllipse(FillOf(o), PenOf(o), new Point(o.Num("cx"), o.Num("cy")), o.Num("r"), o.Num("r"));
                 break;
-            case "text":
-                DrawText(dc, o, ppd);
+            case "ellipse":
+                dc.DrawEllipse(FillOf(o), PenOf(o), new Point(o.Num("cx"), o.Num("cy")), o.Num("rx", o.Num("r")), o.Num("ry", o.Num("r")));
                 break;
+            case "text":
+                DrawText(dc, o, ctx.Ppd);
+                break;
+            case "glyph":
+                DrawGlyph(dc, o, ctx.Ppd);
+                break;
+            case "image":
+            {
+                var r = new Rect(o.Num("x"), o.Num("y"), Math.Max(0, o.Num("w")), Math.Max(0, o.Num("h")));
+                var img = ctx.Image?.Invoke(o);
+                var clipped = false;
+                if (o.Arr("clip") is { Count: >= 4 } c)
+                {
+                    dc.PushClip(new RectangleGeometry(new Rect(Json.AsNumber(c[0]), Json.AsNumber(c[1]), Math.Max(0, Json.AsNumber(c[2])), Math.Max(0, Json.AsNumber(c[3])))));
+                    clipped = true;
+                }
+                else if (o.Num("r") > 0)
+                {
+                    dc.PushClip(new RectangleGeometry(r, o.Num("r"), o.Num("r")));
+                    clipped = true;
+                }
+                if (img != null) dc.DrawImage(img, r);
+                else dc.DrawRectangle(Theme.BrushOf(Theme.BgHover), null, r);
+                if (clipped) dc.Pop();
+                break;
+            }
             case "group":
             {
                 var pushed = 0;
@@ -161,7 +318,6 @@ internal sealed class SceneView : FrameworkElement
                     dc.PushClip(new RectangleGeometry(new Rect(Json.AsNumber(c[0]), Json.AsNumber(c[1]), Math.Max(0, Json.AsNumber(c[2])), Math.Max(0, Json.AsNumber(c[3])))));
                     pushed++;
                 }
-                // 缺省或 0 视为 1（§8.4）
                 var opacity = o.Num("opacity", 1);
                 if (opacity > 0 && opacity < 1)
                 {
@@ -173,8 +329,18 @@ internal sealed class SceneView : FrameworkElement
                     dc.PushTransform(new TranslateTransform(o.Num("tx"), o.Num("ty")));
                     pushed++;
                 }
+                if (o.Has("rot") && Math.Abs(o.Num("rot")) > 0.01)
+                {
+                    dc.PushTransform(new RotateTransform(o.Num("rot"), o.Num("cx"), o.Num("cy")));
+                    pushed++;
+                }
+                if (o.Has("scale") && Math.Abs(o.Num("scale", 1) - 1) > 0.0001)
+                {
+                    dc.PushTransform(new ScaleTransform(o.Num("scale", 1), o.Num("scale", 1)));
+                    pushed++;
+                }
                 foreach (var child in o.ArrOrEmpty("items"))
-                    if (child is JObj co) DrawItem(dc, co, ppd);
+                    if (child is JObj co) DrawItem(dc, co, ctx, depth + 1);
                 for (var i = 0; i < pushed; i++) dc.Pop();
                 break;
             }
@@ -183,29 +349,35 @@ internal sealed class SceneView : FrameworkElement
 
     private static readonly ConditionalWeakTable<JObj, Geometry> PathCache = new();
 
+    /// <summary>路径：d 为 Lemi 命令数组（[["M",x,y],…]）或 SVG 路径字符串（§12.4），解析失败画空</summary>
     private static Geometry PathOf(JObj o)
     {
         if (PathCache.TryGetValue(o, out var g)) return g;
-        g = IconSet.PathCommands(o.ArrOrEmpty("d"), true);
+        if (o["d"] is string s)
+        {
+            try
+            {
+                g = Geometry.Parse(s);
+                if (g.CanFreeze) g.Freeze();
+            }
+            catch { g = Geometry.Empty; }
+        }
+        else g = IconSet.PathCommands(o.ArrOrEmpty("d"), true);
         PathCache.Add(o, g);
         return g;
     }
 
     private static Brush? FillOf(JObj o)
     {
-        var f = o["fill"];
-        switch (f)
+        switch (o["fill"])
         {
-            case string s when s.Length > 0 && s != "none": return Theme.BrushOf(Colors2.Parse(s));
+            case string s when s.Length > 0 && s != "none" && s != "transparent": return Theme.BrushOf(Colors2.Parse(s));
             case JObj g when g.Arr("lin") is { Count: >= 4 } lin:
             {
                 var stops = new GradientStopCollection();
                 foreach (var st in g.ArrOrEmpty("stops"))
                     if (st is JArr sa && sa.Count >= 2) stops.Add(new GradientStop(Colors2.Parse(Json.AsString(sa[1])), Json.AsNumber(sa[0])));
-                var b = new LinearGradientBrush(stops, new Point(Json.AsNumber(lin[0]), Json.AsNumber(lin[1])), new Point(Json.AsNumber(lin[2]), Json.AsNumber(lin[3])))
-                {
-                    MappingMode = BrushMappingMode.Absolute,
-                };
+                var b = new LinearGradientBrush(stops, new Point(Json.AsNumber(lin[0]), Json.AsNumber(lin[1])), new Point(Json.AsNumber(lin[2]), Json.AsNumber(lin[3]))) { MappingMode = BrushMappingMode.Absolute };
                 b.Freeze();
                 return b;
             }
@@ -216,7 +388,7 @@ internal sealed class SceneView : FrameworkElement
     private static Pen? PenOf(JObj o)
     {
         var s = o.Str("stroke");
-        if (s.Length == 0 || s == "none") return null;
+        if (s.Length == 0 || s == "none" || s == "transparent") return null;
         var w = o.Has("sw") ? o.Num("sw") : 1;
         if (w <= 0) return null;
         var pen = new Pen(Theme.BrushOf(Colors2.Parse(s)), w);
@@ -228,21 +400,31 @@ internal sealed class SceneView : FrameworkElement
         return pen;
     }
 
+    private static readonly FontFamily MathFont = new("Cambria Math, Segoe UI Symbol, Segoe UI");
+
+    private static FontFamily FamilyOf(string font) => font switch
+    {
+        "mono" => Theme.MonoFont,
+        "serif" => Theme.SerifFont,
+        "math" => MathFont,
+        _ => Theme.UiFont,
+    };
+
     /// <summary>
-    /// 文字排版（§8.4 补充约定）：多行按 \n 分行，行高 = 字体行距 × 字号；base 对整块生效（alphabetic 为第一行基线），
-    /// 每行字身在行高里居中；anchor 逐行对齐；max_w 按行截断并加「…」。返回每行的 FormattedText 与左上角。
+    /// 文字排版：多行按 \n 分行，行高 = 字体行距 × 字号；base 对整块生效（alphabetic 为第一行基线），每行字身在行高里居中；
+    /// anchor 逐行对齐；max_w 按行截断并加「…」。
     /// </summary>
     private static List<(FormattedText Ft, Point Origin)> LayoutText(JObj o, double ppd)
     {
         var result = new List<(FormattedText, Point)>();
-        var text = o.Str("s");
+        var text = o.Str("s", o.Str("text"));
         if (text.Length == 0) return result;
         var size = Math.Max(1, o.Num("size", 12));
-        var family = o.Str("font") == "mono" ? Theme.MonoFont : Theme.UiFont;
+        var family = FamilyOf(o.Str("font"));
         var weight = FontWeight.FromOpenTypeWeight((int)Math.Max(1, Math.Min(999, o.Num("weight", 400))));
         var italic = o.Str("style") == "italic" ? FontStyles.Italic : FontStyles.Normal;
-        var color = o.Str("color");
-        var brush = Theme.BrushOf(color.Length > 0 ? Colors2.Parse(color) : Theme.Text);
+        var color = o.Str("color", o.Str("fill"));
+        var brush = Theme.BrushOf(color.Length > 0 && color != "none" ? Colors2.Parse(color) : Theme.Text);
         var typeface = new Typeface(family, italic, weight, FontStretches.Normal);
         var maxW = o.Num("max_w");
         var lines = text.Replace("\r\n", "\n").Split('\n');
@@ -258,7 +440,7 @@ internal sealed class SceneView : FrameworkElement
             }
             fts.Add(ft);
         }
-        var lineH = family.LineSpacing * size;
+        var lineH = o.Has("lh") ? o.Num("lh") : family.LineSpacing * size;
         var blockH = lineH * lines.Length;
         var x = o.Num("x");
         var y = o.Num("y");
@@ -290,13 +472,32 @@ internal sealed class SceneView : FrameworkElement
         if (Math.Abs(rot) > 0.01) dc.Pop();
     }
 
-    /// <summary>条目的包围框（命中测试、高亮）</summary>
-    private static Rect? Bounds(JObj o)
+    /// <summary>公式字形（§12.4 glyph）：码点 cp 在 (x, y) 的基线上，字号 size；核心一般直接给路径，给字形时用系统数学字体画</summary>
+    private static void DrawGlyph(DrawingContext dc, JObj o, double ppd)
     {
-        switch (o.Str("t"))
+        var cp = (int)o.Num("cp");
+        if (cp <= 0) return;
+        string s;
+        try { s = char.ConvertFromUtf32(cp); }
+        catch { return; }
+        var size = Math.Max(1, o.Num("size", 16));
+        var color = o.Str("color", o.Str("fill"));
+        var brush = Theme.BrushOf(color.Length > 0 ? Colors2.Parse(color) : Theme.Text);
+        var tf = new Typeface(FamilyOf(o.Str("font", "math")), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, size, brush, ppd);
+        dc.DrawText(ft, new Point(o.Num("x"), o.Num("y") - ft.Baseline));
+    }
+
+    /// <summary>条目的包围框（命中测试、高亮）</summary>
+    public static Rect? Bounds(JObj o)
+    {
+        switch (KindOf(o))
         {
-            case "rect": return new Rect(o.Num("x"), o.Num("y"), Math.Max(0, o.Num("w")), Math.Max(0, o.Num("h")));
+            case "rect":
+            case "image":
+                return new Rect(o.Num("x"), o.Num("y"), Math.Max(0, o.Num("w")), Math.Max(0, o.Num("h")));
             case "circle": return new Rect(o.Num("cx") - o.Num("r"), o.Num("cy") - o.Num("r"), o.Num("r") * 2, o.Num("r") * 2);
+            case "ellipse": return new Rect(o.Num("cx") - o.Num("rx"), o.Num("cy") - o.Num("ry"), o.Num("rx") * 2, o.Num("ry") * 2);
             case "line":
             {
                 var r = new Rect(new Point(o.Num("x1"), o.Num("y1")), new Point(o.Num("x2"), o.Num("y2")));
@@ -309,6 +510,11 @@ internal sealed class SceneView : FrameworkElement
                 if (b.IsEmpty) return null;
                 b.Inflate(2, 2);
                 return b;
+            }
+            case "glyph":
+            {
+                var size = o.Num("size", 16);
+                return new Rect(o.Num("x"), o.Num("y") - size, size * 0.7, size * 1.2);
             }
             case "text":
             {
@@ -341,8 +547,9 @@ internal sealed class SceneView : FrameworkElement
     {
         hits.Clear();
         if (scene == null) return;
-        void Walk(JArr items, Vector off)
+        void Walk(JArr items, Vector off, int depth)
         {
+            if (depth > 64) return;
             foreach (var it in items)
             {
                 if (it is not JObj o) continue;
@@ -353,7 +560,7 @@ internal sealed class SceneView : FrameworkElement
                 {
                     b.Offset(off);
                     Geometry? shape = null;
-                    if (o.Str("t") == "path" && o.Str("fill").Length > 0)
+                    if (KindOf(o) == "path" && o.Str("fill").Length > 0)
                     {
                         shape = PathOf(o).Clone();
                         shape.Transform = new TranslateTransform(off.X, off.Y);
@@ -361,10 +568,10 @@ internal sealed class SceneView : FrameworkElement
                     }
                     hits.Add((b, shape, tip, act, id));
                 }
-                if (o.Str("t") == "group") Walk(o.ArrOrEmpty("items"), off + new Vector(o.Num("tx"), o.Num("ty")));
+                if (KindOf(o) == "group") Walk(o.ArrOrEmpty("items"), off + new Vector(o.Num("tx"), o.Num("ty")), depth + 1);
             }
         }
-        Walk(scene.ArrOrEmpty("items"), default);
+        Walk(scene.ArrOrEmpty("items"), default, 0);
     }
 
     private (int Tip, int Act, string Id)? HitAt(Point p, bool needTipOrAct)
@@ -382,12 +589,14 @@ internal sealed class SceneView : FrameworkElement
         return null;
     }
 
-    private Point ScenePoint(MouseEventArgs e)
+    /// <summary>控件坐标 → 场景坐标</summary>
+    public Point ToScene(Point p)
     {
-        var p = e.GetPosition(this);
         var s = Scale;
-        return s < 1 ? new Point(p.X / s, p.Y / s) : p;
+        return Math.Abs(s - 1) > 0.0001 ? new Point(p.X / s, p.Y / s) : p;
     }
+
+    private Point ScenePoint(MouseEventArgs e) => ToScene(e.GetPosition(this));
 
     private Point? dragStart;
     private JObj? dragCamera;
@@ -396,10 +605,10 @@ internal sealed class SceneView : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (!Interactive) return;
         var p = ScenePoint(e);
         if (dragStart is { } ds && e.LeftButton == MouseButtonState.Pressed && dragCamera != null)
         {
-            // 3D：水平拖动转方位角，竖直拖动转仰角
             var cam = dragCamera.Clone();
             cam["alpha"] = Math.Max(-90, Math.Min(90, dragCamera.Num("alpha") + (p.Y - ds.Y) * 0.4));
             cam["beta"] = dragCamera.Num("beta") + (p.X - ds.X) * 0.4;
@@ -412,8 +621,8 @@ internal sealed class SceneView : FrameworkElement
             return;
         }
         var hit = HitAt(p, true);
-        Cursor = hit is { Act: >= 0 } ? Cursors.Hand : Camera != null ? Cursors.SizeAll : IdPressed != null && HitAt(p, false) is { Id.Length: > 0 } ? Cursors.SizeAll : Cursors.Arrow;
-        // 按坐标轴的提示先查 axis_tips：落在某段里就画指示器并显示该段的 tip（§8.4）；不在任何分段时照旧按 items 命中
+        Cursor = hit is { Act: >= 0 } ? Cursors.Hand : Camera != null ? Cursors.SizeAll : IdPressed != null && HitAt(p, false) is { Id.Length: > 0 } ? Cursors.SizeAll : null;
+        // 按坐标轴的提示先查 axis_tips：落在某段里就画指示器并显示该段的 tip；不在任何分段时照旧按 items 命中
         var seg = AxisSegmentAt(p);
         if (seg != axisSeg)
         {
@@ -428,6 +637,7 @@ internal sealed class SceneView : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
+        if (!Interactive) return;
         var p = ScenePoint(e);
         if (IdPressed != null && HitAt(p, false) is { Id.Length: > 0 } idHit && IdPressed(idHit.Id, p))
         {
@@ -472,12 +682,12 @@ internal sealed class SceneView : FrameworkElement
         if (hoverTip != index)
         {
             hoverTip = index;
-            var rows = new List<UIElement?> { tip.Str("title").Length > 0 ? K.Semi(tip.Str("title"), 12) : null };
+            var rows = new List<UIElement?> { tip.Str("title").Length > 0 ? K.Semi(tip.Str("title"), 13) : null };
             foreach (var r in tip.ArrOrEmpty("rows").Objs())
             {
                 var color = r.Str("color");
-                rows.Add(K.Row(6, color.Length > 0 ? K.Dot(Colors2.Parse(color), 8) : null, K.Text(r.Str("label"), 12, TK.Text2), K.Spacer(),
-                    K.Margin(K.Text(r.Str("value"), 12, TK.Text, FontWeights.SemiBold), 14, 0, 0, 0)));
+                rows.Add(K.Row(6, color.Length > 0 ? K.Dot(Colors2.Parse(color), 8) : null, K.Text(r.Str("label"), 13, TK.Text2), K.Spacer(),
+                    K.Margin(K.Text(r.Str("value"), 13, TK.Text, FontWeights.SemiBold), 14, 0, 0, 0)));
             }
             var card = K.Box(K.Col(4, rows), TK.Elevated, 6, TK.Border, new Thickness(10, 7, 10, 8));
             card.MinWidth = 120;
@@ -528,11 +738,12 @@ internal sealed class SceneView : FrameworkElement
     {
         hoverTip = -1;
         tipPopup.IsOpen = false;
+        tipPopup.Child = null;
     }
 
     // ---------- 导出 ----------
 
-    /// <summary>把场景画到位图（PNG 导出：核心不做栅格化，§8.5）</summary>
+    /// <summary>把场景画到位图（导出 PNG：核心不做栅格化）</summary>
     public static BitmapSource RenderBitmap(JObj scene, double scale = 2, Dictionary<string, Vector>? offsets = null)
     {
         var w = Math.Max(1, scene.Num("w"));
