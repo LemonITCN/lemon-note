@@ -781,7 +781,8 @@ lemon-note/
 |---|---|
 | A crdt | §10 全部 |
 | B sync | §9 服务端与客户端同步引擎、设备令牌、在线状态、§9.7 块操作扩展、§13 的服务端接口（属性、链接索引、标签、书签、日记、模板、图谱、散落文件） |
-| C core | §3–§8 核心：RPC、工作区、桌面模式引擎、仓库格式与投影读回、导入（含 Obsidian 补充转换）、本机 MCP、`edit.apply`（§11）、文案图标颜色、命令表、在线升级 |
+| C core | §3–§8 核心：RPC、工作区、桌面模式引擎、仓库格式与投影读回、导入（含 Obsidian 补充转换）、本机 MCP、文案图标颜色、命令表、在线升级 |
+| I editcore | §11 编辑语义（`internal/editcore`、`edit.*` 方法的纯函数部分） |
 | D render | §12 公共引擎：从 Lemi 复制、Mermaid 补全、Graphviz、公式、代码着色、白板、思维导图、图谱布局 |
 | E web | §15 网页版 |
 | F macOS / G Windows / H Linux | §14 三端界面 |
