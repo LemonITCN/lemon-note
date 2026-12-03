@@ -295,6 +295,7 @@ final class GraphViewController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        Theme.shared.renderEnvChanged.observe(self) { [weak self] in Task { await self?.load() } }
         title = scope == "all" ? tr("ios.graph.title") : tr("ios.panel.graph")
         view.backgroundColor = C.bg
         if presentingViewController != nil, navigationController?.viewControllers.first === self { navigationItem.leftBarButtonItem = closeButton() }
@@ -360,7 +361,9 @@ final class GraphViewController: UIViewController, UIScrollViewDelegate {
 
     private func load() async {
         guard let s = Session.current else { return }
-        var p: JSON = ["ws": JSON(s.wsID), "scope": JSON(scope), "filters": filters, "size": ["w": JSON(Double(max(320, view.bounds.width))), "h": JSON(Double(max(320, view.bounds.height)))]]
+        // 节点颜色由核心按主题与强调色给（§12.9），所以请求带当前绘制环境
+        var p: JSON = Theme.shared.renderEnv.stamp(["ws": JSON(s.wsID), "scope": JSON(scope), "filters": filters,
+                                                     "size": ["w": JSON(Double(max(320, view.bounds.width))), "h": JSON(Double(max(320, view.bounds.height)))]])
         if let pageID { p["page_id"] = JSON(pageID); p["depth"] = JSON(depth) }
         do {
             data = try await AppCore.shared.call("graph.get", p, timeout: 60)

@@ -7,11 +7,12 @@ enum Icon {
     private static let cache = NSCache<NSString, UIImage>()
 
     static func image(_ name: String, size: CGFloat = 18, color: UIColor? = nil, lineWidth: CGFloat = 1.6) -> UIImage {
-        let key = "\(name)|\(size)|\(lineWidth)|\(color.map { "\($0.hashValue)" } ?? "t")|\(IconSet.shared.generation)" as NSString
+        // 带颜色的图标颜色会画死在位图里：键用按当前深浅色解析后的颜色值（动态颜色的 hashValue 不随主题变）
+        let rgba = color.map { RGBA($0) } ?? RGBA(0, 0, 0)
+        let key = "\(name)|\(size)|\(lineWidth)|\(color == nil ? "t" : rgba.hex)|\(IconSet.shared.generation)" as NSString
         if let im = cache.object(forKey: key) { return im }
         let fmt = UIGraphicsImageRendererFormat.preferred()
         let r = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: fmt)
-        let rgba = color.map { RGBA($0) } ?? RGBA(0, 0, 0)
         var im = r.image { ctx in
             IconSet.shared.draw(name, in: CGRect(x: 0, y: 0, width: size, height: size), color: rgba, ctx: ctx.cgContext, lineWidth: lineWidth)
         }
@@ -27,7 +28,9 @@ enum Icon {
 extension RGBA {
     init(_ c: UIColor) {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        c.resolvedColor(with: UITraitCollection.current).getRed(&r, green: &g, blue: &b, alpha: &a)
+        // 按应用实际显示的深浅色解析（UITraitCollection.current 在绘制回调之外不可靠，也不含应用内覆盖）
+        let traits = UITraitCollection(userInterfaceStyle: Theme.shared.effectiveDark ? .dark : .light)
+        c.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
         self.init(r, g, b, a)
     }
 }

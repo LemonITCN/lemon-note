@@ -87,7 +87,7 @@ final class SuggestionPanel: UIView, UITableViewDataSource, UITableViewDelegate 
         backgroundColor = C.bgElev
         layer.cornerRadius = 10
         layer.borderWidth = 1
-        layer.borderColor = C.border.cgColor
+        ThemedLayers.border(layer, C.border)
         layer.shadowColor = UIColor.black.cgColor
         layer.shadowOpacity = 0.15
         layer.shadowRadius = 14

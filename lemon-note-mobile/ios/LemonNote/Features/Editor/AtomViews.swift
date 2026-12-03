@@ -89,7 +89,7 @@ func cardRow(icon: String, title: String, sub: String?, trailing: String? = nil)
     v.backgroundColor = .clear
     v.layer.cornerRadius = 6
     v.layer.borderWidth = 1
-    v.layer.borderColor = C.border.cgColor
+    ThemedLayers.border(v.layer, C.border)
     let iv = UIImageView(image: Icon.image(icon, size: 20))
     iv.tintColor = C.text2
     iv.setContentHuggingPriority(.required, for: .horizontal)
@@ -526,7 +526,7 @@ final class TableAtom: AtomView {
                 let header = cell["type"].str == "tableHeader" || ri == 0
                 let box = UIView()
                 box.layer.borderWidth = 0.5
-                box.layer.borderColor = C.border.cgColor
+                ThemedLayers.border(box.layer, C.border)
                 box.backgroundColor = header ? C.bgSoft : .clear
                 let width = CGFloat(cell["attrs"]["colwidth"][0].double ?? 150)
                 box.widthAnchor.constraint(equalToConstant: max(80, width)).isActive = true

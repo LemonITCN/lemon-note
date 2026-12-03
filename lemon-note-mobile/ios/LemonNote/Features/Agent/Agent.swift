@@ -103,7 +103,7 @@ final class AgentViewController: UIViewController, UITableViewDataSource, UITabl
         input.backgroundColor = C.bgSoft
         input.layer.cornerRadius = 10
         input.layer.borderWidth = 1
-        input.layer.borderColor = C.border.cgColor
+        ThemedLayers.border(input.layer, C.border)
         input.textContainerInset = UIEdgeInsets(top: 9, left: 8, bottom: 9, right: 8)
         input.delegate = self
         input.heightAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true

@@ -28,6 +28,8 @@ final class SourceEditorViewController: UIViewController, UITextViewDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // 深浅色、强调色变了：按新环境重画（缓存已清）
+        Theme.shared.renderEnvChanged.observe(self) { [weak self] in self?.schedule() }
         title = tr("editor." + type)
         view.backgroundColor = C.bg
         navigationItem.leftBarButtonItem = closeButton()
@@ -97,8 +99,7 @@ final class SourceEditorViewController: UIViewController, UITextViewDelegate {
         task = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard let self, !Task.isCancelled, let n = self.current() else { return }
-            let dark = self.traitCollection.userInterfaceStyle == .dark
-            guard let (m, p) = SceneAtom.request(for: n, width: max(280, self.preview.bounds.width), dark: dark) else { self.preview.scene = nil; return }
+            guard let (m, p) = SceneAtom.request(for: n, width: max(280, self.preview.bounds.width)) else { self.preview.scene = nil; return }
             do {
                 let s = try await SceneCache.shared.scene(m, p)
                 self.preview.scene = s
@@ -146,6 +147,8 @@ final class MindmapEditorViewController: UIViewController, UIScrollViewDelegate 
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // 深浅色、强调色变了：按新环境重画（缓存已清）
+        Theme.shared.renderEnvChanged.observe(self) { [weak self] in self?.render() }
         title = tr("editor.mindmap")
         view.backgroundColor = C.bg
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: tr("common.done"), primaryAction: UIAction { [weak self] _ in self?.close() })
@@ -198,12 +201,11 @@ final class MindmapEditorViewController: UIViewController, UIScrollViewDelegate 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { sceneView }
 
     private func render() {
-        let dark = traitCollection.userInterfaceStyle == .dark
-        var p: JSON = ["data": data, "layout": JSON(layout), "theme": JSON(dark ? "dark" : "light")]
+        var p: JSON = ["data": data, "layout": JSON(layout)]
         if let selected { p["selected"] = JSON(selected) }
         Task {
             do {
-                let r = try await AppCore.shared.call("render.mindmap", p, timeout: 20)
+                let r = try await SceneCache.shared.render("render.mindmap", p)
                 let s = Scene(r["scene"])
                 nodes = r["nodes"].arrayValue
                 sceneView.scene = s
@@ -303,6 +305,8 @@ final class WhiteboardViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // 深浅色、强调色变了：按新环境重画（缓存已清）
+        Theme.shared.renderEnvChanged.observe(self) { [weak self] in self?.requestScene(force: true) }
         view.backgroundColor = C.bg
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: tr("common.done"), primaryAction: UIAction { [weak self] _ in self?.close() })
         let viewMenu = UIBarButtonItem(image: Icon.image("view:fit", size: 18), menu: Menus.build([
@@ -423,12 +427,11 @@ final class WhiteboardViewController: UIViewController {
         if !force && Date().timeIntervalSince(lastRender) < 0.05 { return }
         lastRender = Date()
         renderTask?.cancel()
-        let dark = traitCollection.userInterfaceStyle == .dark
         let size = canvas.bounds.size
         guard size.width > 0 else { return }
-        let p: JSON = ["data": data, "theme": JSON(dark ? "dark" : "light"),
+        let p: JSON = Theme.shared.renderEnv.stamp(["data": data,
                        "viewport": ["x": JSON(Double(viewport.x)), "y": JSON(Double(viewport.y)), "zoom": JSON(Double(viewport.zoom)), "w": JSON(Double(size.width)), "h": JSON(Double(size.height))],
-                       "selected": JSON(selected)]
+                       "selected": JSON(selected)])
         renderTask = Task { [weak self] in
             guard let r = try? await AppCore.shared.call("render.whiteboard", p, timeout: 20), !Task.isCancelled else { return }
             self?.canvas.scene = Scene(r["scene"].isObject ? r["scene"] : r)

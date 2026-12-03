@@ -279,7 +279,7 @@ final class BlockCell: UITableViewCell {
             if checked { b.backgroundColor = C.accent; b.tintColor = .white; b.setImage(Icon.image("check", size: 14), for: .normal) }
             b.layer.cornerRadius = 4
             b.layer.borderWidth = checked ? 0 : 1.5
-            b.layer.borderColor = C.borderStrong.cgColor
+            ThemedLayers.border(b.layer, C.borderStrong)
             if !checked { b.setImage(nil, for: .normal) }
             b.widthAnchor.constraint(equalToConstant: 18).isActive = true
             b.heightAnchor.constraint(equalToConstant: 18).isActive = true
