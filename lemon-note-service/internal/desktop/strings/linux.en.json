@@ -475,6 +475,7 @@
   "linux.update.install": "Install and restart",
   "linux.update.last_failed": "The last update didn't finish: {reason}",
   "linux.update.latest": "Up to date",
+  "linux.update.unavailable": "This build has no release signing key, so online updates are off. Download new versions from the website.",
   "linux.update.updated_to": "Updated to {version}",
   "linux.update.view": "View in browser",
   "linux.welcome.subtitle": "Open a folder as a vault, or connect to a Lemon Note server.",

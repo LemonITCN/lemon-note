@@ -15,8 +15,13 @@ use crate::trf;
 use crate::widgets::util;
 
 /// 启动后的自动检查（不联网与否由核心按 check_update 与上次时间决定）。
+/// 这个构建有没有在线升级（核心没有内置发布公钥时 hello 的 update_enabled 为假）。
+pub fn enabled() -> bool {
+    ctx().hello.borrow().get("update_enabled").and_then(Value::as_bool).unwrap_or(true)
+}
+
 pub fn startup_check() {
-    if !ctx().setting_bool("check_update", true) {
+    if !ctx().setting_bool("check_update", true) || !enabled() {
         return;
     }
     glib::spawn_future_local(async move {
@@ -59,6 +64,11 @@ pub fn section() -> gtk::Box {
     bx.append(&row);
     bx.append(&cmd_box);
 
+    if !enabled() {
+        status.set_text(&format!("{}\n{}", trf!("linux.update.current", version = super::VERSION), tr("linux.update.unavailable")));
+        row.set_visible(false);
+        return bx;
+    }
     let state: Rc<std::cell::RefCell<Value>> = Rc::new(std::cell::RefCell::new(Value::Null));
     let path: Rc<std::cell::RefCell<String>> = Rc::new(std::cell::RefCell::new(String::new()));
 

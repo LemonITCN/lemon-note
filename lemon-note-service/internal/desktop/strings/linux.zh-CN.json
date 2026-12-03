@@ -475,6 +475,7 @@
   "linux.update.install": "安装并重启",
   "linux.update.last_failed": "上次更新没有完成：{reason}",
   "linux.update.latest": "已是最新版本",
+  "linux.update.unavailable": "这个版本没有配置发布签名，在线升级已关闭，请到官网下载新版本。",
   "linux.update.updated_to": "已更新到 {version}",
   "linux.update.view": "在浏览器中查看",
   "linux.welcome.subtitle": "打开一个文件夹作为笔记库，或连接一台柠檬笔记服务器。",

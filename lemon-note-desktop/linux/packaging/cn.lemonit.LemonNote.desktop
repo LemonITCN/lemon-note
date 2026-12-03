@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Lemon Note
+Name[zh_CN]=柠檬笔记
+GenericName=Notes
+GenericName[zh_CN]=笔记
+Comment=Notes in local Markdown vaults or on a Lemon Note server
+Comment[zh_CN]=本地 Markdown 笔记库与云端协同笔记
+Exec=@EXEC@ %F
+Icon=cn.lemonit.LemonNote
+Terminal=false
+Categories=Office;TextEditor;Utility;
+Keywords=notes;markdown;notion;obsidian;wiki;
+Keywords[zh_CN]=笔记;知识库;Markdown;
+MimeType=inode/directory;
+StartupNotify=true
+StartupWMClass=cn.lemonit.LemonNote
+SingleMainWindow=true

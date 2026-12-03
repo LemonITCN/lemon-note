@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream 元数据（软件中心显示用）。@VERSION@ 与 @DATE@ 由 lemon-note-desktop/scripts/build-linux.sh 替换。 -->
+<component type="desktop-application">
+  <id>cn.lemonit.LemonNote</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lemon Note</name>
+  <name xml:lang="zh_CN">柠檬笔记</name>
+  <summary>Notes in local Markdown vaults or on a Lemon Note server</summary>
+  <summary xml:lang="zh_CN">本地 Markdown 笔记库与云端协同笔记</summary>
+  <description>
+    <p>Lemon Note opens any folder as a vault of Markdown notes, or connects to a Lemon Note server for real-time collaboration with offline editing. Pages, databases, diagrams, whiteboards and an AI assistant, with a native interface.</p>
+    <p xml:lang="zh_CN">柠檬笔记可以把任意文件夹打开为 Markdown 笔记库，也可以连接柠檬笔记服务器多人实时协同、断网照常编辑。页面、数据库、图表、白板与智能体，全部原生界面。</p>
+  </description>
+  <launchable type="desktop-id">cn.lemonit.LemonNote.desktop</launchable>
+  <url type="homepage">https://github.com/LemonITCN/lemon-note</url>
+  <developer id="cn.lemonit">
+    <name>LemonIT.CN</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>lemon-note</binary>
+  </provides>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>
