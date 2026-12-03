@@ -33,7 +33,7 @@ export default {
   editor: {
     text: '正文', h1: '一级标题', h2: '二级标题', h3: '三级标题', bullet: '无序列表', numbered: '有序列表', todo: '待办清单', toggle: '折叠块',
     quote: '引用', callout: '标注框', code: '代码块', divider: '分隔线', table: '表格', columns: '分栏', image: '图片', file: '文件',
-    video: '视频', audio: '音频', bookmark: '网页书签', embed: '嵌入网页', math: '公式', inlineMath: '行内公式', mermaid: 'Mermaid 图', graphviz: 'Graphviz 图',
+    video: '视频', audio: '音频', bookmark: '网页书签', embed: '嵌入网页', math: '公式', inlineMath: '行内公式', toggleH1: '折叠标题 1', toggleH2: '折叠标题 2', toggleH3: '折叠标题 3', synced: '同步块', mermaid: 'Mermaid 图', graphviz: 'Graphviz 图',
     mindmap: '思维导图', whiteboard: '白板', chart: '图表', page: '子页面', database: '数据库', linkToPage: '页面链接', toc: '目录', breadcrumb: '面包屑',
     mention: '提及', newPageNamed: '新建页面「{name}」', date: '日期', basic: '基础', media: '媒体', diagrams: '图', advanced: '高级', noResults: '没有匹配的块',
     turnInto: '转换为', color: '颜色', textColor: '文字颜色', background: '背景色', default: '默认', bold: '粗体', italic: '斜体', underline: '下划线',

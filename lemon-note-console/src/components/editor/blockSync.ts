@@ -9,7 +9,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import { api, getConnId, getCsrf } from '@/api/client'
 import type { BlockDoc } from '@/api/types'
 import { between, lis } from '@/lib/fracidx'
-import { canonical } from '@/lib/canonical'
+import { compactBlock, blockSig } from '@/lib/compactBlock'
 import { merge3, replaceBlockMinimal } from '@/lib/pmTokens'
 
 interface Known { version: number; seq: number; position: string; json: string; data: any }
@@ -53,9 +53,12 @@ export class BlockSync {
   }
 
   constructor(private pageId: string, private editor: Editor, initial: BlockDoc[], private hooks: SyncHooks = {}) {
-    for (const b of initial) this.known.set(b.id, { version: b.version, seq: seqOf(b), position: b.position, json: canonical(b.data), data: b.data })
+    for (const b of initial) this.known.set(b.id, { version: b.version, seq: seqOf(b), position: b.position, json: this.sig(b.data), data: b.data })
     editor.view.dom.addEventListener('compositionend', this.onCompositionEnd)
   }
+
+  /** 块内容签名：紧凑形式（去掉 null 与默认值属性）按键排序，原生端建的紧凑块与本地完整块才能比得上。 */
+  private sig(json: any) { return blockSig(json, this.editor.schema) }
 
   /** 本地内容变化后调用。 */
   schedule(delay = 400) {
@@ -117,8 +120,8 @@ export class BlockSync {
       const id = n.attrs.id as string
       if (!id || present.has(id)) return
       present.add(id)
-      const json = n.toJSON()
-      const cj = canonical(json)
+      const json = compactBlock(n.toJSON(), this.editor.schema, true)
+      const cj = this.sig(json)
       const k = this.known.get(id)
       if (k && k.json === cj && k.position === positions[i]) return
       if (this.stashed.has(id)) { this.pending = true; return } // 等合并结果换进来再提交，免得把别人的字当成删除
@@ -182,7 +185,7 @@ export class BlockSync {
       }
       if (r.conflict) structural = true
       const merged = r.data ?? op.data
-      const mj = r.data ? canonical(r.data) : op._json
+      const mj = r.data ? this.sig(r.data) : op._json
       this.known.set(r.id, { version: r.version, seq: r.seq ?? 0, position: op.position, json: mj, data: merged })
       // 同一块更早的远端改动已包含在服务器结果里
       const d = this.deferred.get(r.id)
@@ -208,13 +211,13 @@ export class BlockSync {
       tr.doc.forEach((n, offset) => { if (!at && n.attrs.id === id) at = { pos: offset, node: n } })
       if (!at || !k) continue
       const { pos, node: cur } = at as { pos: number; node: PMNode }
-      const cj = canonical(cur.toJSON())
+      const cj = this.sig(cur.toJSON())
       let target: any = k.data
       if (cj !== x.sentJson) {
         // 提交期间又打了字：把新输入接到合并结果上
         target = merge3(schema, x.sent, cur.toJSON(), k.data)
         if (!target) { structural = true; this.pending = true; continue } // 合不出来：保留本地版本，下次提交
-        if (canonical(target) !== k.json) this.pending = true
+        if (this.sig(target) !== k.json) this.pending = true
       }
       let next: PMNode
       try { next = schema.nodeFromJSON(target) } catch { continue }
@@ -243,7 +246,7 @@ export class BlockSync {
     const k = this.known.get(id)
     if (!cur) return false
     if (!k) return true // 本地新建还没提交的块
-    return canonical(cur.toJSON()) !== k.json
+    return this.sig(cur.toJSON()) !== k.json
   }
 
   /** 应用服务器推来的块变化。 */
@@ -293,7 +296,7 @@ export class BlockSync {
         if (at) tr = tr.delete(at.pos, at.pos + at.node.nodeSize)
         tr = tr.insert(this.insertPoint(tr.doc, op.id, position), node)
       }
-      this.known.set(op.id, { version: op.version || 1, seq: op.seq ?? 0, position, json: canonical(op.data), data: op.data })
+      this.known.set(op.id, { version: op.version || 1, seq: op.seq ?? 0, position, json: this.sig(op.data), data: op.data })
       changed = true
     }
     if (changed && placeholder) {

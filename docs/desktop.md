@@ -944,6 +944,9 @@ Selection（偏移一律 UTF-16）：
 - **标题搜索**：`GET /api/search?mode=titles&q=&limit=` → `{results: [{meta, alias?, path?}]}`，按相关度排好序；网页再与本地页面树的模糊匹配合并（本地不做拼音）。
 - **散落文件**：`GET /api/spaces/{id}/tree?files=1` 额外返回 `files: [{id, page_id, name, size, mime}]`，`page_id` 为空表示在空间根。预览：图片、音视频直接用 `/api/files/{id}`；PDF 取成 blob 再嵌入（附件接口带沙箱 CSP，浏览器的 PDF 阅读器在里面打不开）；纯文本最多显示 200 KB；下载用 `?download=1`。
 - **快捷键**：命令面板 Mod+K / Mod+Shift+P，快速切换 Mod+O，全文搜索 Mod+Shift+F（原来的 Mod+K 搜索改为命令面板），右侧面板 Mod+Shift+\\。浏览器无法拦截的组合（Mod+Shift+I、Mod+Shift+T 等）不作默认快捷键，命令都能从面板执行。
+- **块比较与提交的紧凑形式**：网页比较块是否变化时，两边都先去掉值为 null 或等于 TipTap 结构默认值的属性再比（原生端 / 编辑语义核心建的紧凑块不会被整块重写）；提交时只去掉 null，默认值照写（避免另一端对缺省值理解不同，例如折叠块的 `open`）。
+- **斜杠菜单与编辑语义对齐（§11.8）**：补上折叠标题 1–3、同步块、提及、日期、行内公式（`editcore/slash.go` 里这 7 项的 `web` 已改为真，只改了这一处）；列表、待办、引用、标注框、折叠块、折叠标题、代码块一律「转换当前块并保留文字」（已经是该类型时不再切换回去；列表项第一段等结构不允许处退回插入新块）；顶层块被包进列表、引用、标注框、折叠块时沿用原顶层 id，里面的段落换新 id。链接标记不向后延续（`inclusive: false`）。
+- **书签、日记模板、图谱的最终接口以服务端为准**（模块 B）：书签 `GET/POST /api/bookmarks`、`PATCH/DELETE /api/bookmarks/{id}`（排序用 `after_id` / `first` / `move`，target 里是 `page_id` / `block_id`）、分组 `/api/bookmark-groups`；日记设置 `GET/PUT /api/daily/settings?space=`（`parent_id, format, template_id, open_on_start`）、模板设置 `/api/templates/settings?space=`（`parent_id, date_format, time_format`）；`POST /api/daily {space, date?, direction?: prev|next, tz}`；`POST /api/templates/apply {template, page? | new_page: {space_id, parent_id, title}, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；图谱参数 `show_orphans / show_attachments / show_tags / show_unresolved / tags=a,b`。本节上面几条里与此不同的写法作废。图谱 `laid_out: false`（公共引擎布局还没接上）时网页在浏览器里先做一次力导向布局；「只看某页面下」在浏览器里筛。
 - **设备令牌**：网页「设置 → 安全 → 客户端设备」用 `GET /api/me/devices` 列出、`DELETE /api/me/devices/{id}` 撤销；「访问令牌」列表不显示 `kind = device` 的令牌。
 
 ## 16. 构建、发布与仓库布局

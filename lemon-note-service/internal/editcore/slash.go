@@ -7,8 +7,7 @@ import (
 	"unicode"
 )
 
-// SlashItem 是斜杠菜单的一项（与网页版 extensions/slash.ts 同一份清单，另加 Notion 有、网页版待补的几项，
-// 见 docs/desktop.md §11.4）。
+// SlashItem 是斜杠菜单的一项（与网页版 extensions/slash.ts 同一份清单，见 docs/desktop.md §11.4）。
 type SlashItem struct {
 	Key      string `json:"key"`
 	Icon     string `json:"icon"`
@@ -22,7 +21,7 @@ type SlashItem struct {
 	// Action：turn_into（把当前块转换过去）、insert（插入新块）、create（需要界面先建页面 / 数据库）、
 	// picker（需要界面打开选择器）、inline（在光标处插入行内内容）。
 	Action string `json:"action"`
-	// Web 为假表示网页版斜杠菜单还没有这一项（网页版补齐后去掉）。
+	// Web 为假表示网页版斜杠菜单还没有这一项。2026-12 网页版（模块 E）已补齐折叠标题 1–3、同步块、提及、日期、行内公式，目前全部为真。
 	Web bool `json:"web"`
 }
 
@@ -49,9 +48,9 @@ var slashItems = []SlashItem{
 	si("numbered", "list-number", "basic", "有序列表", "Numbered list", "number ordered ol youxu", "1.", "turn_into", true),
 	si("todo", "list-check", "basic", "待办清单", "To-do list", "todo task check daiban", "[]", "turn_into", true),
 	si("toggle", "toggle", "basic", "折叠块", "Toggle", "toggle details fold zhedie", ">>", "turn_into", true),
-	si("toggle_h1", "toggle", "basic", "折叠标题 1", "Toggle heading 1", "toggle heading h1 zhedie biaoti", "", "turn_into", false),
-	si("toggle_h2", "toggle", "basic", "折叠标题 2", "Toggle heading 2", "toggle heading h2 zhedie biaoti", "", "turn_into", false),
-	si("toggle_h3", "toggle", "basic", "折叠标题 3", "Toggle heading 3", "toggle heading h3 zhedie biaoti", "", "turn_into", false),
+	si("toggle_h1", "toggle", "basic", "折叠标题 1", "Toggle heading 1", "toggle heading h1 zhedie biaoti", "", "turn_into", true),
+	si("toggle_h2", "toggle", "basic", "折叠标题 2", "Toggle heading 2", "toggle heading h2 zhedie biaoti", "", "turn_into", true),
+	si("toggle_h3", "toggle", "basic", "折叠标题 3", "Toggle heading 3", "toggle heading h3 zhedie biaoti", "", "turn_into", true),
 	si("quote", "quote", "basic", "引用", "Quote", "quote blockquote yinyong", ">", "turn_into", true),
 	si("callout", "callout", "basic", "标注框", "Callout", "callout note tip biaozhu", "", "turn_into", true),
 	si("divider", "divider", "basic", "分隔线", "Divider", "divider hr line fenge", "---", "insert", true),
@@ -65,10 +64,10 @@ var slashItems = []SlashItem{
 	si("toc", "toc", "advanced", "目录", "Table of contents", "toc mulu", "", "insert", true),
 	si("breadcrumb", "arrow-right", "advanced", "面包屑", "Breadcrumb", "breadcrumb", "", "insert", true),
 	si("database", "database", "advanced", "数据库", "Database", "database table shujuku", "", "create", true),
-	si("synced", "refresh", "advanced", "同步块", "Synced block", "synced sync tongbu", "", "insert", false),
-	si("mention", "at", "advanced", "提及", "Mention", "mention person page tiji at", "@", "picker", false),
-	si("date", "calendar", "advanced", "日期", "Date", "date today riqi jintian", "", "inline", false),
-	si("inline_math", "math", "advanced", "行内公式", "Inline equation", "inline math equation latex hangnei gongshi", "$x$", "inline", false),
+	si("synced", "refresh", "advanced", "同步块", "Synced block", "synced sync tongbu", "", "insert", true),
+	si("mention", "at", "advanced", "提及", "Mention", "mention person page tiji at", "@", "picker", true),
+	si("date", "calendar", "advanced", "日期", "Date", "date today riqi jintian", "", "inline", true),
+	si("inline_math", "math", "advanced", "行内公式", "Inline equation", "inline math equation latex hangnei gongshi", "$x$", "inline", true),
 	si("image", "image", "media", "图片", "Image", "image picture tupian", "", "insert", true),
 	si("file", "paperclip", "media", "文件", "File", "file attachment wenjian", "", "insert", true),
 	si("video", "video", "media", "视频", "Video", "video shipin", "", "insert", true),

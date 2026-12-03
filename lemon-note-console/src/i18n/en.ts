@@ -33,7 +33,7 @@ export default {
   editor: {
     text: 'Text', h1: 'Heading 1', h2: 'Heading 2', h3: 'Heading 3', bullet: 'Bulleted list', numbered: 'Numbered list', todo: 'To-do list', toggle: 'Toggle',
     quote: 'Quote', callout: 'Callout', code: 'Code', divider: 'Divider', table: 'Table', columns: 'Columns', image: 'Image', file: 'File',
-    video: 'Video', audio: 'Audio', bookmark: 'Web bookmark', embed: 'Embed', math: 'Equation', inlineMath: 'Inline equation', mermaid: 'Mermaid diagram', graphviz: 'Graphviz diagram',
+    video: 'Video', audio: 'Audio', bookmark: 'Web bookmark', embed: 'Embed', math: 'Equation', inlineMath: 'Inline equation', toggleH1: 'Toggle heading 1', toggleH2: 'Toggle heading 2', toggleH3: 'Toggle heading 3', synced: 'Synced block', mermaid: 'Mermaid diagram', graphviz: 'Graphviz diagram',
     mindmap: 'Mind map', whiteboard: 'Whiteboard', chart: 'Chart', page: 'Page', database: 'Database', linkToPage: 'Link to page', toc: 'Table of contents', breadcrumb: 'Breadcrumb',
     mention: 'Mention', newPageNamed: 'New page "{name}"', date: 'Date', basic: 'Basic', media: 'Media', diagrams: 'Diagrams', advanced: 'Advanced', noResults: 'No matching blocks',
     turnInto: 'Turn into', color: 'Color', textColor: 'Text color', background: 'Background', default: 'Default', bold: 'Bold', italic: 'Italic', underline: 'Underline',
