@@ -555,7 +555,8 @@ impl Workbench {
 
     pub fn save_layout(&self) {
         let ws = self.ws.borrow().clone();
-        if ws.is_empty() {
+        // 已经清空（切换工作区时先保存再清空，恢复新工作区时又会走到这里）：不能把空布局写回去盖掉刚存的
+        if ws.is_empty() || self.tree.borrow().is_none() {
             return;
         }
         fn ser(n: &Node, focused: u64) -> Value {
