@@ -445,6 +445,7 @@ textview.ln-text.placeholder-shown text {{ }}
 .ln-atom:hover {{ background: {bg_hover}; }}
 .ln-card {{ border: 1px solid {border}; border-radius: 6px; background: {bg}; }}
 .ln-card:hover {{ background: {bg_hover}; }}
+.ln-card.selected {{ border-color: {accent}; box-shadow: 0 0 0 1px {accent}; }}
 .ln-synced {{ border-radius: 6px; padding: 0 6px; }}
 .ln-synced:hover {{ box-shadow: 0 0 0 2px {orange}; }}
 .ln-pageref {{ padding: 3px 2px; border-radius: 4px; background: transparent; border: none; box-shadow: none; color: {text}; }}
@@ -550,6 +551,10 @@ textview.ln-agent-input, textview.ln-agent-input text {{ background: transparent
 .ln-toolbar button:checked {{ background: {accent_soft}; color: {accent}; }}
 .ln-canvas {{ background: {bg}; }}
 .ln-preview {{ background: {bg_sunken}; }}
+.ln-heavy {{ padding: 2px 0; }}
+.ln-heavy-tools {{ background: {bg_elev}; border: 1px solid {border}; border-radius: 6px; padding: 1px; margin: 4px; }}
+.ln-board {{ border: 1px solid {border}; border-radius: 6px; }}
+.ln-board-bar {{ padding: 4px 8px; color: {text2}; border-bottom: 1px solid {border}; }}
 * {{ transition: none; }}
 .ln-anim {{ transition: {trans}; }}
 "#,
