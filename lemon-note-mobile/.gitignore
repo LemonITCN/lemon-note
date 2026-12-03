@@ -5,5 +5,3 @@ ios/build/
 ios/DerivedData/
 *.xcuserstate
 xcuserdata/
-# gomobile 产物由 scripts/build-mobilecore-ios.sh 生成，不进仓库
-ios/Frameworks/LemonNoteCore.xcframework/

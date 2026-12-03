@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "Lemon Note";
+"NSCameraUsageDescription" = "Take a photo and insert it into the note as an attachment.";
+"NSPhotoLibraryUsageDescription" = "Choose photos or videos to insert into notes.";
+"NSPhotoLibraryAddUsageDescription" = "Save images from notes to your photo library.";
+"NSLocalNetworkUsageDescription" = "Connect to Lemon Note servers on your local network.";

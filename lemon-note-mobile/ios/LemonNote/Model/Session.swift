@@ -1,0 +1,388 @@
+import Foundation
+import LemonNoteShared
+
+/// 当前打开的云端工作区（一个服务器账号）：空间、页面树、书签、与我共享、用户目录、同步状态、实时消息分发。
+/// 对应网页版 stores/workspace.ts + stores/session.ts；全部接口经核心的 `api` 方法（§4.3 由核心决定走副本还是直连服务器）。
+final class Session {
+    static private(set) var current: Session?
+    static let switched = Signal<Session?>()
+
+    let wsID: String
+    private(set) var workspace: Workspace
+    private(set) var me: UserInfo?
+    private(set) var spaces: [SpaceEntry] = []
+    private(set) var currentSpaceID = ""
+    private(set) var pages: [String: PageMeta] = [:]
+    private var loadedSpaces = Set<String>()
+    private(set) var favorites: [PageMeta] = []
+    /// 书签（§13.4：favorites 扩展为书签，可有分组；服务器还没给分组时为空）
+    private(set) var bookmarkItems: [JSON] = []
+    private(set) var bookmarkGroups: [JSON] = []
+    private(set) var shared: [PageMeta] = []
+    private(set) var users: [String: UserInfo] = [:]
+    private(set) var userList: [UserInfo] = []
+    private(set) var sync = SyncStatus.unknown
+    private(set) var unread = 0
+    private(set) var recent: [String] = []
+    var expanded: Set<String>
+
+    let treeChanged = Signal<Void>()
+    let sideChanged = Signal<Void>()
+    let spacesChanged = Signal<Void>()
+    let syncChanged = Signal<SyncStatus>()
+    let meChanged = Signal<Void>()
+    let unreadChanged = Signal<Int>()
+    private var handlers: [String: Signal<JSON>] = [:]
+    private var subs: [String: Int] = [:]
+
+    init(workspace: Workspace) {
+        wsID = workspace.id
+        self.workspace = workspace
+        let saved = UserDefaults.standard.stringArray(forKey: "ln.expanded.\(workspace.id)") ?? []
+        expanded = Set(saved)
+        currentSpaceID = UserDefaults.standard.string(forKey: "ln.space.\(workspace.id)") ?? ""
+        recent = UserDefaults.standard.stringArray(forKey: "ln.recent.\(workspace.id)") ?? []
+        ResourceCounter.inc("session")
+    }
+
+    deinit { ResourceCounter.dec("session") }
+
+    static func activate(_ s: Session?) {
+        current = s
+        switched.emit(s)
+    }
+
+    // MARK: 接口
+
+    /// 调用工作区的 REST 接口（就是网页版那一套，spec），返回响应体。状态 ≥ 400 由核心以错误返回。
+    @discardableResult
+    func api(_ method: String, _ path: String, query: JSON = .null, body: JSON = .null, via: String? = nil, timeout: Double? = nil) async throws -> JSON {
+        var p: JSON = ["ws": JSON(wsID), "method": JSON(method), "path": JSON(path)]
+        if !query.isNull { p["query"] = query }
+        if !body.isNull { p["body"] = body }
+        if let via { p["via"] = JSON(via) }
+        if let timeout { p["timeout_ms"] = JSON(Int(timeout * 1000)) }
+        let r = try await AppCore.shared.call("api", p)
+        return r["body"]
+    }
+
+    func get(_ path: String, query: JSON = .null) async throws -> JSON { try await api("GET", path, query: query) }
+    @discardableResult func post(_ path: String, _ body: JSON = [:]) async throws -> JSON { try await api("POST", path, body: body) }
+    @discardableResult func put(_ path: String, _ body: JSON = [:]) async throws -> JSON { try await api("PUT", path, body: body) }
+    @discardableResult func patch(_ path: String, _ body: JSON = [:]) async throws -> JSON { try await api("PATCH", path, body: body) }
+    @discardableResult func del(_ path: String) async throws -> JSON { try await api("DELETE", path) }
+
+    // MARK: 启动
+
+    func start() async {
+        AppCore.shared.on("ws.event", owner: self) { [weak self] p in
+            guard let self, p["ws"].str == self.wsID else { return }
+            self.handle(p["msg"])
+        }
+        AppCore.shared.on("sync.state", owner: self) { [weak self] p in
+            guard let self, p["ws"].string == nil || p["ws"].str == self.wsID else { return }
+            self.sync = SyncStatus(p)
+            self.syncChanged.emit(self.sync)
+        }
+        AppCore.shared.on("ws.state", owner: self) { [weak self] p in
+            guard let self, p["ws"].str == self.wsID else { return }
+            if p["state"].str == "ready" { Task { await self.refreshAll() } }
+        }
+        AppCore.shared.on("server.state", owner: self) { [weak self] p in
+            guard let self, p["ws"].string == nil || p["ws"].str == self.wsID else { return }
+            if p["state"].str == "auth_required" { self.emit("auth_required", p) }
+            if p["state"].str == "connected" { Task { await self.refreshAll() } }
+        }
+        if let s = try? await AppCore.shared.call("sync.status", ["ws": JSON(wsID)]) {
+            sync = SyncStatus(s)
+            syncChanged.emit(sync)
+        }
+        await loadMe()
+        await loadSpaces()
+        async let t: Void = loadTree(currentSpaceID)
+        async let s: Void = loadSide()
+        async let u: Void = loadUsers()
+        async let n: Void = loadUnread()
+        _ = await (t, s, u, n)
+    }
+
+    func refreshAll() async {
+        await loadSpaces()
+        for sid in loadedSpaces { await loadTree(sid, force: true) }
+        await loadSide()
+        await loadUnread()
+    }
+
+    func stop() {
+        for ch in subs.keys { AppCore.shared.rpc?.fire("ws.unsub", ["ws": JSON(wsID), "channel": JSON(ch)]) }
+        subs.removeAll()
+        AppCore.shared.rpc?.off(owner: self)
+    }
+
+    func loadMe() async {
+        if let r = try? await AppCore.shared.call("server.me", ["ws": JSON(wsID)]) {
+            let u = r["user"].isObject ? r["user"] : r
+            if !u["id"].str.isEmpty { me = UserInfo(u); meChanged.emit(()) }
+        } else if let r = try? await get("/api/me") {
+            let u = r["user"].isObject ? r["user"] : r
+            if !u["id"].str.isEmpty { me = UserInfo(u); meChanged.emit(()) }
+        }
+    }
+
+    func setMe(_ u: UserInfo) { me = u; meChanged.emit(()) }
+
+    func loadSpaces() async {
+        guard let r = try? await get("/api/spaces") else { return }
+        spaces = r["spaces"].arrayValue.map { SpaceEntry($0) }
+        if currentSpaceID.isEmpty || !spaces.contains(where: { $0.space.id == currentSpaceID }) {
+            currentSpaceID = spaces.first?.space.id ?? ""
+        }
+        spacesChanged.emit(())
+    }
+
+    var currentSpace: SpaceEntry? { spaces.first { $0.space.id == currentSpaceID } ?? spaces.first }
+
+    func setSpace(_ id: String) {
+        currentSpaceID = id
+        UserDefaults.standard.set(id, forKey: "ln.space.\(wsID)")
+        spacesChanged.emit(())
+        Task { await loadTree(id) }
+    }
+
+    func spaceRole(_ id: String) -> String { spaces.first { $0.space.id == id }?.role ?? "" }
+
+    func loadTree(_ spaceID: String, force: Bool = false) async {
+        guard !spaceID.isEmpty, force || !loadedSpaces.contains(spaceID) else { return }
+        // 带 files=1：页面树里同时显示散落文件（§13.7）
+        guard let r = try? await get("/api/spaces/\(spaceID)/tree", query: ["files": "1"]) else { return }
+        for (id, p) in pages where p.spaceID == spaceID && p.databaseID == nil { pages[id] = nil }
+        for j in r["pages"].arrayValue { let p = PageMeta(j); pages[p.id] = p }
+        for j in r["files"].arrayValue {
+            var f = j
+            if f["kind"].isNull { f["kind"] = "file" }
+            if f["title"].isNull { f["title"] = f["name"] }
+            if f["parent_id"].isNull { f["parent_id"] = f["page_id"] }
+            if f["space_id"].isNull { f["space_id"] = JSON(spaceID) }
+            let p = PageMeta(f)
+            pages[p.id] = p
+        }
+        loadedSpaces.insert(spaceID)
+        treeChanged.emit(())
+    }
+
+    func loadSide() async {
+        async let f = try? get("/api/favorites")
+        async let s = try? get("/api/shared-with-me")
+        let (fr, sr) = await (f, s)
+        if let fr {
+            favorites = fr["pages"].arrayValue.map { PageMeta($0) }
+            bookmarkItems = fr["items"].arrayValue
+            bookmarkGroups = fr["groups"].arrayValue
+        }
+        if let sr { shared = sr["pages"].arrayValue.map { PageMeta($0) } }
+        sideChanged.emit(())
+    }
+
+    func loadUsers() async {
+        guard let r = try? await get("/api/users") else { return }
+        userList = r["users"].arrayValue.map { UserInfo($0) }
+        users = Dictionary(userList.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    func seedUsers(_ m: JSON) {
+        for (_, u) in m.object?.pairs ?? [] where users[u["id"].str] == nil { users[u["id"].str] = UserInfo(u) }
+    }
+
+    func userName(_ id: String) -> String {
+        if id == "system" { return "system" }
+        return users[id]?.displayName ?? id
+    }
+
+    func loadUnread() async {
+        guard let r = try? await get("/api/notifications", query: ["limit": 1]) else { return }
+        unread = r["unread"].intValue
+        unreadChanged.emit(unread)
+    }
+
+    func setUnread(_ n: Int) { unread = n; unreadChanged.emit(n) }
+
+    // MARK: 页面树
+
+    func upsert(_ p: PageMeta) {
+        pages[p.id] = p
+        if let i = favorites.firstIndex(where: { $0.id == p.id }) {
+            if p.trashedAt != nil { favorites.remove(at: i) } else { favorites[i] = p }
+            sideChanged.emit(())
+        }
+        treeChanged.emit(())
+    }
+
+    func upsert(json j: JSON) {
+        var merged = pages[j["id"].str]?.raw ?? [:]
+        for (k, v) in j.object?.pairs ?? [] { merged[k] = v }
+        upsert(PageMeta(merged))
+    }
+
+    func children(_ spaceID: String, _ parentID: String?, includeFiles: Bool = true) -> [PageMeta] {
+        pages.values.filter {
+            $0.spaceID == spaceID && ($0.parentID ?? "") == (parentID ?? "") && $0.trashedAt == nil && $0.databaseID == nil && (includeFiles || !$0.isFile)
+        }.sorted {
+            if $0.isFile != $1.isFile { return !$0.isFile }
+            return ($0.position, $0.id) < ($1.position, $1.id)
+        }
+    }
+
+    func hasChildren(_ id: String) -> Bool {
+        pages.values.contains { $0.parentID == id && $0.trashedAt == nil && $0.databaseID == nil }
+    }
+
+    func toggleExpanded(_ id: String, _ open: Bool? = nil) {
+        let want = open ?? !expanded.contains(id)
+        if want { expanded.insert(id) } else { expanded.remove(id) }
+        UserDefaults.standard.set(Array(expanded.suffix(500)), forKey: "ln.expanded.\(wsID)")
+        treeChanged.emit(())
+    }
+
+    func revealPath(_ id: String) {
+        var p = pages[id]
+        var seen = Set<String>()
+        while let pid = p?.parentID, !seen.contains(pid) {
+            seen.insert(pid)
+            expanded.insert(pid)
+            p = pages[pid]
+        }
+        UserDefaults.standard.set(Array(expanded.suffix(500)), forKey: "ln.expanded.\(wsID)")
+    }
+
+    /// 页面路径（面包屑文字）。
+    func pathText(_ id: String) -> String {
+        var names: [String] = []
+        var cur = pages[id]?.parentID.flatMap { pages[$0] }
+        var guardN = 0
+        while let c = cur, guardN < 8 {
+            names.insert(c.displayTitle, at: 0)
+            cur = c.parentID.flatMap { pages[$0] }
+            guardN += 1
+        }
+        return names.joined(separator: " / ")
+    }
+
+    func noteVisit(_ id: String) {
+        recent.removeAll { $0 == id }
+        recent.insert(id, at: 0)
+        if recent.count > 50 { recent.removeLast(recent.count - 50) }
+        UserDefaults.standard.set(recent, forKey: "ln.recent.\(wsID)")
+    }
+
+    @discardableResult
+    func createPage(spaceID: String? = nil, parentID: String? = nil, title: String = "", afterID: String? = nil, first: Bool = false, templateID: String? = nil) async throws -> PageMeta {
+        let r = try await post("/api/pages", ["space_id": JSON(spaceID ?? currentSpaceID), "parent_id": JSON(parentID ?? ""), "title": JSON(title),
+                                              "after_id": JSON(afterID ?? ""), "first": JSON(first), "template_id": JSON(templateID ?? "")])
+        let m = PageMeta(r["meta"])
+        upsert(m)
+        if let parentID { toggleExpanded(parentID, true) }
+        return m
+    }
+
+    @discardableResult
+    func createDatabase(spaceID: String? = nil, parentID: String? = nil, inline: Bool = false) async throws -> JSON {
+        var body: JSON = ["space_id": JSON(spaceID ?? currentSpaceID), "title": ""]
+        if let parentID { body["parent_id"] = JSON(parentID) }
+        if inline { body["inline"] = true }
+        let r = try await post("/api/databases", body)
+        var meta = r["page"]
+        if !inline { meta["parent_id"] = JSON(parentID ?? ""); upsert(PageMeta(meta)) }
+        return r
+    }
+
+    @discardableResult
+    func movePage(_ id: String, spaceID: String? = nil, parentID: String? = nil, afterID: String? = nil, first: Bool = false) async throws -> PageMeta {
+        let r = try await post("/api/pages/\(id)/move", ["space_id": JSON(spaceID ?? ""), "parent_id": JSON(parentID ?? ""), "after_id": JSON(afterID ?? ""), "first": JSON(first)])
+        let m = PageMeta(r["meta"])
+        upsert(m)
+        return m
+    }
+
+    func trashPage(_ id: String) async throws {
+        try await del("/api/pages/\(id)")
+        if var p = pages[id] { p.trashedAt = Date().timeIntervalSince1970 * 1000; upsert(p) }
+    }
+
+    @discardableResult
+    func duplicatePage(_ id: String, withChildren: Bool = true) async throws -> PageMeta {
+        let r = try await post("/api/pages/\(id)/duplicate", ["with_children": JSON(withChildren), "suffix": ""])
+        let m = PageMeta(r["meta"])
+        upsert(m)
+        return m
+    }
+
+    func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
+
+    func setFavorite(_ id: String, _ on: Bool) async throws {
+        if on { try await put("/api/favorites/\(id)") } else { try await del("/api/favorites/\(id)") }
+        await loadSide()
+    }
+
+    // MARK: 实时消息
+
+    /// 按消息类型订阅（blocks、page、comments、db、presence、run_event、client_tool…，内容同网页版 WebSocket 消息）。
+    func on(_ type: String, owner: AnyObject, _ fn: @escaping (JSON) -> Void) {
+        let s = handlers[type] ?? Signal<JSON>()
+        handlers[type] = s
+        s.observe(owner, fn)
+    }
+
+    func off(owner: AnyObject) { for s in handlers.values { s.remove(owner) } }
+
+    func emit(_ type: String, _ data: JSON) { handlers[type]?.emit(data) }
+
+    /// 订阅频道（page:<id> 等）：核心把这个连接加入频道，之后的 blocks / presence 消息才会推来（§19 新增 ws.sub）。
+    func subscribe(_ channel: String) {
+        subs[channel, default: 0] += 1
+        if subs[channel] == 1 { AppCore.shared.rpc?.fire("ws.sub", ["ws": JSON(wsID), "channel": JSON(channel)]) }
+    }
+
+    func unsubscribe(_ channel: String) {
+        guard let n = subs[channel] else { return }
+        if n <= 1 {
+            subs[channel] = nil
+            AppCore.shared.rpc?.fire("ws.unsub", ["ws": JSON(wsID), "channel": JSON(channel)])
+        } else {
+            subs[channel] = n - 1
+        }
+    }
+
+    /// 经实时连接发消息（presence、client_tool_result），§19 新增 ws.send。
+    func send(_ type: String, _ data: JSON) {
+        AppCore.shared.rpc?.fire("ws.send", ["ws": JSON(wsID), "msg": ["type": JSON(type), "data": data]])
+    }
+
+    private func handle(_ msg: JSON) {
+        let type = msg["type"].str
+        let data = msg["data"]
+        switch type {
+        case "page":
+            if data["meta"].isObject { upsert(json: data["meta"]) }
+        case "page_removed":
+            pages[data["id"].str] = nil
+            treeChanged.emit(())
+        case "tree":
+            for p in data["pages"].arrayValue {
+                if p["removed"].boolValue { pages[p["id"].str] = nil } else { upsert(json: p) }
+            }
+        case "shares":
+            Task { await loadSide(); await loadSpaces() }
+        case "notifications":
+            Task { await loadUnread() }
+        case "favorites", "bookmarks":
+            Task { await loadSide() }
+        case "spaces":
+            Task { await loadSpaces() }
+        case "open":
+            Task { await refreshAll() }
+        default:
+            break
+        }
+        emit(type, data)
+    }
+}
