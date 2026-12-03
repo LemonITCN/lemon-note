@@ -169,7 +169,7 @@ func (p *projector) flush(ctx context.Context) {
 	v.fsMu.Lock()
 	defer v.fsMu.Unlock()
 	if all {
-		for _, m := range v.svc.Cat.SpacePages(v.Info.SpaceID) {
+		for _, m := range v.scopePages() {
 			dirty[m.ID] = true
 			if m.Kind == model.KindDatabase {
 				dbDirty[m.ID] = true
@@ -206,7 +206,11 @@ func (v *Vault) project(ctx context.Context, dirty, dbDirty map[string]bool) err
 	var live []*model.Page
 	for id := range dirty {
 		p, err := v.pageRow(ctx, id)
-		if err != nil || p.TrashedAt != nil || p.SpaceID != v.Info.SpaceID {
+		inScope := false
+		if err == nil {
+			_, inScope = v.scopeOf(p)
+		}
+		if err != nil || p.TrashedAt != nil || !inScope {
 			note(v.removePageFiles(ctx, id))
 			continue
 		}
@@ -305,8 +309,12 @@ func (v *Vault) linkersOf(ctx context.Context, ids map[string]bool) []string {
 // dirOfParent 页面的上级在仓库里的文件夹（必要时先给上级排位置）。
 func (v *Vault) dirOfParent(ctx context.Context, p *model.Page, placed map[string]bool) (string, error) {
 	pid := model.Deref(p.ParentID)
-	if pid == "" {
-		return "", nil
+	sc, ok := v.scopeOf(p)
+	if !ok {
+		return "", fmt.Errorf("页面 %s 不在投影范围里", p.ID)
+	}
+	if pid == "" || pid == sc.RootPageID {
+		return sc.Dir, nil
 	}
 	r, ok := v.ix.ofPage(pid)
 	if !ok || !placed[pid] {
@@ -329,7 +337,8 @@ func (v *Vault) dirOfParent(ctx context.Context, p *model.Page, placed map[strin
 
 // hasChildren 页面有没有不在回收站里的子页面。
 func (v *Vault) hasChildren(id string) bool {
-	for _, c := range v.svc.Cat.Children(v.Info.SpaceID, id) {
+	m, _ := v.svc.Cat.Page(id)
+	for _, c := range v.svc.Cat.Children(m.SpaceID, id) {
 		if c.TrashedAt == 0 {
 			return true
 		}
@@ -1124,7 +1133,7 @@ func (v *Vault) writeDatabase(ctx context.Context, p *model.Page, lc *linkCtx) e
 			f.Description = s.Description
 		}
 	}
-	for _, c := range v.svc.Cat.Children(v.Info.SpaceID, p.ID) {
+	for _, c := range v.svc.Cat.Children(p.SpaceID, p.ID) {
 		if c.TrashedAt == 0 {
 			f.Order = append(f.Order, c.ID)
 		}

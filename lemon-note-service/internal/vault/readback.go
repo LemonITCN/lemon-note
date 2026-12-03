@@ -241,7 +241,7 @@ func (v *Vault) reconcileLocked(ctx context.Context) (*changeSet, error) {
 
 // write 以「读回」身份写引擎（投影器不再写回文件）。
 func (v *Vault) write(ctx context.Context, fn func(tx *store.Tx) error) error {
-	_, err := v.svc.Inst.Store.Write(ctx, v.Info.OwnerID, func(tx *store.Tx) error {
+	_, err := v.svc.Inst.Store.Write(ctx, v.actor(), func(tx *store.Tx) error {
 		tx.SetOrigin(originReader)
 		return fn(tx)
 	})
@@ -252,7 +252,7 @@ func (v *Vault) write(ctx context.Context, fn func(tx *store.Tx) error) error {
 func (v *Vault) trashFromDisk(ctx context.Context, r fileRec) error {
 	p, err := v.pageRow(ctx, r.PageID)
 	if err == nil && p.TrashedAt == nil {
-		if err := v.write(ctx, func(tx *store.Tx) error { return v.svc.Pages.TrashTx(tx, v.Info.OwnerID, r.PageID) }); err != nil {
+		if err := v.write(ctx, func(tx *store.Tx) error { return v.svc.Pages.TrashTx(tx, v.actor(), r.PageID) }); err != nil {
 			return err
 		}
 	}
@@ -270,11 +270,27 @@ func (v *Vault) trashFromDisk(ctx context.Context, r fileRec) error {
 
 // ownerOfDir 文件夹对应的页面（文件夹里的页面的上级）；空串是仓库根。
 func (v *Vault) ownerOfDir(dir string) (string, bool) {
-	if dir == "" || dir == "." {
-		return "", true
+	if dir == "." {
+		dir = ""
+	}
+	for _, sc := range v.scopes() {
+		if strings.EqualFold(sc.Dir, dir) {
+			return sc.RootPageID, true
+		}
+	}
+	if dir == "" {
+		return "", false
 	}
 	id := v.dirOwner(dir)
 	return id, id != ""
+}
+
+// spaceOfDirRel 文件夹里新建页面时用的空间。
+func (v *Vault) spaceOfDirRel(dir string) string {
+	if sc, ok := v.scopeOfDir(dir); ok {
+		return sc.SpaceID
+	}
+	return v.Info.SpaceID
 }
 
 // readDir 文件夹：数据库文件夹、文件夹笔记的文件夹、有同名 .md 的子页面文件夹都不单独建页；其余是文件夹页。
@@ -302,7 +318,7 @@ func (v *Vault) readDir(ctx context.Context, rel string, entries map[string]scan
 	title := path.Base(rel)
 	var id string
 	err := v.write(ctx, func(tx *store.Tx) error {
-		pg, err := v.svc.Pages.CreateTx(tx, v.Info.OwnerID, pages.CreateInput{SpaceID: v.Info.SpaceID, ParentID: parent, Title: title})
+		pg, err := v.svc.Pages.CreateTx(tx, v.actor(), pages.CreateInput{SpaceID: v.spaceOfDirRel(dirOf(rel)), ParentID: parent, Title: title})
 		if err != nil {
 			return err
 		}
@@ -387,8 +403,8 @@ func (v *Vault) registerLoose(ctx context.Context, rel, pageID, sha string, size
 		head = head[:n]
 		fh.Close()
 	}
-	f := &model.File{ID: ids.New(), SpaceID: v.Info.SpaceID, PageID: model.StrPtr(pageID), SHA256: sha, Size: size, Mime: files.DetectMime(name, head),
-		Name: name, CreatedAt: model.Now(), CreatedBy: v.Info.OwnerID, Loose: true}
+	f := &model.File{ID: ids.New(), SpaceID: v.spaceOfDirRel(dirOf(rel)), PageID: model.StrPtr(pageID), SHA256: sha, Size: size, Mime: files.DetectMime(name, head),
+		Name: name, CreatedAt: model.Now(), CreatedBy: v.actor(), Loose: true}
 	return v.write(ctx, func(tx *store.Tx) error { return tx.Put("files", f) })
 }
 
@@ -579,7 +595,7 @@ func (v *Vault) readPageFile(ctx context.Context, rel string, e scanEntry, entri
 			newID = strings.ToLower(pf.id)
 		}
 	}
-	id, err := v.createFromFile(ctx, newID, job.title, parentID, pf)
+	id, err := v.createFromFile(ctx, newID, job.title, parentID, v.spaceOfDirRel(parentDir), pf)
 	if err != nil {
 		return err
 	}
@@ -875,7 +891,7 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 			reason = "conflict"
 		}
 		if saveVersion {
-			if _, err := v.svc.Pages.SaveVersionTx(tx, v.Info.OwnerID, p.ID, reason, map[string]any{"path": rel}); err != nil {
+			if _, err := v.svc.Pages.SaveVersionTx(tx, v.actor(), p.ID, reason, map[string]any{"path": rel}); err != nil {
 				return err
 			}
 		}
@@ -907,7 +923,7 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 			b, _ := json.Marshal(meta.props)
 			p.Props = string(b)
 		}
-		p.UpdatedAt, p.UpdatedBy = model.Now(), v.Info.OwnerID
+		p.UpdatedAt, p.UpdatedBy = model.Now(), v.actor()
 		if !saveVersion {
 			// 新读进来的文件：修改时间沿用 front matter 的 updated
 			if t := fmTime(pf, "updated"); t > 0 {
@@ -922,7 +938,7 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 				return err
 			}
 		}
-		if _, err := v.svc.Pages.ReplaceBlocksTx(tx, v.Info.OwnerID, p.ID, docs); err != nil {
+		if _, err := v.svc.Pages.ReplaceBlocksTx(tx, v.actor(), p.ID, docs); err != nil {
 			return err
 		}
 		if !saveVersion {
@@ -948,7 +964,7 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 
 // createFromFile 新文件 → 新页面（数据库文件夹里的是新行）：只建页面，正文、属性由第二遍的 applyPageFile 写。
 // 创建时间取 front matter 的 created（有的话）。
-func (v *Vault) createFromFile(ctx context.Context, id, title, parentID string, pf pageFile) (string, error) {
+func (v *Vault) createFromFile(ctx context.Context, id, title, parentID, spaceID string, pf pageFile) (string, error) {
 	var out string
 	created := fmTime(pf, "created")
 	err := v.write(ctx, func(tx *store.Tx) error {
@@ -956,7 +972,7 @@ func (v *Vault) createFromFile(ctx context.Context, id, title, parentID string, 
 		var pg *model.Page
 		var err error
 		if parentID != "" && parent.Kind == model.KindDatabase {
-			pg, err = v.svc.DBs.CreateRowTx(tx, v.Info.OwnerID, parentID, title, nil, "", nil, false)
+			pg, err = v.svc.DBs.CreateRowTx(tx, v.actor(), parentID, title, nil, "", nil, false)
 			if err != nil {
 				return err
 			}
@@ -968,7 +984,7 @@ func (v *Vault) createFromFile(ctx context.Context, id, title, parentID string, 
 				pg.ID = id
 			}
 		} else {
-			pg, err = v.svc.Pages.CreateTx(tx, v.Info.OwnerID, pages.CreateInput{ID: id, SpaceID: v.Info.SpaceID, ParentID: parentID, Title: title})
+			pg, err = v.svc.Pages.CreateTx(tx, v.actor(), pages.CreateInput{ID: id, SpaceID: spaceID, ParentID: parentID, Title: title})
 			if err != nil {
 				return err
 			}
@@ -1052,11 +1068,11 @@ func (v *Vault) applyRowProps(tx *store.Tx, p *model.Page, vals map[string]any, 
 	if len(props) == 0 {
 		return nil
 	}
-	err := v.svc.DBs.SetPropsTx(tx, v.Info.OwnerID, p.ID, props)
+	err := v.svc.DBs.SetPropsTx(tx, v.actor(), p.ID, props)
 	if err != nil {
 		// 个别值不合法（例如状态没有这个选项）：逐个写，写不进去的跳过并记日志，不让整页读回失败
 		for k, val := range props {
-			if e := v.svc.DBs.SetPropsTx(tx, v.Info.OwnerID, p.ID, map[string]any{k: val}); e != nil {
+			if e := v.svc.DBs.SetPropsTx(tx, v.actor(), p.ID, map[string]any{k: val}); e != nil {
 				v.log.Warn("行属性读回失败", "page", p.ID, "prop", k, "err", e)
 			}
 		}
@@ -1166,7 +1182,7 @@ func (v *Vault) readDatabaseFile(ctx context.Context, rel string, e scanEntry, m
 			if len(sc.Properties) == 0 {
 				sc = nil
 			}
-			pg, _, err := v.svc.DBs.CreateTx(tx, v.Info.OwnerID, dbs.CreateInput{ID: newID, SpaceID: v.Info.SpaceID, ParentID: parentID, Title: title,
+			pg, _, err := v.svc.DBs.CreateTx(tx, v.actor(), dbs.CreateInput{ID: newID, SpaceID: v.spaceOfDirRel(dir), ParentID: parentID, Title: title,
 				Icon: f.Icon, Inline: f.Inline, Schema: sc, Zh: v.opts.Locale != "en"})
 			if err != nil {
 				return err
@@ -1205,12 +1221,12 @@ func (v *Vault) readDatabaseFile(ctx context.Context, rel string, e scanEntry, m
 			fl := p.GetFlags()
 			fl.Inline = f.Inline
 			p.SetFlags(fl)
-			p.UpdatedAt, p.UpdatedBy = model.Now(), v.Info.OwnerID
+			p.UpdatedAt, p.UpdatedBy = model.Now(), v.actor()
 			if err := tx.Put("pages", p); err != nil {
 				return err
 			}
 			if len(f.Properties) > 0 {
-				if _, err := v.svc.DBs.UpdateSchemaTx(tx, v.Info.OwnerID, id, &dbs.Schema{Properties: f.Properties}); err != nil {
+				if _, err := v.svc.DBs.UpdateSchemaTx(tx, v.actor(), id, &dbs.Schema{Properties: f.Properties}); err != nil {
 					return err
 				}
 			}
@@ -1268,7 +1284,7 @@ func (v *Vault) applyViews(tx *store.Tx, dbID string, views []dbView) error {
 		pos, _ = fracidx.Between(prev, "")
 		now := model.Now()
 		nv := model.DBView{ID: id, DatabaseID: dbID, HostID: model.StrPtr(vw.HostID), Name: vw.Name, Type: vw.Type, Position: pos, Config: string(cfg),
-			CreatedBy: v.Info.OwnerID, CreatedAt: now, UpdatedAt: now}
+			CreatedBy: v.actor(), CreatedAt: now, UpdatedAt: now}
 		if err := tx.Put("db_views", &nv); err != nil {
 			return err
 		}
@@ -1292,7 +1308,8 @@ func (v *Vault) applyOrder(tx *store.Tx, dbID string, order []string) error {
 	if len(order) == 0 {
 		return nil
 	}
-	cur := v.svc.Cat.Children(v.Info.SpaceID, dbID)
+	dm, _ := v.svc.Cat.Page(dbID)
+	cur := v.svc.Cat.Children(dm.SpaceID, dbID)
 	var curIDs []string
 	for _, c := range cur {
 		if c.TrashedAt == 0 {

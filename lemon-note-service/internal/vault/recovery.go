@@ -20,7 +20,7 @@ func (v *Vault) maybeAutoVersion(ctx context.Context, pageID string) {
 	if time.Since(time.UnixMilli(last)) < time.Duration(mins)*time.Minute {
 		return
 	}
-	if _, err := v.svc.Pages.SaveVersion(ctx, v.Info.OwnerID, pageID, "auto", nil); err != nil {
+	if _, err := v.svc.Pages.SaveVersion(ctx, v.actor(), pageID, "auto", nil); err != nil {
 		v.log.Debug("自动存版本失败", "page", pageID, "err", err)
 	}
 }
@@ -41,7 +41,7 @@ func (v *Vault) pruneAutoVersions(ctx context.Context) {
 		if v.svc.Inst.Store.QueryRow(ctx, "SELECT count(*) FROM page_versions WHERE page_id = ?", r.PageID).Scan(&n) != nil || n <= 5 {
 			continue
 		}
-		_, _ = v.svc.Inst.Store.Write(ctx, v.Info.OwnerID, func(tx *store.Tx) error {
+		_, _ = v.svc.Inst.Store.Write(ctx, v.actor(), func(tx *store.Tx) error {
 			tx.SetOrigin(originReader)
 			return tx.DeleteHint("page_versions", r.ID, store.Row{"page_id": r.PageID})
 		})

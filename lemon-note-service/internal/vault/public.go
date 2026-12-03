@@ -83,7 +83,7 @@ func (v *Vault) ResolveConflict(ctx context.Context, rel, action string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := v.svc.Pages.SaveVersion(ctx, v.Info.OwnerID, r.PageID, "conflict", map[string]any{"path": orig.Path}); err != nil {
+		if _, err := v.svc.Pages.SaveVersion(ctx, v.actor(), r.PageID, "conflict", map[string]any{"path": orig.Path}); err != nil {
 			return err
 		}
 		if err := os.WriteFile(v.abs(orig.Path), b, 0o644); err != nil {

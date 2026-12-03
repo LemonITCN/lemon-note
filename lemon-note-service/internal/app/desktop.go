@@ -42,6 +42,9 @@ type DesktopConfig struct {
 	TakeOver bool
 	Log      *slog.Logger
 	Owner    DesktopOwner
+	// Replica 副本引擎（云端工作区、托管后的仓库）：本机身份是服务器用户 Owner.UserID（users 表由服务器下发），
+	// 不新建本机所有者与个人空间（docs/desktop.md §9，sync/client 的接入约定）。
+	Replica bool
 	// Blobs 不为空时替换附件存放位置（仓库附件适配器，§6.5）
 	Blobs func(s *Services) files.Store
 	// Extra 在服务组装好、开始处理请求之前调用（挂投影器、读回器等）
@@ -102,13 +105,23 @@ func OpenDesktop(ctx context.Context, cfg DesktopConfig) (*App, error) {
 		inst.Close(context.Background())
 		return nil, err
 	}
-	owner, err := ensureDesktopOwner(ctx, inst.Store, cfg.Owner)
-	if err != nil {
-		inst.Close(context.Background())
-		return nil, err
+	if cfg.Replica {
+		a.owner.Store(replicaOwner(ctx, inst.Store, cfg.Owner.UserID))
+		svc.Web.LocalOwner = func(ctx context.Context) *model.User {
+			// users 表随同步更新（角色、名字），每次按 id 取
+			u := replicaOwner(ctx, inst.Store, cfg.Owner.UserID)
+			a.owner.Store(u)
+			return u
+		}
+	} else {
+		owner, err := ensureDesktopOwner(ctx, inst.Store, cfg.Owner)
+		if err != nil {
+			inst.Close(context.Background())
+			return nil, err
+		}
+		a.owner.Store(owner)
+		svc.Web.LocalOwner = func(ctx context.Context) *model.User { return a.owner.Load() }
 	}
-	a.owner.Store(owner)
-	svc.Web.LocalOwner = func(ctx context.Context) *model.User { return a.owner.Load() }
 	if cfg.Blobs != nil {
 		if b := cfg.Blobs(svc); b != nil {
 			svc.Files.SetStore(b)
@@ -217,3 +230,12 @@ func ensureDesktopOwner(ctx context.Context, st *store.Store, o DesktopOwner) (*
 
 // Handler 返回当前的 HTTP 处理器（桌面模式进程内调用）。
 func (a *App) Handler() http.Handler { return a }
+
+// replicaOwner 副本引擎的本机身份：users 表里服务器下发的这个用户；还没同步下来时先用一个只有 id 的成员。
+func replicaOwner(ctx context.Context, st *store.Store, id string) *model.User {
+	var u model.User
+	if err := st.Get(ctx, &u, "SELECT * FROM users WHERE id = ?", id); err == nil {
+		return &u
+	}
+	return &model.User{ID: id, Username: id, DisplayName: "", Role: model.RoleMember, Status: model.UserActive, Locale: "zh-CN", Prefs: "{}", RecoveryCodes: "[]"}
+}

@@ -55,7 +55,7 @@ func (v *Vault) start(ctx context.Context) error {
 func (v *Vault) ensureProjected(ctx context.Context) {
 	var ids []string
 	var dbIDs []string
-	for _, m := range v.svc.Cat.SpacePages(v.Info.SpaceID) {
+	for _, m := range v.scopePages() {
 		if m.TrashedAt != 0 {
 			continue
 		}
