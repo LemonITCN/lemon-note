@@ -159,7 +159,8 @@ function w(node, fs, font, parentClasses) {
     if (node.italic > 0) width += node.italic;
     const sty = node.style || {};
     width += (em(sty.marginLeft) || 0) + (em(sty.marginRight) || 0);
-    return width * fs;
+    // \tiny、\Huge 等字号命令把 sizing 类直接加在符号上
+    return width * fs * sizingFactor(classes);
   }
   if (node instanceof SvgNode || node instanceof PathNode || node instanceof LineNode) {
     return 0;

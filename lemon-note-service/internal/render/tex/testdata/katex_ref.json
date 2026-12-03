@@ -1696,14 +1696,14 @@
  {
   "latex": "\\scriptstyle x + \\scriptscriptstyle y",
   "display": false,
-  "width": 1.87547,
+  "width": 1.2076,
   "height": 0.40833,
   "depth": 0.09722
  },
  {
   "latex": "\\scriptstyle x + \\scriptscriptstyle y",
   "display": true,
-  "width": 1.87547,
+  "width": 1.2076,
   "height": 0.40833,
   "depth": 0.09722
  },
@@ -1822,14 +1822,14 @@
  {
   "latex": "\\tiny a \\small b \\large c \\Huge d",
   "display": false,
-  "width": 1.91101,
+  "width": 2.46484,
   "height": 1.72777,
   "depth": 0
  },
  {
   "latex": "\\tiny a \\small b \\large c \\Huge d",
   "display": true,
-  "width": 1.91101,
+  "width": 2.46484,
   "height": 1.72777,
   "depth": 0
  },

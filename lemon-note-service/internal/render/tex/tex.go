@@ -77,6 +77,8 @@ func Render(req Request, th *theme.Theme) Result {
 }
 
 // typeset 解析并构建排版树（katex-html 节点）。解析错误、资源超限与意外的内部错误都变成 *Error。
+var deadlineNone time.Time
+
 func typeset(src string, display bool, deadline time.Time) (root *dnode, err *Error) {
 	defer func() {
 		if r := recover(); r != nil {

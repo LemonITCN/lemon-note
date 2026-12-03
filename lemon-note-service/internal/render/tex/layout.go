@@ -95,6 +95,10 @@ func (l *layouter) symbolWidth(n *dnode, fs float64) float64 {
 }
 
 func isPercentWidth(n *dnode) bool {
+	// 只装着一个 SVG 的盒子：SVG 是绝对定位、宽 100%，宽度取所在 vlist 行的宽度（宽重音、伸缩箭头等）
+	if n.kind == kSpan && len(n.children) == 1 && n.children[0].kind == kSvg && !isSet(n.st.width) {
+		return true
+	}
 	for _, c := range n.classes {
 		switch c {
 		case "frac-line", "overline-line", "underline-line", "hline", "hdashline", "stretchy", "hide-tail":
@@ -119,6 +123,7 @@ func (l *layouter) width0(n *dnode, fs float64) float64 {
 	case kSvg:
 		return 0
 	case kSymbol:
+		fs *= sizingFactor(n.classes) // \tiny、\Huge 等字号命令把 sizing 类直接加在符号上
 		w := l.symbolWidth(n, fs)
 		if n.italic > 0 {
 			w += n.italic * fs
@@ -423,6 +428,7 @@ func isPercentWidthRow(elems []*dnode) bool {
 }
 
 func (l *layouter) placeSymbol(n *dnode, x, base, fs float64, color string) float64 {
+	fs *= sizingFactor(n.classes)
 	start := x
 	x += num(n.st.marginLeft) * fs
 	fm := fd().metrics[n.font]
