@@ -178,3 +178,8 @@ func (c *Core) mUpdateDownload(ctx context.Context, p json.RawMessage) (any, err
 func (c *Core) mUpdateApply(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("update.apply")
 }
+
+// flushOutbox 把一个云端工作区的外箱推完，返回剩余条数（同步引擎接上后实现）。
+func (c *Core) flushOutbox(ctx context.Context, it wsItem) (int, error) {
+	return c.pendingCount(it.ID), nil
+}

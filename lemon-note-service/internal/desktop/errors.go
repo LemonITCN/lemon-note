@@ -28,6 +28,7 @@ const (
 	CodeObsidianVault      = "obsidian_vault"      // 文件夹是 Obsidian 库且还没有 .lemon/：界面提示走导入（§7.8）
 	CodeNotCached          = "not_cached"          // 按需缓存模式下离线且没有缓存
 	CodePendingChanges     = "pending_changes"     // 云端副本还有未上传的改动（extra.count）
+	CodeUnsupported        = "unsupported"         // 这个平台不支持（移动端的本地仓库、本机 MCP、在线升级等，§19）
 
 	// 在线升级（同 Lemi §11.4）
 	CodeUpdateFailed       = "update_failed"
