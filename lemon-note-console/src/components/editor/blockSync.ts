@@ -77,8 +77,14 @@ export class BlockSync {
     return out
   }
 
+  /** 空页面上编辑器自己补的那个空段落：没人输入前不提交（否则同时打开空页面的每个人都会各交一个空段落）。 */
+  private isPlaceholder(nodes: PMNode[]) {
+    return this.known.size === 0 && nodes.length === 1 && nodes[0].type.name === 'paragraph' && nodes[0].content.size === 0
+  }
+
   private computeOps(): (PutOp | DelOp)[] {
     const nodes = this.topNodes()
+    if (this.isPlaceholder(nodes)) return []
     const ops: (PutOp | DelOp)[] = []
     const seen = new Set<string>()
     // 保持相对顺序不变的已有块沿用原位置
@@ -248,6 +254,8 @@ export class BlockSync {
     const schema = state.schema
     let changed = false
     let needFlush = false
+    // 本地还只是空页面的占位段落：远端内容到了就拿它替换
+    const placeholder = this.isPlaceholder(this.topNodes()) && ops.some((o) => o.op !== 'del' && o.data !== undefined) ? state.doc.firstChild : null
     const findPos = (id: string): { pos: number; node: PMNode } | null => {
       let found: { pos: number; node: PMNode } | null = null
       tr.doc.forEach((n, offset) => { if (!found && n.attrs.id === id) found = { pos: offset, node: n } })
@@ -286,6 +294,10 @@ export class BlockSync {
       }
       this.known.set(op.id, { version: op.version || 1, seq: op.seq ?? op.version ?? 1, position, json: canonical(op.data), data: op.data })
       changed = true
+    }
+    if (changed && placeholder) {
+      const at = findPos(placeholder.attrs.id)
+      if (at && tr.doc.childCount > 1 && at.node.content.size === 0) tr = tr.delete(at.pos, at.pos + at.node.nodeSize)
     }
     if (changed) {
       tr.setMeta(REMOTE_META, true).setMeta('addToHistory', false)
