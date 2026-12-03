@@ -1,32 +1,43 @@
 import Foundation
 
 /// 极简的观察者：订阅方以自身为 owner，owner 释放后自动失效（主线程使用）。
-/// 弱引用盒子（非泛型）。订阅者的弱引用放在这里而不是泛型结构体里：
-/// Xcode 26.6（Swift 6.3.3）release 优化时内联「泛型结构体数组里带 weak 字段」的析构会让编译器崩溃（signal 11）。
-private final class WeakOwner {
-    weak var value: AnyObject?
-    init(_ value: AnyObject) { self.value = value }
+///
+/// 订阅列表放在非泛型的 SignalStorage 里，泛型的 Signal<T> 只持有它的一个引用：
+/// Xcode 26.6（Swift 6.3.3）在 release 优化 Signal<T> 的析构（EarlyPerfInliner）时会让编译器崩溃（signal 11），
+/// 泛型类里不放任何需要逐个销毁的成员，析构就只剩一次释放，避开这条路径。
+private final class SignalStorage {
+    struct Sub { weak var owner: AnyObject?; let fn: (Any) -> Void }
+    var subs: [Sub] = []
+
+    func on(_ owner: AnyObject, _ fn: @escaping (Any) -> Void) {
+        subs.removeAll { $0.owner == nil }
+        subs.append(Sub(owner: owner, fn: fn))
+    }
+
+    func off(_ owner: AnyObject) {
+        subs.removeAll { $0.owner == nil || $0.owner === owner }
+    }
+
+    func emit(_ v: Any) {
+        let list = subs
+        for s in list where s.owner != nil { s.fn(v) }
+    }
 }
 
 public final class Signal<T> {
-    private struct Sub { let owner: WeakOwner; let fn: (T) -> Void }
-    private var subs: [Sub] = []
+    private let storage = SignalStorage()
 
     public init() {}
 
     public func on(_ owner: AnyObject, _ fn: @escaping (T) -> Void) {
-        subs.removeAll { $0.owner.value == nil }
-        subs.append(Sub(owner: WeakOwner(owner), fn: fn))
+        storage.on(owner) { v in
+            if let t = v as? T { fn(t) }
+        }
     }
 
-    public func off(_ owner: AnyObject) {
-        subs.removeAll { $0.owner.value == nil || $0.owner.value === owner }
-    }
+    public func off(_ owner: AnyObject) { storage.off(owner) }
 
-    public func emit(_ v: T) {
-        let list = subs
-        for s in list where s.owner.value != nil { s.fn(v) }
-    }
+    public func emit(_ v: T) { storage.emit(v) }
 }
 
 public extension Signal where T == Void {
