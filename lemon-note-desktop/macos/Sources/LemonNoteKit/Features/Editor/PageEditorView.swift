@@ -174,9 +174,33 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
     /// 宽度变了或内容变了：重算总高、摆放可见块。
     func refreshLayout() {
         computeTops()
-        let h = contentHeight
-        if abs(frame.height - h) > 0.5 { setFrameSize(NSSize(width: frame.width, height: h)) }
+        applyContentHeight()
         updateVisible()
+    }
+
+    /// 按总高改文档高度；变矮（估高偏大的重内容块实测后）时把滚动位置夹回文档内，
+    /// 否则视口会停在文档末尾之外，整屏空白（页尾只留三分之一屏）。
+    private func applyContentHeight() {
+        let h = contentHeight
+        guard abs(frame.height - h) > 0.5 else { return }
+        setFrameSize(NSSize(width: frame.width, height: h))
+        if let sv = enclosingScrollView {
+            let cv = sv.contentView
+            let maxY = max(0, h - cv.bounds.height)
+            if cv.bounds.minY > maxY + 0.5 {
+                cv.scroll(to: NSPoint(x: cv.bounds.minX, y: maxY))
+                sv.reflectScrolledClipView(cv)
+            }
+        }
+    }
+
+    /// 自测用：可见区里的块视图数、最后一个块的底边（文档坐标）与视口（§14.8 自测断言）
+    func visibilityProbe() -> (visibleViews: Int, lastBottom: CGFloat, viewport: NSRect, lastHasView: Bool) {
+        computeTops()
+        let vis = enclosingScrollView?.documentVisibleRect ?? .zero
+        let n = views.values.filter { $0.frame.intersects(vis) }.count
+        let lastID = blocks.last?.id ?? ""
+        return (n, tops.count >= 2 ? tops[tops.count - 1] : headerHeight, vis, views[lastID] != nil && views[lastID]!.frame.intersects(vis))
     }
 
     override func layout() {
@@ -237,8 +261,10 @@ final class PageEditorView: FlippedView, BlockContext, NSMenuItemValidation {
             if v.frame != f { v.frame = f; v.needsLayout = true; v.needsDisplay = true }
         }
         if changed {
-            let h = contentHeight
-            if abs(frame.height - h) > 0.5 { setFrameSize(NSSize(width: frame.width, height: h)) }
+            let before = enclosingScrollView?.contentView.bounds.minY ?? 0
+            applyContentHeight()
+            // 夹回后可见范围变了：再摆一次，保证视口里有块
+            if let now = enclosingScrollView?.contentView.bounds.minY, abs(now - before) > 0.5 { updateVisible(); return }
         }
         drawRemoteCursors()
     }
