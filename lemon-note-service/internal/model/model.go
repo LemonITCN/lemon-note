@@ -255,6 +255,8 @@ type File struct {
 	CreatedAt int64   `db:"created_at" json:"created_at"`
 	CreatedBy string  `db:"created_by" json:"created_by"`
 	DeletedAt *int64  `db:"deleted_at" json:"deleted_at,omitempty"`
+	// Loose 散落文件（本地仓库里不被正文引用的非笔记文件，docs/desktop.md §6.6），page_id 是所在文件夹页
+	Loose bool `db:"loose" json:"loose,omitempty"`
 }
 
 // 分享类型

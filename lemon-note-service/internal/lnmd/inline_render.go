@@ -209,6 +209,10 @@ func canonInline(items []Node, trim bool) []Node {
 			out = append(out, Node{Type: tHardBreak, Marks: withoutType(canonMarks(it.Marks), mCode)})
 		case tMention:
 			out = append(out, canonMention(it))
+		case TypeWikilink, pRaw:
+			c := it
+			c.Marks = canonMarks(it.Marks)
+			out = append(out, c)
 		case tMathInline:
 			latex := canonLatex(attrStr(it, "latex"))
 			if latex == "" {
@@ -579,6 +583,16 @@ func (r *renderer) inline(items []Node, f inlineFlags) string {
 	if len(items) == 0 {
 		return ""
 	}
+	if r.o.Vault != nil {
+		// 仓库写法：双链换成原样文本；是否需要改用 HTML 标签写强调，按替身文本校验（双链本身不含分隔符）
+		items = r.vaultInline(items, f.inTable)
+		check := placeholderRaw(items)
+		plain := &renderer{o: RenderOptions{PageTitle: r.o.PageTitle, UserName: r.o.UserName}}
+		s0, risky := plain.inlineMode(check, f, false)
+		html := risky && !verifyInline(s0, check, f)
+		s, _ := r.inlineMode(items, f, html)
+		return s
+	}
 	s, risky := r.inlineMode(items, f, false)
 	if risky && !verifyInline(s, items, f) {
 		s, _ = r.inlineMode(items, f, true)
@@ -668,6 +682,9 @@ func (r *renderer) inlineMode(items []Node, f inlineFlags, htmlMode bool) (strin
 		case tMention:
 			b.WriteString(r.mention(it, f.inTable))
 			afterMath = false
+		case pRaw:
+			b.WriteString(it.Text)
+			afterMath = false
 		case tMathInline:
 			latex := attrStr(it, "latex")
 			if f.inTable {
@@ -679,7 +696,7 @@ func (r *renderer) inlineMode(items []Node, f inlineFlags, htmlMode bool) (strin
 	}
 	closeTo(0)
 	s := b.String()
-	if pos, _, ok := findTrailer(s); ok {
+	if pos, _, ok := findTrailerX(s, r.o.Vault != nil); ok {
 		s = s[:pos] + `\` + s[pos:]
 	}
 	return s, risky
@@ -746,7 +763,7 @@ func (r *renderer) closeMark(m Mark, htmlMode, inTable bool) string {
 	case mHighlight:
 		return "</mark>"
 	case mLink:
-		return "](" + linkDest(markAttrStr(m, "href"), markAttrStr(m, "title"), inTable) + ")"
+		return "](" + linkDest(r.vaultHref(markAttrStr(m, "href")), markAttrStr(m, "title"), inTable) + ")"
 	}
 	return ""
 }

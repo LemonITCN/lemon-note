@@ -37,6 +37,7 @@ type Hint struct {
 	Name    string // 清理过的原文件名
 	Path    string // 可选：希望放在仓库里的相对路径（导入 Obsidian 库时保留原位置）
 	Pasted  bool   // 粘贴的图片（按 attachment_name 设置可用时间戳命名）
+	Loose   bool   // 散落文件（导入时原样复制的非笔记文件，§6.6）
 }
 
 // Store 是附件内容的存放位置。默认是数据目录里按内容寻址的 blobs/；桌面仓库模式换成仓库附件适配器：

@@ -1,0 +1,187 @@
+package vault
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/app"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/datadir"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/files"
+)
+
+// 仓库附件适配器（§6.5）：files 表照记元数据与 sha256，内容就是仓库里的那个文件（不复制到 .lemon/data/blobs）；
+// 按 sha256 → 仓库相对路径建索引，同一内容只存一份文件。
+
+type attachStore struct {
+	v *Vault
+}
+
+func newAttachStore(v *Vault, s *app.Services) files.Store { return &attachStore{v: v} }
+
+// ErrMissing 附件文件被外部删掉了（界面显示「文件缺失」）。
+var ErrMissing = errors.New("附件文件缺失")
+
+func (a *attachStore) tmpDir() string { return filepath.Join(a.v.Root, MetaDir, "tmp") }
+
+// Put 先写仓库里的临时文件并算 sha256；内容已有就复用已有文件，否则按附件位置设置放好并记索引。
+func (a *attachStore) Put(r io.Reader, hint files.Hint, maxSize int64) (string, int64, error) {
+	v := a.v
+	if err := os.MkdirAll(a.tmpDir(), 0o755); err != nil {
+		return "", 0, err
+	}
+	tmp := datadir.TempPath(a.tmpDir())
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return "", 0, err
+	}
+	defer os.Remove(tmp)
+	h := sha256.New()
+	src := r
+	if maxSize > 0 {
+		src = io.LimitReader(r, maxSize+1)
+	}
+	n, err := io.Copy(io.MultiWriter(f, h), src)
+	if err == nil {
+		err = f.Sync()
+	}
+	f.Close()
+	if err != nil {
+		return "", 0, err
+	}
+	if maxSize > 0 && n > maxSize {
+		return "", 0, fmt.Errorf("文件超过大小上限 %d 字节", maxSize)
+	}
+	sha := hex.EncodeToString(h.Sum(nil))
+	v.fsMu.Lock()
+	defer v.fsMu.Unlock()
+	if rec, ok := v.ix.bySha(sha); ok {
+		if st, err := os.Stat(v.abs(rec.Path)); err == nil && st.Size() == n {
+			return sha, n, nil
+		}
+	}
+	rel := a.target(hint)
+	dst := v.abs(rel)
+	if _, err := os.Lstat(dst); err == nil {
+		rel = a.freeAttachName(rel)
+		dst = v.abs(rel)
+	}
+	if err := datadir.MoveIntoPlace(tmp, dst, 0o644); err != nil {
+		return "", 0, err
+	}
+	var mt int64
+	if st, err := os.Stat(dst); err == nil {
+		mt = st.ModTime().UnixNano()
+	}
+	kind := kindAttach
+	if hint.Path != "" && hint.Loose {
+		kind = kindLoose
+	}
+	v.ix.put(context.Background(), fileRec{Path: rel, PageID: hint.PageID, Kind: kind, SHA256: sha, Size: n, MtimeNS: mt, WrittenAt: time.Now().UnixMilli()})
+	return sha, n, nil
+}
+
+// target 附件的仓库内路径（§6.5 attachment_location + attachment_name；导入时优先用原位置）。
+func (a *attachStore) target(hint files.Hint) string {
+	v := a.v
+	name := hint.Name
+	if name == "" {
+		name = "file"
+	}
+	if hint.Path != "" {
+		if p := cleanRel(hint.Path); p != "" && !strings.HasPrefix(p, MetaDir+"/") {
+			return p
+		}
+	}
+	s := v.Settings()
+	if s.AttachmentName == "timestamp" && hint.Pasted {
+		ext := path.Ext(name)
+		if ext == "" {
+			ext = ".png"
+		}
+		name = "Pasted image " + time.Now().Format("20060102150405") + ext
+	}
+	name = safeFileName(name)
+	pageFolder := ""
+	if hint.PageID != "" {
+		if r, ok := v.ix.ofPage(hint.PageID); ok {
+			// 页面文件所在的文件夹（文件夹页就是它自己）
+			if r.Kind == kindFolder {
+				pageFolder = r.Path
+			} else {
+				pageFolder = dirOf(r.Path)
+			}
+		}
+	}
+	switch s.AttachmentLocation {
+	case "root":
+		return name
+	case "folder":
+		return path.Join(s.AttachmentFolder, name)
+	case "same":
+		return path.Join(pageFolder, name)
+	}
+	return strings.TrimPrefix(path.Join(pageFolder, s.AttachmentSubfolder, name), "/")
+}
+
+// safeFileName 附件文件名：保留扩展名，主干按页面文件名规则清理。
+func safeFileName(name string) string {
+	ext := path.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	stem = SafeName(stem, "file")
+	ext = strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`/\:*?"<>|`, r) || r < 0x20 {
+			return -1
+		}
+		return r
+	}, ext)
+	return stem + ext
+}
+
+// freeAttachName 重名时加「 1」「 2」（Obsidian 习惯）。
+func (a *attachStore) freeAttachName(rel string) string {
+	ext := path.Ext(rel)
+	base := strings.TrimSuffix(rel, ext)
+	for i := 1; ; i++ {
+		c := fmt.Sprintf("%s %d%s", base, i, ext)
+		if _, err := os.Lstat(a.v.abs(c)); err != nil {
+			if _, ok := a.v.ix.get(c); !ok {
+				return c
+			}
+		}
+	}
+}
+
+// Open 按 sha256 打开仓库里的文件。
+func (a *attachStore) Open(sha string) (*os.File, error) {
+	rec, ok := a.v.ix.bySha(sha)
+	if !ok {
+		return nil, ErrMissing
+	}
+	f, err := os.Open(a.v.abs(rec.Path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrMissing
+	}
+	return f, err
+}
+
+// FilePath 附件在本机的绝对路径（api.download 直接给路径，界面原生预览）。
+func (v *Vault) FilePath(sha string) (string, bool) {
+	rec, ok := v.ix.bySha(sha)
+	if !ok {
+		return "", false
+	}
+	p := v.abs(rec.Path)
+	if _, err := os.Stat(p); err != nil {
+		return "", false
+	}
+	return p, true
+}

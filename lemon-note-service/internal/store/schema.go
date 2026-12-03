@@ -117,7 +117,7 @@ var Tables = []*Table{
 	{Name: "favorites", Journaled: true, Columns: cols(one(id(), ref("user_id"), ref("page_id"), pos("position"), integer("created_at"))),
 		Indexes: []Index{uidx("ux_favorites", "user_id", "page_id")}},
 	{Name: "files", Journaled: true, Columns: cols(one(id(), ref("space_id"), nref("page_id"), key("sha256"), integer("size"), key("mime"), text("name"),
-		integer("width"), integer("height"), integer("created_at"), ref("created_by"), ninteger("deleted_at"))),
+		integer("width"), integer("height"), integer("created_at"), ref("created_by"), ninteger("deleted_at"), boolean("loose"))),
 		Indexes: []Index{idx("ix_files_sha", "sha256"), idx("ix_files_page", "page_id")}},
 	{Name: "page_shares", Journaled: true, Columns: cols(one(id(), ref("page_id"), ref("space_id"), key("kind"), nref("user_id"), key("role"),
 		nkey("token"), text("password_hash"), ninteger("expires_at"), boolean("include_children"), boolean("allow_index"), text("settings"),
@@ -161,6 +161,11 @@ var Tables = []*Table{
 		Indexes: []Index{idx("ix_recent_user", "user_id", "visited_at")}},
 	{Name: "import_jobs", Columns: cols(one(id(), ref("user_id"), key("kind"), key("status"), text("progress"), text("report")), timestamps())},
 	{Name: "meta", Columns: cols(one(key("id"), text("value")))},
+	// 本地仓库的文件记录（docs/desktop.md §7.2）：仓库内相对路径 → 页面 / 附件，用来区分「我们写的」与「外部改的」。
+	// kind：page（页面文件）、folder（文件夹页）、database（_database.json）、attachment（附件）、loose（散落文件）、conflict（同步盘冲突副本）
+	{Name: "vault_files", Columns: cols(one(key("id"), key("page_id"), key("kind"), key("sha256"), integer("size"), integer("mtime_ns"),
+		integer("written_at"))),
+		Indexes: []Index{idx("ix_vault_files_page", "page_id"), idx("ix_vault_files_sha", "sha256")}},
 	{Name: "_seq", PKInt: true, Columns: cols(one(integer("id"), integer("seq")))},
 	{Name: "_outbox", PKInt: true, Columns: cols(one(integer("id"), integer("ts"), text("actor"), text("ops")))},
 }

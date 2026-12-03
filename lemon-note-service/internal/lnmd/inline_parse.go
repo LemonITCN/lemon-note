@@ -211,6 +211,8 @@ func (c *conv) walkInline(n ast.Node, marks []Mark, ctx inlineCtx, out *[]Node) 
 			c.walkInline(v, withMark(marks, Mark{Type: mStrike}), ctx, out)
 		case *extast.TaskCheckBox:
 			*out = append(*out, Node{Type: pCheck, Attrs: map[string]any{"checked": v.IsChecked}})
+		case *wikiNode:
+			*out = append(*out, Node{Type: TypeWikilink, Text: v.Raw, Attrs: map[string]any{"target": v.Target, "alias": v.Alias, "embed": v.Embed}, Marks: cloneMarks(marks)})
 		case *mathNode:
 			latex := v.Latex
 			if ctx.inTable {

@@ -40,6 +40,7 @@ type normResult struct {
 	lineStart []int
 	tags      []*tagTok
 	trailers  []trailerTok
+	vault     bool // 仓库写法（多认 {block=…} 尾注）
 }
 
 func blockToken(i int) string {
@@ -51,13 +52,16 @@ func trailerToken(i int) string {
 }
 
 // normalize 执行规范化预处理。
-func normalize(md string) *normResult {
+func normalize(md string) *normResult { return normalizeWith(md, false) }
+
+// normalizeWith 同 normalize；vault 为真时按仓库写法识别尾注。
+func normalizeWith(md string, vault bool) *normResult {
 	md = strings.ToValidUTF8(md, "�")
 	md = strings.ReplaceAll(md, "\r\n", "\n")
 	md = strings.ReplaceAll(md, "\r", "\n")
 	md = strings.ReplaceAll(md, "\x00", "�")
 	src := strings.Split(md, "\n")
-	nz := &normResult{}
+	nz := &normResult{vault: vault}
 
 	inFence := false
 	var fenceCh byte
@@ -477,7 +481,7 @@ func isASCIIPunct(c byte) bool {
 
 // withTrailer 把行尾尾注替换成占位符。
 func (nz *normResult) withTrailer(s string) string {
-	pos, attrs, ok := findTrailer(s)
+	pos, attrs, ok := findTrailerX(s, nz.vault)
 	if !ok {
 		return s
 	}

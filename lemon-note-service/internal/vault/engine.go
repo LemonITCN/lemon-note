@@ -46,6 +46,7 @@ type Vault struct {
 	rd     *reader
 	closed bool
 	mu     sync.Mutex
+	vaultState
 }
 
 // ErrLocked 另一台机器正在使用这个仓库。
