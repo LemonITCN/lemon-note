@@ -38,7 +38,8 @@ type engineSlot struct {
 	syncer   *client.Syncer // 云端工作区、托管后的仓库的同步引擎
 	connID   string         // 引擎实时连接（进程内）的 id，填进 X-Lemon-Conn
 	unsub    func()
-	client   *http.Client
+	client   atomic.Pointer[http.Client] // 关闭时不清空；重新打开时换新的
+	gate     *engineGate                 // 进程内请求的门（关闭时等进行中的请求做完）
 	lastUsed atomic.Int64
 	treeMu   sync.Mutex
 	treeT    *time.Timer
@@ -116,17 +117,19 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 		return nil, err
 	}
 	s.v, s.a, s.syncer = v, v.App, syncer
+	c.recordHosting(it.ID, v.Settings().Remote)
 	if svc := v.Services(); svc != nil && svc.Agent != nil {
 		vid := v.Info.VaultID
 		svc.Agent.LocalKey = func(pid string) string { return c.secrets.get("key", vid+"/"+pid) }
 	}
-	s.client = &http.Client{Transport: &inprocTransport{handler: v.Handler()}}
+	s.gate = &engineGate{}
+	s.client.Store(&http.Client{Transport: &inprocTransport{handler: v.Handler(), gate: s.gate}})
 	if syncer != nil && syncer.HostDone() != nil {
 		go func() {
 			select {
 			case <-syncer.HostDone():
 				if syncer.Status().Pending == 0 {
-					c.markHostDone(v)
+					c.markHostDone(it.ID, v)
 				}
 			case <-c.stop:
 			}
@@ -171,6 +174,19 @@ func (c *Core) attachEvents(s *engineSlot) {
 		}
 		if json.Unmarshal(b, &m) != nil {
 			return
+		}
+		if m.Type == "client_tool" {
+			if callID, kind, code, ok := renderCheckCall(m.Data); ok {
+				// render_check 由核心直接检查，不转给界面
+				go func() {
+					res := renderCheck(context.Background(), kind, code)
+					if svc.Agent != nil {
+						d, _ := json.Marshal(map[string]any{"call_id": callID, "result": res})
+						svc.Agent.ResolveClient(owner.ID, d)
+					}
+				}()
+				return
+			}
 		}
 		c.emit("ws.event", map[string]any{"ws": ws, "msg": json.RawMessage(b)})
 		switch m.Type {
@@ -232,6 +248,14 @@ func (c *Core) closeEngine(ws string, reason string) {
 		}
 		return
 	}
+	if reason == "idle" && time.Since(time.UnixMilli(s.lastUsed.Load())) < c.opts.IdleClose {
+		// 空闲判断是在锁外做的：这期间又有请求拿到了引擎（openXxxEngine 在锁内 touch），不关
+		return
+	}
+	// 先关门等进行中的请求做完，再统计外箱、停引擎（否则刚写进外箱的改动会漏记，联网后不会在后台推送）
+	if s.gate != nil {
+		s.gate.shut(30 * time.Second)
+	}
 	if s.unsub != nil {
 		s.unsub()
 		s.unsub = nil
@@ -258,7 +282,8 @@ func (c *Core) closeEngine(ws string, reason string) {
 	} else if s.a != nil {
 		_ = s.a.Stop(ctx)
 	}
-	s.v, s.a, s.client = nil, nil, nil
+	// client 不清空：关门后它只会回 errEngineClosed（不清空也免得和没加锁读它的请求竞争）
+	s.v, s.a = nil, nil
 	s.state = engClosed
 	c.log.Info("引擎已关闭", "ws", ws, "reason", reason)
 	if !c.closing.Load() {

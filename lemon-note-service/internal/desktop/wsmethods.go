@@ -28,6 +28,11 @@ type wsView struct {
 
 func (c *Core) wsView(ctx context.Context, it wsItem) wsView {
 	st, err := c.engineState(it.ID)
+	if it.Kind == wsServer && st == engClosed {
+		if vw, ok := c.coverOf(it); ok {
+			st, err = c.engineState(vw.ID)
+		}
+	}
 	v := wsView{wsItem: it, State: st, MCPOn: it.MCP}
 	if err != nil {
 		v.Error = toRPCError(err)

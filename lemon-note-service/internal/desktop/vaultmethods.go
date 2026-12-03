@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop/icons"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/icons"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/vault"
 )
 

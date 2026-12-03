@@ -419,7 +419,6 @@ func TestOfflineOutboxBackgroundFlush(t *testing.T) {
 	}
 }
 
-// §19.5：移动模式的密钥由宿主保管——核心不写 secrets/，变化时发 secrets.changed；下次启动经 Secrets 交回。
 // 移动端的机密主钥由宿主交来（configJSON 的 secrets_key，§19.5）：不生成 master.key；同一把主钥重启后令牌照用，
 // 换了主钥（换机、重装）令牌解不开，工作区回到要登录。ws.list 的 Workspace 带 server 状态。
 func TestMobileSecretsKey(t *testing.T) {
@@ -492,5 +491,104 @@ func TestMobileSecretsKey(t *testing.T) {
 	call(t, c3, "core.hello", map[string]any{"ui": "android", "lang": "zh-CN"}, nil)
 	if st, _ := serverOf(c3); st != "auth_required" {
 		t.Fatalf("换了主钥应回到 auth_required：%s", st)
+	}
+}
+
+// §8.4 去重：本地仓库托管到某个账号后，这个账号的云端工作区借用仓库的引擎，自己的副本（外箱推完后）删掉；
+// 经云端工作区写其他空间的页面照常推到服务器，其他空间的附件放本机缓存、不进仓库文件夹。
+func TestHostedVaultCoversAccount(t *testing.T) {
+	srv := newTestServer(t)
+	c, dir := startCore(t)
+	data := filepath.Join(dir, "data")
+	var add struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "ondemand"}, &add)
+	sws := add.WS.ID
+	call(t, c, "server.login", map[string]any{"ws": sws, "username": "alice", "password": "Alice-Pass-2026!x"}, nil)
+	waitReady(t, c, sws)
+	replica := filepath.Join(data, "replicas", sws)
+	if _, err := os.Stat(replica); err != nil {
+		t.Fatal("登录后云端工作区应有自己的副本")
+	}
+	vaultDir := filepath.Join(dir, "我的库")
+	var ov struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.open_vault", map[string]any{"path": vaultDir, "create": true}, &ov)
+	var hr struct {
+		Task string `json:"task"`
+	}
+	call(t, c, "ws.host", map[string]any{"ws": ov.WS.ID, "server_ws": sws, "target": map[string]any{"kind": "new_space", "name": "托管库"}}, &hr)
+	type item struct {
+		ID         string `json:"id"`
+		State      string `json:"state"`
+		HostServer string `json:"host_server"`
+	}
+	var list struct {
+		Workspaces []item `json:"workspaces"`
+	}
+	find := func(id string) item {
+		call(t, c, "ws.list", nil, &list)
+		for _, w := range list.Workspaces {
+			if w.ID == id {
+				return w
+			}
+		}
+		return item{}
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for find(ov.WS.ID).HostServer != sws {
+		if time.Now().After(deadline) {
+			t.Fatal("托管完成后仓库条目应记下绑定的服务器工作区")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// 经云端工作区在原来的空间里新建页面：交给仓库引擎，推到服务器
+	var pg struct {
+		Body struct {
+			Page struct {
+				ID string `json:"id"`
+			} `json:"page"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": sws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": srv.space, "title": "别的空间的页"}}, &pg)
+	if _, err := os.Stat(replica); err == nil {
+		t.Fatal("被代管后云端工作区自己的副本应删掉")
+	}
+	if w := find(sws); w.State != "ready" {
+		t.Fatalf("被代管的云端工作区应显示仓库引擎的状态：%+v", w)
+	}
+	local := filepath.Join(dir, "附件.txt")
+	if err := os.WriteFile(local, []byte("其他空间的附件内容"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "api.upload", map[string]any{"ws": sws, "local_path": local, "page_id": pg.Body.Page.ID}, nil)
+	call(t, c, "sync.now", map[string]any{"ws": sws}, nil)
+	deadline = time.Now().Add(30 * time.Second)
+	for {
+		var n int
+		_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM pages WHERE title = '别的空间的页'").Scan(&n)
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("经云端工作区写的页面应推到服务器")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_ = filepath.WalkDir(vaultDir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && (d.Name() == "附件.txt" || d.Name() == "别的空间的页.md") {
+			t.Errorf("其他空间的内容不应写进仓库文件夹：%s", p)
+		}
+		return nil
+	})
+	blobs, _ := filepath.Glob(filepath.Join(data, "cache", "engines", "*", "outside-blobs", "*"))
+	if len(blobs) == 0 {
+		t.Fatal("其他空间的附件应放在本机缓存")
 	}
 }

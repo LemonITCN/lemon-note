@@ -7,12 +7,15 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
 )
 
 // inprocTransport 把 HTTP 请求直接交给本机内核的处理器（进程内调用，不经网络），响应体经管道流式返回：
 // 普通 JSON、文件下载与 SSE 都能用同一套客户端代码处理，本机与远程在调用方没有区别。
 type inprocTransport struct {
 	handler http.Handler
+	// gate 引擎关闭时先关门、等进行中的请求做完（不为空时）
+	gate *engineGate
 	// host 请求的 Host（对外服务在运行时用它的地址，接口里按请求推断的链接才有意义）；https 对应对外服务是否用 TLS
 	host func() (host string, https bool)
 }
@@ -23,6 +26,12 @@ func (t *inprocTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			_ = req.Body.Close()
 		}
 		return nil, err
+	}
+	if t.gate != nil && !t.gate.enter() {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, errEngineClosed
 	}
 	r := req.Clone(req.Context())
 	r.RemoteAddr = "local"
@@ -42,6 +51,9 @@ func (t *inprocTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	pr, pw := io.Pipe()
 	w := &pipeResponseWriter{header: http.Header{}, pw: pw, ready: make(chan struct{})}
 	go func() {
+		if t.gate != nil {
+			defer t.gate.leave()
+		}
 		defer func() {
 			if v := recover(); v != nil {
 				// 处理器中途放弃（例如下载写到一半出错时 panic(http.ErrAbortHandler)）：让读的一方拿到错误，不当成正常结束
@@ -112,3 +124,54 @@ func (w *pipeResponseWriter) Write(p []byte) (int, error) {
 
 // Flush SSE 需要（管道写入本来就是直达）。
 func (w *pipeResponseWriter) Flush() {}
+
+// errEngineClosed 请求到达时引擎正在关闭（engineDo 转成 ws_closed，界面重试时会重新打开引擎）。
+var errEngineClosed = errors.New("工作区的引擎正在关闭")
+
+// engineGate 记录进行中的进程内请求。关闭引擎时先 shut：不再接新请求，等已经进来的处理完
+// （处理器写库要在统计外箱、停引擎之前结束，否则会漏记外箱条数，§5.2）。
+type engineGate struct {
+	mu     sync.Mutex
+	n      int
+	closed bool
+	idle   chan struct{}
+}
+
+func (g *engineGate) enter() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return false
+	}
+	g.n++
+	return true
+}
+
+func (g *engineGate) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.n--
+	if g.n == 0 && g.idle != nil {
+		close(g.idle)
+		g.idle = nil
+	}
+}
+
+// shut 关门并等进行中的请求结束，最多等 timeout（读者一直不读完的流式响应不能把关闭卡死）。
+func (g *engineGate) shut(timeout time.Duration) {
+	g.mu.Lock()
+	g.closed = true
+	if g.n == 0 {
+		g.mu.Unlock()
+		return
+	}
+	if g.idle == nil {
+		g.idle = make(chan struct{})
+	}
+	ch := g.idle
+	g.mu.Unlock()
+	select {
+	case <-ch:
+	case <-time.After(timeout):
+	}
+}

@@ -160,12 +160,13 @@ func (c *Core) mWSHost(ctx context.Context, p json.RawMessage) (any, error) {
 }
 
 // markHostDone 托管上传完成：记进 vault.json（之后打开只启动同步，不再走托管）。
-func (c *Core) markHostDone(v *vault.Vault) {
-	_, _ = v.SetSettings(func(s *vault.Settings) {
+func (c *Core) markHostDone(ws string, v *vault.Vault) {
+	st, _ := v.SetSettings(func(s *vault.Settings) {
 		if s.Remote != nil {
 			s.Remote.HostDone = true
 		}
 	})
+	c.recordHosting(ws, st.Remote)
 }
 
 // ws.unhost {ws} → {}：取消托管，仓库变回纯本地（内容保留到最后一次同步的状态加本机外箱）；服务器上的内容不删。
