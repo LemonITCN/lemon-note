@@ -683,6 +683,7 @@ func (d *Doc) applyDelta(delta Delta) error {
 	if dc.clock > d.clock {
 		d.clock = dc.clock
 	}
+	d.structVer++
 	return nil
 }
 

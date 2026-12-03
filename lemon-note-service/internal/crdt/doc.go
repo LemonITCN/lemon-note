@@ -150,6 +150,22 @@ type Doc struct {
 	fmtList []*fmtOp // 按 id 从小到大
 
 	owners map[eid]*owner
+
+	// 叶子缓存：结构版本没变时 ApplyText 不必重建整个视图。
+	structVer uint64
+	lc        *leafCache
+}
+
+// leafCache 缓存 §10.3 叶子编号对应的叶子标记。
+type leafCache struct {
+	ver    uint64
+	leaves []leafInfo
+}
+
+type leafInfo struct {
+	mk     *elem // nil 表示根叶子且没有标记（内容从序列开头算起）
+	kind   int
+	simple bool // 叶子内容正好是「标记后面到下一个可见标记前」的全部可见元素
 }
 
 func newDoc() *Doc {

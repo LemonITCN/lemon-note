@@ -28,6 +28,9 @@ func (d *Doc) applyText(rep ReplicaID, leaf, from, to int, text string, marks *j
 			want = []tMark{}
 		}
 	}
+	if li, ok := d.cachedLeaf(leaf); ok && li.simple {
+		return d.applyTextFast(rep, li, from, to, text, want)
+	}
 	v := d.buildView(cutAll, false)
 	if leaf < 0 || leaf >= len(v.edit) {
 		return nil, fmt.Errorf("crdt: 叶子 %d 不存在（共 %d 个）", leaf, len(v.edit))
@@ -35,7 +38,7 @@ func (d *Doc) applyText(rep ReplicaID, leaf, from, to int, text string, marks *j
 	lf := v.edit[leaf]
 	pos := 0
 	var origin *elem
-	slow := false
+	slow := !lf.simple
 	if lf.mk != nil {
 		origin = lf.mk
 	} else if !lf.node.isRoot {
@@ -87,15 +90,106 @@ func (d *Doc) applyText(rep ReplicaID, leaf, from, to int, text string, marks *j
 		}
 	}
 	if slow {
+		d.structVer++
 		return d.applyTextSlow(rep, v, leaf, from, to, text, want)
 	}
+	return d.replaceText(rep, lf.kind, origin, dels, text, want, v)
+}
+
+// cachedLeaf 返回缓存的叶子信息（结构版本变了就重建）。
+func (d *Doc) cachedLeaf(leaf int) (leafInfo, bool) {
+	if d.lc == nil || d.lc.ver != d.structVer {
+		v := d.buildView(cutAll, false)
+		lc := &leafCache{ver: d.structVer, leaves: make([]leafInfo, len(v.edit))}
+		for i, lf := range v.edit {
+			lc.leaves[i] = leafInfo{mk: lf.mk, kind: lf.kind, simple: lf.simple && (lf.mk != nil || lf.node.isRoot)}
+		}
+		d.lc = lc
+	}
+	if leaf < 0 || leaf >= len(d.lc.leaves) {
+		return leafInfo{}, false
+	}
+	return d.lc.leaves[leaf], true
+}
+
+// applyTextFast 在「简单叶子」上直接扫描序列：标记之后、下一个可见标记之前的可见元素就是叶子内容。
+func (d *Doc) applyTextFast(rep ReplicaID, li leafInfo, from, to int, text string, want []tMark) (Delta, error) {
+	start := 0
+	origin := li.mk
+	if li.mk != nil {
+		start = d.indexOf(li.mk) + 1
+		if start == 0 {
+			return nil, errors.New("crdt: 叶子缓存失效")
+		}
+	}
+	pos := 0
+	var dels []*elem
+	for i := start; i < len(d.seq) && pos < to; i++ {
+		e := d.seq[i]
+		if e.del {
+			continue
+		}
+		if e.kind == kMk {
+			break
+		}
+		l := elemLen(li.kind, e)
+		if pos+l <= from {
+			origin = e
+			pos += l
+			continue
+		}
+		if pos < from || pos+l > to || (li.kind != lkInline && e.kind == kInl) {
+			// 落在半个字符或代码块里的行内节点上：走慢路径。
+			d.structVer++
+			v := d.buildView(cutAll, false)
+			return d.applyTextSlow(rep, v, d.leafIndexOf(v, li), from, to, text, want)
+		}
+		dels = append(dels, e)
+		pos += l
+	}
+	if pos < to || pos < from {
+		return nil, fmt.Errorf("crdt: 区间 [%d, %d) 超出叶子长度 %d", from, to, pos)
+	}
+	return d.replaceText(rep, li.kind, origin, dels, text, want, nil)
+}
+
+func (d *Doc) leafIndexOf(v *view, li leafInfo) int {
+	for i, lf := range v.edit {
+		if lf.mk == li.mk {
+			return i
+		}
+	}
+	return 0
+}
+
+func elemLen(kind int, e *elem) int {
+	if e.kind == kCh {
+		if e.r >= 0x10000 {
+			return 2
+		}
+		return 1
+	}
+	if kind == lkInline {
+		return 1
+	}
+	return utf16Len(inlFallback(e.inl))
+}
+
+// replaceText 删除 dels、在 origin 后插入 text；want 非 nil 时把新字的格式设成 want。
+func (d *Doc) replaceText(rep ReplicaID, kind int, origin *elem, dels []*elem, text string, want []tMark, v *view) (Delta, error) {
 	b := d.newBatch(rep)
 	for _, e := range dels {
 		b.del(e)
 	}
 	var inserted []*elem
 	var inh []markVal
-	if want != nil && lf.kind == lkInline {
+	if want != nil && kind == lkInline && text != "" {
+		if v == nil {
+			for i, e := range d.seq {
+				e.pos = i
+			}
+			v = &view{d: d, cut: cutAll}
+		}
 		inh = v.inheritedAt(origin) // 插入前计算（位置还是旧的）
 	}
 	o := origin
@@ -105,7 +199,7 @@ func (d *Doc) applyText(rep ReplicaID, leaf, from, to int, text string, marks *j
 		o = e
 		inserted = append(inserted, e)
 	}
-	if want != nil && lf.kind == lkInline && len(inserted) > 0 {
+	if want != nil && kind == lkInline && len(inserted) > 0 {
 		tl := &tLeaf{kind: lkInline}
 		toks := make([]ntok, len(inserted))
 		base := make([][]markVal, len(inserted))

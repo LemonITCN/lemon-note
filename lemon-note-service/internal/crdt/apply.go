@@ -203,6 +203,7 @@ func (d *Doc) applyJSON(rep ReplicaID, cut uint64, raw json.RawMessage) (Delta, 
 	t := flattenPM(n)
 	b := d.newBatch(rep)
 	d.applyTarget(b, cut, t)
+	d.structVer++
 	return b.delta(), nil
 }
 

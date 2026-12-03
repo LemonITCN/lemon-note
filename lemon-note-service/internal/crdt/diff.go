@@ -72,7 +72,7 @@ func (df *differ) bisect(aLo, aHi, bLo, bHi int) (int, int, bool) {
 	n, m := len(a), len(b)
 	maxD := (n + m + 1) / 2
 	vOff := maxD
-	vLen := 2 * maxD
+	vLen := 2*maxD + 2
 	v1 := make([]int, vLen)
 	v2 := make([]int, vLen)
 	for i := range v1 {

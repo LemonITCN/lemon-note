@@ -32,6 +32,7 @@ type vleaf struct {
 	node  *vnode
 	// 寄存器里的原始 path（只对有 mk 的非根叶子有意义）
 	rawPath []eid
+	simple  bool // 内容与一个原始叶子一一对应（见 leafInfo.simple）
 }
 
 // vnode 是物化树的节点。
@@ -220,6 +221,7 @@ func (v *view) leafNodes(r *rawLeaf) []*vnode {
 		return []*vnode{n}
 	}
 	lf.items = r.items
+	lf.simple = true
 	return []*vnode{n}
 }
 
@@ -299,7 +301,7 @@ func (v *view) buildLeafRoot(root *vnode, raws []*rawLeaf) {
 		}
 	}
 	if clean {
-		lf := &vleaf{kind: rootKind, owner: rootOwner, node: root}
+		lf := &vleaf{kind: rootKind, owner: rootOwner, node: root, simple: len(raws) <= 1}
 		root.leaf = lf
 		for i, r := range raws {
 			if i == 0 {
@@ -331,6 +333,7 @@ func (v *view) buildLeafRoot(root *vnode, raws []*rawLeaf) {
 			lf.mk = raws[0].mk
 			if rootKind != lkAtom {
 				lf.items = raws[0].items
+				lf.simple = true
 				rest = raws[1:]
 			} else if len(raws[0].items) == 0 {
 				rest = raws[1:]
