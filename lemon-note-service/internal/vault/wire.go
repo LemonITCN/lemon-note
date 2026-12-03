@@ -25,7 +25,22 @@ type vaultState struct {
 	missing map[string]time.Time // 页面 id → 第一次发现文件消失的时间
 	// anchorRetry 读回时标题锚点没找到的页面（同一轮最后再写一遍）
 	anchorRetry map[string]bool
+	// 打开时的对账不在前台算大文件的 sha256（§7.1「大仓库第一次打开」）：
+	// deferHash 为真时 readOtherFile 只在预算内现算，其余先按「文件名 + 大小」对上已有附件临时登记、或留给后台；
+	// hashBudget 剩余的现算字节数；deferredNew 留给后台的新文件个数（后台登记后要重读引用它们的页面）。
+	deferHash   bool
+	hashBudget  int64
+	deferredAny bool
+	deferredNew int
+	bgCancel    context.CancelFunc
+	bgDone      chan struct{}
 }
+
+// beforeBackground 测试用：后台核对开始前调用。
+var beforeBackground func()
+
+// initialHashBudget 打开仓库时前台最多现算这么多字节的 sha256，其余放到后台。
+var initialHashBudget int64 = 64 << 20
 
 // attach 服务组装好之后、开始处理请求之前：建索引、订阅提交。
 func (v *Vault) attach(s *app.Services) error {
@@ -41,14 +56,70 @@ func (v *Vault) attach(s *app.Services) error {
 }
 
 // start 打开后：全量对账读回磁盘上的变化，把引擎里有、文件里没有的页面写出，然后开始监视。
+//
+// 以后再打开只重算 mtime / 大小变了的文件（vault_files 记录对得上就跳过）。第一次打开（或本机缓存丢了、换了机器）时
+// 文件都没有记录：Markdown 与文件夹照常读回，其他文件的 sha256 只在 initialHashBudget 内现算，
+// 其余在后台算完再登记，不挡 ws.open_vault 返回。
 func (v *Vault) start(ctx context.Context) error {
-	if _, _, err := v.Reconcile(ctx); err != nil {
+	v.fsMu.Lock()
+	v.deferHash, v.hashBudget, v.deferredAny, v.deferredNew = true, initialHashBudget, false, 0
+	v.fsMu.Unlock()
+	_, _, err := v.Reconcile(ctx)
+	v.fsMu.Lock()
+	v.deferHash = false
+	deferred, newFiles := v.deferredAny, v.deferredNew
+	v.fsMu.Unlock()
+	if err != nil {
 		v.log.Warn("打开仓库时对账失败", "err", err)
 	}
 	v.ensureProjected(ctx)
 	v.rd = newReader(v)
 	v.rd.start(!v.opts.NoWatch)
+	if deferred {
+		bg, cancel := context.WithCancel(context.Background())
+		v.bgCancel, v.bgDone = cancel, make(chan struct{})
+		go v.finishHashing(bg, newFiles > 0)
+	}
 	return nil
+}
+
+// finishHashing 后台把打开时没算的 sha256 算完：再对账一遍（临时登记的会核对、没登记的会登记）；
+// 有新登记的文件时，正文里还留着「未解析链接」的页面重读一遍，让 ![[大文件]] 之类的引用接上。
+func (v *Vault) finishHashing(ctx context.Context, rereadLinks bool) {
+	defer close(v.bgDone)
+	if beforeBackground != nil {
+		beforeBackground()
+	}
+	start := time.Now()
+	if _, _, err := v.Reconcile(ctx); err != nil {
+		if ctx.Err() == nil {
+			v.log.Warn("后台核对文件失败", "err", err)
+		}
+		return
+	}
+	if rereadLinks && ctx.Err() == nil {
+		var pageIDs []string
+		_ = v.svc.Inst.Store.Select(ctx, &pageIDs, "SELECT DISTINCT page_id FROM blocks WHERE data LIKE ?", "%"+lnmd.HrefUnresolved+"%")
+		n := 0
+		for _, id := range pageIDs {
+			if r, ok := v.ix.ofPage(id); ok && (r.Kind == kindPage || r.Kind == kindNote) {
+				r.MtimeNS, r.SHA256 = 0, "" // 下次对账重读、重新解析
+				v.ix.put(ctx, r)
+				n++
+			}
+		}
+		if n > 0 {
+			_, _, _ = v.Reconcile(ctx)
+		}
+	}
+	v.log.Info("后台核对文件完成", "ms", time.Since(start).Milliseconds())
+}
+
+// WaitBackground 等后台核对结束（测试用）。
+func (v *Vault) WaitBackground() {
+	if v.bgDone != nil {
+		<-v.bgDone
+	}
 }
 
 // ensureProjected 引擎里的页面没有文件记录（新建仓库后的第一次、缓存目录丢了）：标记写出。

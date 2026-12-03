@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop/rpctest"
 	"os"
 	"path/filepath"
 	"sort"
@@ -96,4 +98,53 @@ func TestRealVault(t *testing.T) {
 		return nil
 	})
 	t.Log(fmt.Sprintf("新仓库：%d 个 .md、%d 个其他文件、%d 个文件夹、共 %.1f MB", md, other, dirs, float64(size)/(1<<20)))
+}
+
+// TestRealVaultReopen 用转换好的仓库（LEMON_NOTE_REAL_OUT/仓库）量打开时间：
+// 本机缓存是空的（相当于换了台机器）时 ws.open_vault 不等大文件的 sha256；缓存在时再打开只看 mtime / 大小。
+// 只输出统计，不输出笔记内容。
+func TestRealVaultReopen(t *testing.T) {
+	out := os.Getenv("LEMON_NOTE_REAL_OUT")
+	if out == "" || os.Getenv("LEMON_NOTE_REAL_REOPEN") == "" {
+		t.Skip("没有设置 LEMON_NOTE_REAL_OUT / LEMON_NOTE_REAL_REOPEN")
+	}
+	dst := filepath.Join(out, "仓库")
+	mtimes := func() map[string]int64 {
+		m := map[string]int64{}
+		_ = filepath.WalkDir(dst, func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				if d != nil && d.IsDir() && d.Name() == ".lemon" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if info, e := d.Info(); e == nil {
+				m[p] = info.ModTime().UnixNano()
+			}
+			return nil
+		})
+		return m
+	}
+	before := mtimes()
+	data := filepath.Join(t.TempDir(), "data")
+	open := func(label string) {
+		c, wait := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods()})
+		call(t, c, "core.hello", map[string]any{"ui": "macos", "lang": "zh-CN"}, nil)
+		start := time.Now()
+		call(t, c, "ws.open_vault", map[string]any{"path": dst}, nil)
+		t.Logf("%s：ws.open_vault 用时 %s", label, time.Since(start).Round(time.Millisecond))
+		start = time.Now()
+		_ = wait()
+		t.Logf("%s：关闭（含后台核对收尾）用时 %s", label, time.Since(start).Round(time.Millisecond))
+	}
+	open("第一次（本机缓存为空）")
+	open("第二次（缓存在）")
+	changed := 0
+	after := mtimes()
+	for p, m := range before {
+		if after[p] != m {
+			changed++
+		}
+	}
+	t.Logf("仓库文件 %d 个，被改写 %d 个", len(before), changed)
 }
