@@ -17,7 +17,7 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
     private readonly string ws;
     private readonly string scope;
     private readonly string pageId;
-    private List<(string Id, string Title, string Kind, Point P, double R, Color Color)> nodes = new();
+    private List<(string Id, string Title, string Kind, Point P, double R, Color Color, double LabelZoom)> nodes = new();
     private List<(int A, int B)> edges = new();
     private Dictionary<string, int> index = new(StringComparer.Ordinal);
     private Dictionary<int, HashSet<int>> adj = new();
@@ -57,7 +57,7 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
             if (pinned.Count > 0) args["pinned"] = pinned;
             var r = await Core.Obj("graph.get", args, my.Token);
             if (my.IsCancellationRequested) return;
-            var list = r.ArrOrEmpty("nodes").Objs().Select(n => (n.Str("id"), n.Str("title"), n.Str("kind", "page"), new Point(n.Num("x"), n.Num("y")), Math.Max(2, n.Num("r", 4)), Colors2.Parse(n.Str("color"), Theme.Text3))).ToList();
+            var list = r.ArrOrEmpty("nodes").Objs().Select(n => (n.Str("id"), n.Str("title"), n.Str("kind", "page"), new Point(n.Num("x"), n.Num("y")), Math.Max(2, n.Num("r", 4)), Colors2.Parse(n.Str("color"), Theme.Text3), n.Has("label_zoom") ? n.Num("label_zoom") : 0.7)).ToList();
             nodes = list;
             index = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < nodes.Count; i++) index[nodes[i].Id] = i;
@@ -143,7 +143,8 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
             var color = n.Id == pageId ? Theme.Accent : n.Kind == "unresolved" ? Theme.Text3 : n.Color;
             var r = Math.Max(2.5, n.R * Math.Max(0.6, Math.Min(2, zoom)));
             dc.DrawEllipse(Theme.BrushOf(dim && !on ? Colors2.WithAlpha(color, 0.3) : color), n.Kind == "tag" ? Theme.PenOf(Theme.Bg, 1) : null, p, r, r);
-            if (zoom > 0.7 || on || i == focus)
+            // 标题按核心给的 label_zoom 显示（§12.9）：缩放 ≥ 它才画，0 总是画；悬停与相邻节点总是画
+            if (zoom >= n.LabelZoom || on || i == focus)
             {
                 var ft = new FormattedText(n.Title.Length > 0 ? n.Title : L.T("common.untitled"), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(Theme.UiFont, FontStyles.Normal, i == focus ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal), 12, Theme.BrushOf(dim && !on ? Theme.Text3 : Theme.Text2), ppd);
                 dc.DrawText(ft, new Point(p.X - ft.Width / 2, p.Y + r + 3));
@@ -174,7 +175,7 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
             if (dragNode >= 0)
             {
                 var n = nodes[dragNode];
-                nodes[dragNode] = (n.Id, n.Title, n.Kind, ToWorld(s), n.R, n.Color);
+                nodes[dragNode] = (n.Id, n.Title, n.Kind, ToWorld(s), n.R, n.Color, n.LabelZoom);
             }
             else if (panning)
             {
@@ -257,7 +258,7 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
     {
         cts?.Cancel();
         Theme.Changed.Unwatch(this);
-        nodes = new List<(string, string, string, Point, double, Color)>();
+        nodes = new List<(string, string, string, Point, double, Color, double)>();
         edges = new List<(int, int)>();
         counted.Dispose();
     }

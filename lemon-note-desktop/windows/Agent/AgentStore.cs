@@ -287,8 +287,8 @@ internal sealed class AgentStore : IDisposable
 
     /// <summary>
     /// 订阅运行事件：agent.watch {ws, run_id, after}（核心读 SSE /api/agent/runs/{id}/events，从 after 之后补发再实时推），
-    /// 事件经 ws.event 的 run_event 到达，流结束时核心推 type = watch_end。运行还没结束就断了时按最后的序号重新订阅，
-    /// 连续失败几次或核心没有这个方法时改每秒轮询会话。
+    /// 事件经 ws.event 的 run_event 逐条增量到达（文字是增量片段，按 seq 去重），流结束时核心推 type = watch_end。
+    /// 运行还没结束就断了时按最后的序号退避重新订阅；只有很旧的核心没有 agent.watch 时才退回每秒轮询会话。
     /// </summary>
     private async Task StreamLoop(string runId, bool skipUserEcho, CancellationToken ct)
     {
@@ -342,13 +342,9 @@ internal sealed class AgentStore : IDisposable
             }
             catch (Exception e)
             {
+                // 订阅断开（网络、核心重启）：按最后的 seq 退避重订，不改轮询
                 failures++;
                 Log.Info("智能体事件订阅断开：" + e.Message);
-                if (failures > 5)
-                {
-                    StartPolling();
-                    return;
-                }
                 try { await Task.Delay(Math.Min(8000, 1000 * failures), ct); }
                 catch (OperationCanceledException) { return; }
             }

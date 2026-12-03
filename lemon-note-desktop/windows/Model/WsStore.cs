@@ -84,7 +84,15 @@ internal sealed class WsStore : IDisposable
 
     public Workspace? Workspace => Workspaces.Get(Ws);
     public bool LoggedIn => Me != null;
-    public bool NeedsLogin => Workspace?.IsServer == true && Loaded && Me == null;
+    public bool NeedsLogin => Workspace?.IsServer == true && (Workspace.AuthRequired || Loaded && Me == null);
+
+    /// <summary>服务器说需要重新登录（server.state = auth_required）：清掉账号，侧栏与设置显示登录入口</summary>
+    public void OnAuthRequired()
+    {
+        Me = null;
+        SessionChanged.Notify();
+        TreeChanged.Notify();
+    }
     public string UserId => Me?.Str("id") ?? "";
     public bool IsAdmin => Me?.Str("role") == "admin";
 

@@ -7,7 +7,7 @@
 #
 # 用法：lemon-note-desktop/scripts/build-windows.sh [选项]
 #   --arch x64|arm64|all   只出某个架构（默认 all）
-#   --installer            用 Inno Setup 6.3+（ISCC.exe）出安装包 LemonNote-<版本>-windows-<架构>-setup.exe
+#   --installer            用 Inno Setup 6.3+（ISCC.exe）出安装包 LemonNote-Desktop-<版本>-windows-<架构>-setup.exe
 #   --selftest             用本机架构那一份跑 LemonNote.exe --selftest-ui，报告放在 <输出目录>/selftest-<架构>/
 #   --vault <目录>          自测用的测试仓库（默认自测自己建一个临时仓库）
 #   --test                 另外跑纯逻辑单元测试（lemon-note-desktop/windows.tests，dotnet test）
@@ -19,11 +19,12 @@
 #   WINDOWS_CERT_FILE / WINDOWS_CERT_PASSWORD  代码签名证书（.pfx），设置了且有 signtool 时给 exe 与安装包签名
 #
 # 产物（<输出目录>/）：
-#   LemonNote-<版本>-windows-<架构>/               组装好的程序目录：LemonNote.exe、LemonNote.exe.config、ICSharpCode.AvalonEdit.dll、
+#   LemonNote-Desktop-<版本>-windows-<架构>/       组装好的程序目录：LemonNote.exe、LemonNote.exe.config、ICSharpCode.AvalonEdit.dll、
 #                                                  lemon-note-core.exe、Resources\（图标、程序自带文案）、LICENSE
-#   LemonNote-<版本>-windows-<架构>-portable.zip   免安装版（数据目录同安装版：%LOCALAPPDATA%\LemonNoteDesktop）
-#   LemonNote-<版本>-windows-<架构>-setup.exe      安装包（--installer；按用户安装，不需要管理员）
+#   LemonNote-Desktop-<版本>-windows-<架构>-portable.zip   免安装版（数据目录同安装版：%LOCALAPPDATA%\LemonNoteDesktop）
+#   LemonNote-Desktop-<版本>-windows-<架构>-setup.exe      安装包（--installer；按用户安装，不需要管理员）
 #   SHA256SUMS-windows
+# 架构名用 x64 / arm64；文件名带 Desktop，与服务端的 LemonNote-<版本>-windows-amd64 系列区分，核心在线升级按这个名字找资产（updatePackageName）。
 # 界面是 AnyCPU 的 .NET Framework 4.8 程序，同一个 LemonNote.exe 在 x64 与 ARM64 上都原生运行；两个包只是核心的架构不同。
 set -euo pipefail
 
@@ -126,7 +127,7 @@ make_zip() {
 }
 
 for a in "${ARCHES[@]}"; do
-  name="LemonNote-$V-windows-$a"
+  name="LemonNote-Desktop-$V-windows-$a"
   stage="$OUT/$name"
   rm -rf "$stage"
   mkdir -p "$stage/Resources/strings"
@@ -159,7 +160,7 @@ if [ $INSTALLER = 1 ]; then
   fi
   [ -n "$ISCC" ] || { echo "没有找到 Inno Setup 6（ISCC.exe）；装好后再试，或用 ISCC 指定路径" >&2; exit 1; }
   for a in "${ARCHES[@]}"; do
-    name="LemonNote-$V-windows-$a"
+    name="LemonNote-Desktop-$V-windows-$a"
     echo "  安装包 ${name}-setup.exe"
     MSYS2_ARG_CONV_EXCL='*' "$ISCC" /Q \
       "/DAppVersion=$V" "/DAppVersionNum=$VNUM" "/DArch=$a" \
@@ -173,7 +174,7 @@ fi
 (
   cd "$OUT"
   shopt -s nullglob
-  files=(LemonNote-"$V"-windows-*.zip LemonNote-"$V"-windows-*-setup.exe)
+  files=(LemonNote-Desktop-"$V"-windows-*-portable.zip LemonNote-Desktop-"$V"-windows-*-setup.exe)
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "${files[@]}" > SHA256SUMS-windows
   else shasum -a 256 "${files[@]}" > SHA256SUMS-windows
   fi
@@ -184,7 +185,7 @@ if [ $SELFTEST = 1 ]; then
   [ $IS_WINDOWS = 1 ] || { echo "界面自测只能在 Windows 上跑" >&2; exit 1; }
   native=x64
   case "${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}}" in *ARM64*|*arm64*) native=arm64 ;; esac
-  name="LemonNote-$V-windows-$native"
+  name="LemonNote-Desktop-$V-windows-$native"
   [ -d "$OUT/$name" ] || { echo "本机是 ${native}，但这次没有出 ${native} 的包（--arch）" >&2; exit 1; }
   dest="$OUT/selftest-$native"
   rm -rf "$dest"

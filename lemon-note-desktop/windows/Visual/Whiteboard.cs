@@ -150,7 +150,7 @@ internal sealed class WhiteboardWindow : Window
         var bar = K.Box(K.Row(8, K.Icon("whiteboard", 18, TK.Text2), K.Semi(node.Obj("attrs")?.Str("title") is { Length: > 0 } tt ? tt : L.T("editor.whiteboard")), K.Gap(12), tools, K.Gap(8), style, K.Spacer(),
             K.IconButton("undo", L.T("win.visual.undo") + " (Ctrl+Z)", Undo, 16, 30), K.IconButton("redo", L.T("win.visual.redo") + " (Ctrl+Y)", Redo, 16, 30),
             K.IconButton("minus", L.T("win.cmd.zoomOut"), () => ZoomAt(1 / 1.2, Center()), 16, 30), zoomText, K.IconButton("plus", L.T("win.cmd.zoomIn"), () => ZoomAt(1.2, Center()), 16, 30),
-            K.IconButton("expand", L.T("win.visual.fit"), Fit, 16, 30), K.Gap(8), close), TK.BgSoft, 0, TK.Border, new Thickness(12, 6, 8, 6), new Thickness(0, 0, 0, 1));
+            K.IconButton("view:fit", L.T("win.visual.fit"), Fit, 16, 30), K.Gap(8), close), TK.BgSoft, 0, TK.Border, new Thickness(12, 6, 8, 6), new Thickness(0, 0, 0, 1));
         root.Children.Add(bar);
         Grid.SetRow(stage, 1);
         root.Children.Add(stage);
@@ -176,9 +176,11 @@ internal sealed class WhiteboardWindow : Window
 
     private static readonly (string Tool, string Icon, string Key, string Shortcut)[] Tools =
     {
-        ("select", "arrow-up-right", "win.visual.tool.select", "V"), ("rectangle", "board", "win.visual.tool.rect", "R"), ("diamond", "dot", "win.visual.tool.diamond", "D"),
-        ("ellipse", "dot", "win.visual.tool.ellipse", "O"), ("arrow", "arrow-right", "win.visual.tool.arrow", "A"), ("line", "minus", "win.visual.tool.line", "L"),
-        ("freedraw", "edit", "win.visual.tool.pen", "P"), ("text", "text", "win.visual.tool.text", "T"), ("image", "image", "win.visual.tool.image", "I"), ("eraser", "close", "win.visual.tool.eraser", "E"),
+        // 工具图标统一用核心的 wb:* 名字（§12.2）
+        ("select", "wb:select", "win.visual.tool.select", "V"), ("hand", "wb:hand", "win.visual.tool.hand", "H"), ("rectangle", "wb:rectangle", "win.visual.tool.rect", "R"),
+        ("diamond", "wb:diamond", "win.visual.tool.diamond", "D"), ("ellipse", "wb:ellipse", "win.visual.tool.ellipse", "O"), ("arrow", "wb:arrow", "win.visual.tool.arrow", "A"),
+        ("line", "wb:line", "win.visual.tool.line", "L"), ("freedraw", "wb:pen", "win.visual.tool.pen", "P"), ("text", "wb:text", "win.visual.tool.text", "T"),
+        ("image", "wb:image", "win.visual.tool.image", "I"), ("eraser", "wb:eraser", "win.visual.tool.eraser", "E"),
     };
 
     private void BuildToolbar()
@@ -253,7 +255,7 @@ internal sealed class WhiteboardWindow : Window
             return;
         }
         tool = t;
-        overlay.Cursor = t switch { "select" => Cursors.Arrow, "text" => Cursors.IBeam, "eraser" => Cursors.Cross, _ => Cursors.Cross };
+        overlay.Cursor = t switch { "select" => Cursors.Arrow, "hand" => Cursors.Hand, "text" => Cursors.IBeam, "eraser" => Cursors.Cross, _ => Cursors.Cross };
         BuildToolbar();
     }
 
@@ -396,7 +398,7 @@ internal sealed class WhiteboardWindow : Window
         downScreen = lastScreen = e.GetPosition(stage);
         overlay.CaptureMouse();
         var c = ToCanvas(downScreen);
-        if (spaceDown || readOnly)
+        if (spaceDown || readOnly || tool == "hand")
         {
             dragMode = "pan";
             return;
@@ -671,7 +673,7 @@ internal sealed class WhiteboardWindow : Window
         if (ctrl && shift && e.Key == Key.OemOpenBrackets) { Op("layer", Json.O("ids", Json.A(selected), "to", "back")); e.Handled = true; return; }
         if (e.Key is Key.Delete or Key.Back && selected.Count > 0) { Op("delete", Json.O("ids", Json.A(selected))); selected.Clear(); e.Handled = true; return; }
         if (ctrl || Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) return;
-        var t = e.Key switch { Key.V => "select", Key.R => "rectangle", Key.D => "diamond", Key.O => "ellipse", Key.A => "arrow", Key.L => "line", Key.P => "freedraw", Key.T => "text", Key.I => "image", Key.E => "eraser", _ => null };
+        var t = e.Key switch { Key.V => "select", Key.H => "hand", Key.R => "rectangle", Key.D => "diamond", Key.O => "ellipse", Key.A => "arrow", Key.L => "line", Key.P => "freedraw", Key.T => "text", Key.I => "image", Key.E => "eraser", _ => null };
         if (t != null)
         {
             SetTool(t);
