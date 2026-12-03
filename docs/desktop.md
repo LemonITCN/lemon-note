@@ -1099,19 +1099,19 @@ lemon-note/
 | `ws.remove` | `{ws, force?}` | 有外箱时回 `pending_changes`（`extra.count`），界面二次确认后带 `force: true` |
 | `import.start` | 另带 `space_id` | 导入到当前空间（`parent_id` 为当前打开的页面，可空） |
 
-**编辑与同步**
+**编辑与同步（按 §9.7、§11、§15.1 对齐）**
 
-- 提交只走块操作接口 `POST /api/pages/{id}/ops`（`put` 同时带 `base_seq` 与旧字段 `base_version`），**不发 `edit.text`**：同一次改动走两条路径会被重复应用。普通打字由 UITextView 改叶子内容，150 ms 合并提交；结果里的 `data`（服务器合并后的内容）在本地没再改时替换进来，光标按文本差异映射。
-- 远端 `blocks` 消息：本地有未提交改动的块不替换，立即提交，由服务器合并（§9.7）后用返回的 `data` 替换；输入法组字期间推迟。
-- `edit.apply` 的参数另带 `context: {ws, page, space, lang}`。结果合并规则：返回的 `blocks` 按顺序替换输入范围；`before` / `after` 出现在结果里表示被改了，否则原样保留；`removed` 里的删除；结果里没 id 的块界面补 id。
-- iOS 发送的 `cmd`（editcore 以此对齐，若命名不同以 editcore 测试向量为准、iOS 跟着改）：`split`、`backspace_start`、`indent`、`outdent`、`input {text}`（Markdown 快捷输入，只在可能触发时发）、`slash {key, range}`、`insert_mention {kind, id, label, date, range}`、`insert_link {page_id, title, range}`、`turn_into {type}`（`paragraph`、`h1`–`h3`、`bulletList`、`orderedList`、`taskList`、`toggle`、`blockquote`、`callout`、`codeBlock`）、`color {color|null}`、`toggle_mark {mark, attrs?, on?}`（含 `comment` 批注标记、`mathInline`）、`set_link {href}`、`clear_format`、`paste {text, html?}`、`copy`（返回 `{markdown, text, html}`，可放在 `clipboard` 字段）、`duplicate`、`delete`、`move_up`、`move_down`、`move {target, position: before|after}`、`insert_block {node}`、`set_attrs {path, attrs}`、`toggle_todo {path}`、`toggle_open {path}`、`remove_comment {thread_id}`、`table_add_row`、`table_add_column`、`table_delete_row`、`table_delete_column`。`range` 是触发字符（`/`、`@`、`[[`）连同查询文字在叶子里的 UTF-16 区间，核心删掉它再插入。
-- `side_effects` 的 `kind`：`create_page {block_id, path, title?, open?}`（界面建子页面后 `set_attrs pageId`）、`create_database {block_id, path, inline}`、`upload {block_id, path, media}`（界面选图 / 文件上传后 `set_attrs src`）、`open_page {page_id, block_id?}`、`open_url {url}`、`copy {text, markdown, html}`。
-- 核心回 `not_implemented` 时，只有不涉及编辑语义的结构操作在界面本地完成：`set_attrs`、`toggle_todo`、`toggle_open`、`delete`、`duplicate`、`insert_block`，以及 `move*`（只改顺序）；其余命令提示错误，不在界面里重复实现编辑语义。
-- 撤销栈按页面在界面里维护（块级前后内容 + 顺序 + 选区，连续输入 500 ms 合并），撤销结果同样经块操作接口提交。
+- 提交走块操作接口 `POST /api/pages/{id}/ops`：`put` 一律带合并基准 `base_data`（该块上次确认的内容，新块没有）以及 `base_seq` / `base_version`；不带基准会把别人刚合并进来的字当成删掉（副本引擎上只认 `base_data`）。普通打字由 UITextView 改叶子内容，150 ms 合并提交；结果里的 `data`（服务器合并后的内容）在本地没再改时替换进来，光标按文本差异映射。**提交在路上时本地又改了**：以「提交的内容」作已确认基准（不采用这次的 `data`），下一次 `put` 的 `base_data` 就是它，服务器把「提交 → 本地」的改动合到它那边的最新内容上。iOS 不发 `edit.text`（同一改动走两条路径会重复应用）。
+- 远端 `blocks` 消息：`seq` 不大于已确认的丢弃；本地有未提交改动的块不替换，立即提交，用服务器合并结果替换；输入法组字期间推迟。
+- 全部编辑命令按 §11.2 的命令名与参数调 `edit.apply`（`split`、`soft_break`、`backspace`（只在叶子开头发）、`indent`、`outdent`、`input`、`slash {key, range}`、`pick {kind, id?, date?, title?, range}`、`turn_into {type}`、`set_color`、`set_attrs {attrs}`（节点选区）、`toggle_task` / `toggle_open`（单元第一个叶子上的文本选区）、`duplicate`、`delete_blocks`、`move_up` / `move_down`、`move_to {target, side}`（窗口取源到目标整段）、`toggle_mark`、`set_mark`（批注 `comment`）、`set_link`、`clear_format`、`inline_math`、`paste`、`insert_block`、`table {op}`）；复制用 `edit.copy`（内部块放进剪贴板类型 `cn.lemonit.note.blocks`，粘贴时作 `paste.blocks`），撤销三方合并用 `edit.merge3`。请求带 `marks`（当前继续输入标记）与 `lang`；结果 `noop` 时不动，`marks` 用作光标处继续输入的格式。
+- 快捷输入：只有 `edit.config.input_triggers` 里的字符（空格、`* _ ~ \` $ -`、不换行空格）且本地判断「可能触发规则」时才把这个字符交给 `input`（核心负责插入并套规则），否则本地直接输入，打字不等往返。`/`、`@`、`[[` 由界面识别后打开选择器，选中后 `slash` / `pick`（`[[` 新页面用 `pick {kind: new_page}`，按副作用建好页面再 `pick {kind: page}`）。
+- 副作用按 §11.3 处理：`choose_file` / `upload`（选图片 / 文件上传后 `set_attrs` 写回 `src`）、`edit_node`（网址弹输入框，公式与代码类进源码编辑）、`open_slash`、`open_picker`、`create_page` / `create_database`（按 `then` 调 `insert_block` 或 `pick`）、`duplicate_page`、`move_to_page`（块操作接口追加到目标页面末尾，新 id）。
+- 核心回 `not_implemented` 时只有不涉及编辑语义的结构操作在界面本地完成：`set_attrs`、`toggle_task`、`toggle_open`、`delete_blocks`、`duplicate`、`insert_block`，以及 `move*`（只改顺序）；其余命令提示错误。删除评论线程后去掉正文里的批注标记由界面只去这一个线程的标记（不影响别的线程），作为普通编辑提交。
+- 撤销栈按 §11.6：一步记受影响块的前后内容、页面顺序与选区（连续输入 500 ms 合并），撤销时现在仍等于「之后」就直接换回，否则 `edit.merge3`，合不干净的块放弃撤销并轻提示；结果经块操作接口提交。
 
-**在线状态**：发送 `presence {page, state: {block, leaf, anchor, head, name, color}}`（偏移是该叶子里的 UTF-16 偏移）；接收的消息需带 `conn`（或 `conn_id`）区分连接，`state: null` 表示离开，30 秒无更新视为离开。
+**在线状态**：按 §15.1 的口径发送 `presence {page, state: {block, anchor, head, name, color}}`（偏移是块内序列偏移：每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子节点计 1，共享包 `DocModel.blockOffset` / `leafOffset` 换算），每 10 秒重发当心跳，离开页面发 `state: null`，收到陌生连接立即回发；也接受 `presence.list`。接收的消息需带 `conn`（或 `conn_id`）区分连接，30 秒无更新视为离开。
 
-**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；日记上一篇 / 下一篇 `POST /api/daily {space, from_page, step: ±1}`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`；白板缩略图 `render.whiteboard` 的 `viewport` 可写 `{fit: true, w, h}`（核心按内容自适应）；`whiteboard.edit` 用到的 `op`：`create {type, x, y, w, h | points | text}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, style}`、`set_text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 可额外返回 `selected`（新建节点的 id）。
+**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；书签用 `/api/bookmarks`（老服务器退回 `/api/favorites`），侧栏按分组显示，块菜单可「添加到书签」；日记 `POST /api/daily {space, date?, direction?, tz}`（上一篇 / 下一篇以当前日记标题为日期）；模板 `GET /api/templates?space=`、插入 `POST /api/templates/apply {template, page, tz}`、新建 `{template, new_page, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；客户端设备 `GET/DELETE /api/me/devices`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`（服务器没有时按 §15.1 由界面改写块，iOS 暂未做这条退路）；白板缩略图 `render.whiteboard` 的 `viewport` 可写 `{fit: true, w, h}`（核心按内容自适应）；`whiteboard.edit` 用到的 `op`：`create {type, x, y, w, h | points | text}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, style}`、`set_text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 可额外返回 `selected`（新建节点的 id）。
 
 **界面布局**
 

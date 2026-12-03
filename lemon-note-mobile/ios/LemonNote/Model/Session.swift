@@ -170,14 +170,21 @@ final class Session {
         treeChanged.emit(())
     }
 
+    /// 书签（§13.4、§15.1：最终接口 /api/bookmarks，老服务器退回 /api/favorites）与与我共享。
     func loadSide() async {
-        async let f = try? get("/api/favorites")
+        async let f = try? get("/api/bookmarks")
         async let s = try? get("/api/shared-with-me")
-        let (fr, sr) = await (f, s)
+        let (fr0, sr) = await (f, s)
+        var fr = fr0
+        if fr == nil { fr = try? await get("/api/favorites") }
         if let fr {
-            favorites = fr["pages"].arrayValue.map { PageMeta($0) }
-            bookmarkItems = fr["items"].arrayValue
+            bookmarkItems = fr["items"].arrayValue.filter { !$0["missing"].boolValue }
             bookmarkGroups = fr["groups"].arrayValue
+            if bookmarkItems.isEmpty {
+                favorites = fr["pages"].arrayValue.map { PageMeta($0) }
+            } else {
+                favorites = bookmarkItems.filter { ($0["kind"].string ?? "page") == "page" && $0["meta"].isObject }.map { PageMeta($0["meta"]) }
+            }
         }
         if let sr { shared = sr["pages"].arrayValue.map { PageMeta($0) } }
         sideChanged.emit(())
@@ -319,7 +326,22 @@ final class Session {
     func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
 
     func setFavorite(_ id: String, _ on: Bool) async throws {
-        if on { try await put("/api/favorites/\(id)") } else { try await del("/api/favorites/\(id)") }
+        do {
+            if on {
+                try await post("/api/bookmarks", ["kind": "page", "target": ["page_id": JSON(id)]])
+            } else {
+                let bid = bookmarkItems.first { $0["kind"].str == "page" && ($0["target"]["page_id"].str == id || $0["meta"]["id"].str == id) }?["id"].string ?? id
+                try await del("/api/bookmarks/\(bid)")
+            }
+        } catch let e as CoreError where e.status == 404 {
+            if on { try await put("/api/favorites/\(id)") } else { try await del("/api/favorites/\(id)") }
+        }
+        await loadSide()
+    }
+
+    /// 书签一个块（页面里的标题块等，§13.4）。
+    func bookmarkBlock(page: String, block: String, title: String) async throws {
+        try await post("/api/bookmarks", ["kind": "block", "target": ["page_id": JSON(page), "block_id": JSON(block)], "title": JSON(title)])
         await loadSide()
     }
 

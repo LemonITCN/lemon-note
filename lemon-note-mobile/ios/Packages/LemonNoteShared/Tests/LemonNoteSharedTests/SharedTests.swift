@@ -89,6 +89,19 @@ final class DocModelTests: XCTestCase {
         XCTAssertEqual(l2[1].kind, .text(leaf: 1))
     }
 
+    func testPresenceOffsets() {
+        // 列表：「一」(1+1) → 「一.1」(1+3) → 空(1)
+        XCTAssertEqual(DocModel.blockOffset(list, leaf: 0, offset: 0), 1)
+        XCTAssertEqual(DocModel.blockOffset(list, leaf: 1, offset: 2), 2 + 1 + 2)
+        XCTAssertEqual(DocModel.blockOffset(list, leaf: 2, offset: 0), 2 + 4 + 1)
+        XCTAssertEqual(DocModel.leafOffset(list, 5)?.leaf, 1)
+        XCTAssertEqual(DocModel.leafOffset(list, 5)?.offset, 2)
+        XCTAssertEqual(DocModel.leafOffset(list, 7)?.leaf, 2)
+        let p: JSON = ["type": "paragraph", "content": [["type": "text", "text": "abc"]]]
+        XCTAssertEqual(DocModel.blockOffset(p, leaf: 0, offset: 3), 4)
+        XCTAssertEqual(DocModel.leafOffset(p, 4)?.offset, 3)
+    }
+
     func testSetLeafContent() {
         let n = DocModel.settingLeafContent(list, leaf: 2, content: [["type": "text", "text": "二"]])
         XCTAssertEqual(DocModel.leaves(n)[2].content.first?["text"].str, "二")
@@ -151,6 +164,10 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(ops.first { $0.id == "b" }?.baseSeq, 1)
         XCTAssertEqual(ops.first { $0.id == "c" }?.op, "del")
         XCTAssertEqual(put.body["base_seq"].intValue, 0)
+        XCTAssertTrue(put.body["base_data"].isNull)
+        // 已有块的 put 带上次确认的内容作合并基准（§9.7 base_data）
+        let bput = ops.first { $0.id == "b" }!
+        XCTAssertEqual(bput.body["base_data"], b.data)
     }
 
     func testMoveKeepsLongestRun() {
@@ -176,6 +193,10 @@ final class SyncTests: XCTestCase {
         a3.data = merged
         XCTAssertFalse(ledger.isDirty(a3))
         XCTAssertTrue(ledger.isDirty(a2))
+        // 合并结果成为下一次提交的基准
+        var a4 = a3
+        a4.data = block("a", "1234").data
+        XCTAssertEqual(ledger.computeOps([a4])[0].body["base_data"], merged)
     }
 
     func testEditMergeSplitAndMergeBack() {

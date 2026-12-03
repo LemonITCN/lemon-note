@@ -11,6 +11,7 @@ final class SidebarViewController: UIViewController, UITableViewDataSource, UITa
         case page(PageMeta, depth: Int, section: String)
         case empty(depth: Int)
         case bottom(icon: String, title: String, action: () -> Void)
+        case bookmark(JSON)
     }
 
     var onNavigate: (() -> Void)?
@@ -185,9 +186,23 @@ final class SidebarViewController: UIViewController, UITableViewDataSource, UITa
             self?.onNavigate?()
             Router.shell?.present(UINavigationController(rootViewController: GraphViewController(scope: "all", pageID: nil)))
         })
-        if !s.favorites.isEmpty {
+        if !s.favorites.isEmpty || !s.bookmarkItems.isEmpty {
             r.append(.section(tr("ios.bookmarks"), key: "fav", add: false))
-            if !collapsedSections.contains("fav") { for p in s.favorites { r.append(.page(p, depth: 0, section: "fav")) } }
+            if !collapsedSections.contains("fav") {
+                if s.bookmarkItems.isEmpty {
+                    for p in s.favorites { r.append(.page(p, depth: 0, section: "fav")) }
+                } else {
+                    // 书签按分组排列（§13.4），未分组的在前
+                    let groups = s.bookmarkGroups
+                    for it in s.bookmarkItems where it["group_id"].str.isEmpty { r.append(.bookmark(it)) }
+                    for g in groups {
+                        let items = s.bookmarkItems.filter { $0["group_id"].str == g["id"].str }
+                        if items.isEmpty { continue }
+                        r.append(.section(g["name"].str, key: "g:" + g["id"].str, add: false))
+                        if !collapsedSections.contains("g:" + g["id"].str) { for it in items { r.append(.bookmark(it)) } }
+                    }
+                }
+            }
         }
         if !s.shared.isEmpty {
             r.append(.section(tr("nav.shared"), key: "shared", add: false))
@@ -234,6 +249,15 @@ final class SidebarViewController: UIViewController, UITableViewDataSource, UITa
             cell.configureEmpty(depth: depth)
         case .bottom(let icon, let title, _):
             cell.configure(icon: icon, title: title, badge: 0)
+        case .bookmark(let it):
+            let kind = it["kind"].string ?? "page"
+            let title = it["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? PageMeta(it["meta"]).displayTitle
+            if kind == "page" {
+                cell.configure(icon: "page", title: title, badge: 0)
+                cell.setPageIcon(it["meta"]["icon"].str, kind: it["meta"]["kind"].string ?? "page")
+            } else {
+                cell.configure(icon: kind == "block" ? "hash" : (kind == "search" ? "search" : "graph"), title: title, badge: 0)
+            }
         }
         return cell
     }
@@ -245,6 +269,15 @@ final class SidebarViewController: UIViewController, UITableViewDataSource, UITa
         case .section(_, let key, _):
             if collapsedSections.contains(key) { collapsedSections.remove(key) } else { collapsedSections.insert(key) }
             rebuild()
+        case .bookmark(let it):
+            onNavigate?()
+            let t = it["target"]
+            switch it["kind"].string ?? "page" {
+            case "block": Router.open(t["page_id"].str, block: t["block_id"].string)
+            case "search": Router.search()
+            case "graph": Router.shell?.present(UINavigationController(rootViewController: GraphViewController(scope: "all", pageID: nil)))
+            default: Router.open(t["page_id"].string ?? it["meta"]["id"].str)
+            }
         case .page(let p, _, _):
             if p.isFile {
                 guard let s = session else { return }
@@ -381,6 +414,8 @@ final class SidebarCell: UITableViewCell {
         label.text = title
         if n > 0 { badge.isHidden = false; badge.text = n > 99 ? " 99+ " : " \(n) " }
     }
+
+    func setPageIcon(_ i: String, kind: String) { icon.set(i, kind: kind) }
 
     func configureSection(_ title: String, collapsed: Bool, add: (() -> Void)?) {
         reset()

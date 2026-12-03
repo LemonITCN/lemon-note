@@ -7,6 +7,8 @@ public struct SyncLedger {
         public var seq: Int
         public var position: String
         public var json: String
+        /// 上次确认的块内容：put 的合并基准 base_data（§9.7：副本引擎上只认 base_data，不带基准会把别人刚合并进来的字当成删掉）
+        public var data: JSON
     }
 
     public struct Op: Equatable {
@@ -17,18 +19,22 @@ public struct SyncLedger {
         public var position: String
         public var baseSeq: Int
         public var canonical: String
+        /// 合并基准：上次确认的内容（新块没有）
+        public var baseData: JSON? = nil
 
         public var body: JSON {
             if op == "del" { return ["op": "del", "id": JSON(id), "base_version": JSON(baseSeq), "base_seq": JSON(baseSeq)] }
-            return ["op": "put", "id": JSON(id), "type": JSON(type), "data": data, "position": JSON(position),
-                    "base_version": JSON(baseSeq), "base_seq": JSON(baseSeq)]
+            var b: JSON = ["op": "put", "id": JSON(id), "type": JSON(type), "data": data, "position": JSON(position),
+                           "base_version": JSON(baseSeq), "base_seq": JSON(baseSeq)]
+            if let baseData { b["base_data"] = baseData }
+            return b
         }
     }
 
     public private(set) var known: [String: Known] = [:]
 
     public init(_ blocks: [BlockDoc] = []) {
-        for b in blocks { known[b.id] = Known(seq: b.seq, position: b.position, json: b.data.canonical()) }
+        for b in blocks { known[b.id] = Known(seq: b.seq, position: b.position, json: b.data.canonical(), data: b.data) }
     }
 
     public func known(_ id: String) -> Known? { known[id] }
@@ -80,10 +86,11 @@ public struct SyncLedger {
             let cj = b.data.canonical()
             let k = known[b.id]
             if let k, k.json == cj, k.position == pos[i] { continue }
-            ops.append(Op(op: "put", id: b.id, type: b.data["type"].string ?? b.type, data: b.data, position: pos[i], baseSeq: k?.seq ?? 0, canonical: cj))
+            ops.append(Op(op: "put", id: b.id, type: b.data["type"].string ?? b.type, data: b.data, position: pos[i], baseSeq: k?.seq ?? 0, canonical: cj,
+                          baseData: k?.data))
         }
         for (id, k) in known where !present.contains(id) {
-            ops.append(Op(op: "del", id: id, type: "", data: .null, position: k.position, baseSeq: k.seq, canonical: ""))
+            ops.append(Op(op: "del", id: id, type: "", data: .null, position: k.position, baseSeq: k.seq, canonical: "", baseData: nil))
         }
         return ops
     }
@@ -91,13 +98,15 @@ public struct SyncLedger {
     /// 服务器确认了一个操作。merged：服务器合并后的内容（§9.7），没有时就是提交的内容。
     public mutating func confirm(_ op: Op, seq: Int, merged: JSON?, deleted: Bool) {
         if op.op == "del" || deleted { known[op.id] = nil; return }
-        known[op.id] = Known(seq: seq, position: op.position, json: merged?.canonical() ?? op.canonical)
+        let d = merged ?? op.data
+        known[op.id] = Known(seq: seq, position: op.position, json: d.canonical(), data: d)
     }
 
     /// 远端推来的块变化（已经应用到本地）。
     public mutating func applyRemote(id: String, deleted: Bool, data: JSON?, position: String?, seq: Int) {
         if deleted { known[id] = nil; return }
-        known[id] = Known(seq: seq, position: position ?? known[id]?.position ?? "", json: data?.canonical() ?? known[id]?.json ?? "")
+        let d = data ?? known[id]?.data ?? .null
+        known[id] = Known(seq: seq, position: position ?? known[id]?.position ?? "", json: d.canonical(), data: d)
     }
 
     public mutating func forget(_ id: String) { known[id] = nil }

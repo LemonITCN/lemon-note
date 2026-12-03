@@ -64,7 +64,7 @@ final class LeafTextView: UITextView {
     override func deleteBackward() {
         // 行首退格（与上一块合并、列表项先变段落、空块删除……）由核心决定（§11）
         if selectedRange.location == 0 && selectedRange.length == 0, markedTextRange == nil, let editor {
-            editor.command("backspace_start", from: self)
+            editor.command("backspace", from: self)
             return
         }
         super.deleteBackward()
@@ -112,12 +112,7 @@ final class LeafTextView: UITextView {
 
     @objc private func kTab() { editor?.command("indent", from: self) }
     @objc private func kShiftTab() { editor?.command("outdent", from: self) }
-    @objc private func kSoftBreak() {
-        if style.isCode { insertText("\n"); return }
-        allowNewline = true
-        insertText("\n")
-        allowNewline = false
-    }
+    @objc private func kSoftBreak() { editor?.command("soft_break", from: self) }
     @objc private func kBold() { editor?.toggleMark("bold", from: self) }
     @objc private func kItalic() { editor?.toggleMark("italic", from: self) }
     @objc private func kUnderline() { editor?.toggleMark("underline", from: self) }
@@ -315,7 +310,7 @@ final class KeyboardToolbar: UIInputView {
             button("underline", tr("editor.underline")) { e()?.toggleMarkOnFocus("underline") },
             button("strike", tr("editor.strike")) { e()?.toggleMarkOnFocus("strike") },
             button("inline-code", tr("editor.inlineCode")) { e()?.toggleMarkOnFocus("code") },
-            button("math", tr("editor.inlineMath")) { e()?.commandOnFocus("toggle_mark", ["mark": "mathInline"]) },
+            button("math", tr("editor.inlineMath")) { e()?.commandOnFocus("inline_math") },
             button("link", tr("editor.link")) { e()?.promptLinkOnFocus() },
             button("palette", tr("editor.color")) { e()?.showColorMenu() },
             button("close", tr("ios.format.clear")) { e()?.commandOnFocus("clear_format") },

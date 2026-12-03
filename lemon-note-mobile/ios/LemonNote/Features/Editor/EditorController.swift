@@ -93,8 +93,15 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             self.applyRemote(d["ops"].arrayValue)
         }
         session?.on("presence", owner: self) { [weak self] d in self?.receivePresence(d) }
+        session?.on("presence.list", owner: self) { [weak self] d in
+            for it in d["list"].array ?? d["items"].arrayValue { var x = it; if x["page"].isNull { x["page"] = d["page"] }; self?.receivePresence(x) }
+        }
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.expirePresence() }
+            MainActor.assumeIsolated {
+                self?.expirePresence()
+                // 每 10 秒重发一次当作心跳（§15.1）
+                self?.sendPresenceForFocus()
+            }
         }
         PageSessionRegistry.register(self)
         Theme.shared.changed.observe(self) { [weak self] in
@@ -350,7 +357,36 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             command("split", from: tv)
             return false
         }
+        // 快捷输入（§11.2 input）：可能触发规则的字符整段交给核心（它负责插入这个字符并套规则），其余本地直接输入
+        if tv.markedTextRange == nil, !tv.style.isCode, range.length == 0, text.count == 1, EditorController.inputTriggers.contains(text),
+           wouldTrigger(tv, insert: text, at: range.location) {
+            command("input", from: tv, args: ["text": JSON(text)])
+            return false
+        }
         return true
+    }
+
+    /// 核心 edit.config 的 input_triggers：空格、* _ ~ ` $ -、不换行空格。
+    static let inputTriggers: Set<String> = [" ", "*", "_", "~", "`", "$", "-", "\u{00A0}"]
+
+    /// 本地先判断「插入这个字符后可能触发规则」，可能才走核心（不可能的照常本地输入，打字不等往返）。
+    private func wouldTrigger(_ tv: LeafTextView, insert: String, at loc: Int) -> Bool {
+        let ns = (tv.text ?? "") as NSString
+        let before = (loc > 0 ? ns.substring(to: min(loc, ns.length)) : "") + insert
+        switch insert {
+        case " ", "\u{00A0}":
+            if before.range(of: #"^(#{1,3}|[-*+]|\d+[.)]|\[[ xX]?\]|>|"|>>|```[A-Za-z0-9+#-]*|\$\$|___|\*\*\*)[ \u00A0]$"#, options: .regularExpression) != nil { return true }
+            // 空格前的网址自动链接
+            return before.range(of: #"(https?://|www\.)\S+[ \u00A0]$"#, options: .regularExpression) != nil
+        case "-":
+            return before == "---"
+        case "`":
+            return before.range(of: #"(^|\s)`[^`]+`$"#, options: .regularExpression) != nil
+        case "$":
+            return before.range(of: #"(^|\s)\$[^$\s][^$]*\$$"#, options: .regularExpression) != nil
+        default:
+            return before.range(of: #"(^|\s)(\*\*[^*]+\*\*|\*[^*\s][^*]*\*|__[^_]+__|_[^_\s][^_]*_|~~[^~]+~~|~[^~\s][^~]*~)$"#, options: .regularExpression) != nil
+        }
     }
 
     func textViewDidChange(_ textView: UITextView) {
@@ -413,9 +449,18 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         tableView.scrollRectToVisible(r.insetBy(dx: 0, dy: -40), animated: true)
     }
 
+    private var pendingMarks: [Mark]?
+
     private func applySel(_ sel: JSON) {
         guard sel["kind"].str == "text" else { return }
         focus(block: sel["block"].str, leaf: sel["leaf"].intValue, at: sel["anchor"].intValue, head: sel["head"].int)
+        // 结果给了继续输入标记：光标处输入时用它（按了加粗还没打字等）
+        if let m = pendingMarks, let tv = focused {
+            var a = tv.style.baseAttributes
+            InlineCodec.apply(m, to: &a, style: tv.style)
+            tv.typingAttributes = a
+            pendingMarks = nil
+        }
     }
 
     /// 单元格重建时保持焦点（重建前在旧视图上的选区放回新视图）。
@@ -504,7 +549,11 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         let before = i0 > 0 ? blocks[i0 - 1] : nil
         let after = iLast + 1 < blocks.count ? blocks[iLast + 1] : nil
         var p: JSON = ["blocks": .array(ids.compactMap { id in index(of: id).map { blocks[$0].data } }), "sel": sel, "cmd": JSON(cmd), "args": args,
-                       "context": ["ws": JSON(session?.wsID ?? ""), "page": JSON(pageID), "space": JSON(spaceID), "lang": JSON(L10n.lang)]]
+                       "lang": JSON(L10n.lang)]
+        // 界面当前的「继续输入标记」（§11.1 marks）
+        if let tv = focused, tv.isFirstResponder, tv.blockID == first, let m = tv.typingAttributes[.lnMarks] as? MarksBox {
+            p["marks"] = .array(m.marks.map(\.json))
+        }
         if let before { p["before"] = before.data }
         if let after { p["after"] = after.data }
         do {
@@ -524,6 +573,8 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
 
     @discardableResult
     private func apply(_ r: JSON, cmd: String, input: [String], before: String?, after: String?, selBefore: JSON) -> Bool {
+        if r["noop"].boolValue { return false }
+        pendingMarks = r["marks"].isArray ? r["marks"].arrayValue.map { Mark(json: $0) } : nil
         let old = blocks
         let next = EditMerge.apply(doc: blocks, input: input, before: before, after: after, result: r["blocks"].arrayValue, removed: r["removed"].stringArray)
         let oldIDs = old.map(\.id), newIDs = next.map(\.id)
@@ -587,17 +638,17 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         var d = blocks[i].data
         switch cmd {
         case "set_attrs":
-            let path = args["path"].arrayValue.compactMap { $0.int }
+            let path = sel["path"].arrayValue.compactMap { $0.int }
             var n = DocModel.node(d, at: path)
             for (k, v) in args["attrs"].object?.pairs ?? [] { n["attrs"][k] = v }
             return ["blocks": [DocModel.replacing(d, at: path, with: n)], "removed": [], "sel": .null]
-        case "toggle_todo", "toggle_open":
-            let key = cmd == "toggle_todo" ? "checked" : "open"
+        case "toggle_task", "toggle_open":
+            let key = cmd == "toggle_task" ? "checked" : "open"
             let path = args["path"].arrayValue.compactMap { $0.int }
             let n = DocModel.node(d, at: path)
             d = DocModel.settingAttr(d, at: path, key: key, value: JSON(!(n["attrs"][key].bool ?? false)))
             return ["blocks": [d], "removed": [], "sel": .null]
-        case "delete":
+        case "delete_blocks":
             return ["blocks": [], "removed": .array(ids.map { JSON($0) }), "sel": .null]
         case "duplicate":
             var copy = d
@@ -612,31 +663,60 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         }
     }
 
+    /// 副作用（§11.3）：界面要做的事（选文件上传、打开原子块编辑器、斜杠菜单、选择器、建子页面 / 数据库、复制子页面、移到别的页面……）。
     private func handleSideEffects(_ list: [JSON]) {
         guard let s = session else { return }
         for fx in list {
-            let bid = fx["block_id"].string ?? fx["block"].str
+            let bid = fx["block"].string ?? fx["block_id"].str
             let path = fx["path"].arrayValue.compactMap { $0.int }
+            let target: (String, [Int])? = bid.isEmpty ? nil : (bid, path)
             switch fx["kind"].str {
-            case "create_page":
+            case "choose_file", "upload":
+                let accept = fx["accept"].string ?? fx["media"].string ?? (fx["file"]["mime"].str.hasPrefix("image") ? "image" : "file")
+                if accept.hasPrefix("image") || accept.hasPrefix("video") { pickMedia(replacing: target) } else { pickFile(replacing: target) }
+            case "edit_node":
+                openNodeEditor(block: bid, path: path, attr: fx["attr"].str)
+            case "open_slash":
+                if let tv = focused, tv.isFirstResponder {
+                    let from = fx["range"]["from"].int ?? max(0, tv.selectedRange.location - 1)
+                    openSuggestions("slash", start: from, trigger: "/")
+                }
+            case "open_picker":
+                if let tv = focused, tv.isFirstResponder {
+                    openSuggestions(fx["picker"].str == "link_to_page" ? "link_block" : "mention", start: tv.selectedRange.location, trigger: "")
+                }
+            case "create_page", "create_database":
                 Task {
                     do {
-                        let m = try await s.createPage(spaceID: spaceID, parentID: pageID, title: fx["title"].str)
-                        if !bid.isEmpty { setAttrs(blockID: bid, path: path, attrs: ["pageId": JSON(m.id)]) }
-                        await flush()
-                        if fx["open"].bool ?? true { Router.open(m.id) }
+                        var node: JSON
+                        var pickArgs: JSON = .null
+                        if fx["kind"].str == "create_page" {
+                            let m = try await s.createPage(spaceID: spaceID, parentID: pageID, title: fx["title"].str)
+                            node = ["type": "childPage", "attrs": ["pageId": JSON(m.id)]]
+                            pickArgs = ["kind": "page", "id": JSON(m.id), "title": JSON(m.title)]
+                        } else {
+                            let r = try await s.createDatabase(spaceID: spaceID, parentID: pageID, inline: true)
+                            node = ["type": "childDatabase", "attrs": ["pageId": r["page"]["id"], "viewId": r["views"][0]["id"]]]
+                        }
+                        let then = fx["then"].string ?? fx["then"]["cmd"].string ?? "insert_block"
+                        let sel = focused.map { selJSON($0) } ?? ["kind": "node", "block": JSON(bid), "path": .array(path.map { JSON($0) })]
+                        let ids = [focused?.blockID ?? bid].filter { !$0.isEmpty }
+                        if then == "pick", !pickArgs.isNull {
+                            await run("pick", args: pickArgs, ids: ids, sel: sel)
+                        } else {
+                            await run("insert_block", args: ["node": node], ids: ids, sel: sel)
+                        }
                     } catch { Toast.error(error) }
                 }
-            case "create_database":
+            case "duplicate_page":
                 Task {
                     do {
-                        let r = try await s.createDatabase(spaceID: spaceID, parentID: pageID, inline: fx["inline"].bool ?? true)
-                        if !bid.isEmpty { setAttrs(blockID: bid, path: path, attrs: ["pageId": r["page"]["id"], "viewId": r["views"][0]["id"]]) }
+                        let m = try await s.duplicatePage(fx["page_id"].str)
+                        setAttrs(blockID: bid, path: path, attrs: ["pageId": JSON(m.id)])
                     } catch { Toast.error(error) }
                 }
-            case "upload":
-                let kind = fx["media"].string ?? fx["accept"].string ?? "file"
-                if kind.hasPrefix("image") || kind.hasPrefix("video") { pickMedia(replacing: bid.isEmpty ? nil : (bid, path)) } else { pickFile(replacing: bid.isEmpty ? nil : (bid, path)) }
+            case "move_to_page":
+                moveToPage(fx["page_id"].str, blocks: fx["blocks"].arrayValue)
             case "open_page":
                 Router.open(fx["page_id"].str, block: fx["block_id"].string)
             case "open_url":
@@ -649,16 +729,63 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         }
     }
 
+    /// 打开原子块的编辑器（edit_node）：网址弹输入框，公式 / 代码类进源码编辑。
+    private func openNodeEditor(block: String, path: [Int], attr: String) {
+        guard let host, let i = index(of: block) else { return }
+        let node = DocModel.node(blocks[i].data, at: path)
+        if attr == "url" {
+            Task {
+                guard let u = await Dialog.prompt(host, title: tr("editor.linkPlaceholder"), text: node["attrs"]["url"].str, placeholder: "https://", keyboard: .URL), !u.isEmpty else { return }
+                setAttrs(blockID: block, path: path, attrs: ["url": JSON(u.contains("://") ? u : "https://" + u)])
+            }
+            return
+        }
+        let vc = SourceEditorViewController(node: node, editable: editable) { [weak self] a in self?.setAttrs(blockID: block, path: path, attrs: a) }
+        host.presentSheet(vc, medium: false)
+    }
+
+    /// move_to_page：把块追加到别的页面末尾（块操作接口，新块 id）。
+    private func moveToPage(_ target: String, blocks moved: [JSON]) {
+        guard let s = session, !target.isEmpty else { return }
+        Task {
+            do {
+                let r = try await s.get("/api/pages/\(target)")
+                var last = r["blocks"].arrayValue.map { $0["position"].str }.max()
+                var ops: [JSON] = []
+                for var b in moved {
+                    b["attrs"]["id"] = JSON(newBlockID())
+                    let pos = FracIndex.safeBetween(last, nil)
+                    last = pos
+                    ops.append(["op": "put", "id": b["attrs"]["id"], "type": b["type"], "data": b, "position": JSON(pos), "base_seq": 0, "base_version": 0])
+                }
+                try await s.post("/api/pages/\(target)/ops", ["ops": .array(ops)])
+            } catch { Toast.error(error) }
+        }
+    }
+
     func setAttrs(blockID: String, path: [Int], attrs: JSON) {
-        Task { await run("set_attrs", args: ["path": .array(path.map { JSON($0) }), "attrs": attrs], ids: [blockID], sel: ["kind": "node", "block": JSON(blockID), "path": .array(path.map { JSON($0) })]) }
+        Task { await run("set_attrs", args: ["attrs": attrs], ids: [blockID], sel: ["kind": "node", "block": JSON(blockID), "path": .array(path.map { JSON($0) })]) }
+    }
+
+    /// 容器（待办项、折叠块）第一个文字叶子上的文本选区（toggle_task / toggle_open 作用于选区所在单元，§11.2）。
+    private func leafSel(_ blockID: String, under path: [Int]) -> JSON {
+        guard let i = index(of: blockID) else { return .null }
+        let leaf = DocModel.leaves(blocks[i].data).first { Array($0.path.prefix(path.count)) == path }?.index ?? 0
+        return ["kind": "text", "block": JSON(blockID), "leaf": JSON(leaf), "anchor": 0, "head": 0]
     }
 
     func toggleTodo(blockID: String, itemPath: [Int]) {
-        Task { await run("toggle_todo", args: ["path": .array(itemPath.map { JSON($0) })], ids: [blockID], sel: ["kind": "node", "block": JSON(blockID), "path": .array(itemPath.map { JSON($0) })]) }
+        Task { await run("toggle_task", args: ["path": .array(itemPath.map { JSON($0) })], ids: [blockID], sel: leafSel(blockID, under: itemPath)) }
     }
 
     func toggleOpen(blockID: String, path: [Int]) {
-        Task { await run("toggle_open", args: ["path": .array(path.map { JSON($0) })], ids: [blockID], sel: ["kind": "node", "block": JSON(blockID), "path": .array(path.map { JSON($0) })]) }
+        Task { await run("toggle_open", args: ["path": .array(path.map { JSON($0) })], ids: [blockID], sel: leafSel(blockID, under: path)) }
+    }
+
+    /// 表格操作（光标须在单元格里，§11.2 table）。
+    func tableOp(_ op: String, blockID: String) {
+        let sel = (focused?.blockID == blockID && focused?.isFirstResponder == true) ? selJSON(focused!) : leafSel(blockID, under: [0, 0])
+        Task { await run("table", args: ["op": JSON(op)], ids: [blockID], sel: sel) }
     }
 
     /// 本地插入一个新块（结尾点击、插入图片等）：走 insert_block 命令，核心没接上时本地插入。
@@ -687,21 +814,14 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
 
     // MARK: 块菜单
 
-    static let turnIntoItems: [(String, String)] = [("paragraph", "text"), ("h1", "h1"), ("h2", "h2"), ("h3", "h3"), ("bulletList", "list-bullet"),
-                                                     ("orderedList", "list-number"), ("taskList", "list-check"), ("toggle", "toggle"), ("blockquote", "quote"),
-                                                     ("callout", "callout"), ("codeBlock", "code")]
+    /// 转换为（§11.2 turn_into 的 type）。
+    static let turnIntoItems: [(String, String)] = [("text", "text"), ("h1", "h1"), ("h2", "h2"), ("h3", "h3"), ("bullet", "list-bullet"),
+                                                     ("numbered", "list-number"), ("todo", "list-check"), ("toggle", "toggle"), ("toggle_h1", "toggle"),
+                                                     ("toggle_h2", "toggle"), ("toggle_h3", "toggle"), ("quote", "quote"), ("callout", "callout"), ("code", "code")]
 
     static func turnIntoLabel(_ k: String) -> String {
-        switch k {
-        case "paragraph": return tr("editor.text")
-        case "h1", "h2", "h3": return tr("editor." + k)
-        case "bulletList": return tr("editor.bullet")
-        case "orderedList": return tr("editor.numbered")
-        case "taskList": return tr("editor.todo")
-        case "blockquote": return tr("editor.quote")
-        case "codeBlock": return tr("editor.code")
-        default: return tr("editor." + k)
-        }
+        if k.hasPrefix("toggle_h") { return tr("editor.toggle") + " " + tr("editor.h" + k.suffix(1)) }
+        return tr("editor." + k)
     }
 
     func turnIntoMenu(_ ids: [String]) -> [MenuItem] {
@@ -722,7 +842,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
     }
 
     private func runColor(_ c: String?, _ ids: [String]) {
-        Task { await run("color", args: ["color": c.map { JSON($0) } ?? .null], ids: ids, sel: focusSel(ids)) }
+        Task { await run("set_color", args: ["color": c.map { JSON($0) } ?? .null], ids: ids, sel: focusSel(ids)) }
     }
 
     private func focusSel(_ ids: [String]) -> JSON {
@@ -754,7 +874,12 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             .item(tr("editor.copyBlockLink"), "link") { [weak self] in PageActions.copyLink(self?.pageID ?? "", block: id) },
             .item(tr("ios.block.copy_markdown"), "markdown") { [weak self] in self?.copyBlocks([id]) },
             .item(tr("ios.block.select"), "check") { [weak self] in self?.startSelecting(id) },
-            .group([.item(tr("editor.deleteBlock"), "trash", danger: true) { [weak self] in self?.command("delete", blockID: id) }]),
+            .item(tr("ios.block.bookmark"), "bookmark") { [weak self] in
+                guard let self, let s = self.session else { return }
+                let title = String(DocModel.plainText(b.data).prefix(60))
+                Task { do { try await s.bookmarkBlock(page: self.pageID, block: id, title: title); Toast.show(tr("common.saved"), .success) } catch { Toast.error(error) } }
+            },
+            .group([.item(tr("editor.deleteBlock"), "trash", danger: true) { [weak self] in self?.command("delete_blocks", blockID: id) }]),
         ]
         return items
     }
@@ -861,7 +986,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             },
             .group([.item(tr("editor.deleteBlock"), "trash", danger: true) { [weak self] in
                 guard let self else { return }
-                Task { await self.run("delete", ids: ids, sel: ["kind": "blocks", "ids": .array(ids.map { JSON($0) })]); self.stopSelecting() }
+                Task { await self.run("delete_blocks", ids: ids, sel: ["kind": "blocks", "ids": .array(ids.map { JSON($0) })]); self.stopSelecting() }
             }]),
         ]
     }
@@ -871,22 +996,39 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         Task {
             let datas = ids.compactMap { id in index(of: id).map { blocks[$0].data } }
             do {
-                let r = try await AppCore.shared.call("edit.apply", ["blocks": .array(datas), "sel": ["kind": "blocks", "ids": .array(ids.map { JSON($0) })], "cmd": "copy", "args": [:]])
-                copyToPasteboard(r["clipboard"].isObject ? r["clipboard"] : r)
+                let r = try await AppCore.shared.call("edit.copy", ["blocks": .array(datas), "sel": ["kind": "blocks", "ids": .array(ids.map { JSON($0) })],
+                                                                    "titles": titlesJSON(), "users": usersJSON()])
+                copyToPasteboard(r)
             } catch {
                 if let md = try? await AppCore.shared.call("md.render", ["blocks": .array(datas)]) {
-                    UIPasteboard.general.string = md["text"].string ?? md["markdown"].str
-                    Toast.show(tr("common.copied"), .success)
+                    copyToPasteboard(["text": md["text"].string.map { JSON($0) } ?? md["markdown"], "markdown": md["text"].string.map { JSON($0) } ?? md["markdown"], "blocks": .array(datas)])
                 } else {
-                    UIPasteboard.general.string = datas.map { DocModel.plainText($0) }.joined(separator: "\n")
-                    Toast.show(tr("common.copied"), .success)
+                    copyToPasteboard(["text": JSON(datas.map { DocModel.plainText($0) }.joined(separator: "\n")), "blocks": .array(datas)])
                 }
             }
         }
     }
 
+    /// 复制时给核心的页面标题与用户名（提及在 Markdown / 纯文本里写成名字）。
+    private func titlesJSON() -> JSON {
+        guard let s = session else { return [:] }
+        var o = JSONObject()
+        for p in s.pages.values where !p.isFile { o[p.id] = JSON(p.displayTitle) }
+        return .object(o)
+    }
+
+    private func usersJSON() -> JSON {
+        guard let s = session else { return [:] }
+        var o = JSONObject()
+        for u in s.userList { o[u.id] = JSON(u.displayName) }
+        return .object(o)
+    }
+
+    static let blocksType = "cn.lemonit.note.blocks"
+
     private func copyToPasteboard(_ r: JSON) {
         var item: [String: Any] = [:]
+        if r["blocks"].isArray { item[EditorController.blocksType] = JSON.obj([("blocks", r["blocks"]), ("inline", r["inline"])]).encodedData() }
         if let t = r["text"].string ?? r["markdown"].string { item[UTType.plainText.identifier] = t }
         if let m = r["markdown"].string { item["net.daringfireball.markdown"] = m }
         if let h = r["html"].string { item[UTType.html.identifier] = h }
@@ -904,10 +1046,14 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             return true
         }
         let html = pb.data(forPasteboardType: UTType.html.identifier).flatMap { String(data: $0, encoding: .utf8) }
-        guard let text = pb.string else { return false }
-        if !text.contains("\n") && html == nil { return false }
-        var args: JSON = ["text": JSON(text)]
+        // 本程序复制的块（自定义剪贴板类型）原样粘回（§11.5 paste.blocks）
+        let ownBlocks = pb.data(forPasteboardType: EditorController.blocksType).flatMap { try? JSON.parse($0) }
+        let text = pb.string
+        if ownBlocks == nil && html == nil && (text == nil || !(text!.contains("\n") || text!.hasPrefix("http"))) { return false }
+        var args: JSON = [:]
+        if let text { args["text"] = JSON(text) }
         if let html { args["html"] = JSON(html) }
+        if let ownBlocks { args["blocks"] = ownBlocks["blocks"].isArray ? ownBlocks["blocks"] : ownBlocks; if ownBlocks["inline"].boolValue { args["inline"] = true } }
         command("paste", from: tv, args: args)
         return true
     }
@@ -919,20 +1065,46 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
 
     func undo() {
         guard let e = undoStack.popUndo() else { return }
-        restore(e.before, order: e.orderBefore, sel: e.selBefore)
+        Task { await restore(target: e.before, expect: e.after, order: e.orderBefore, sel: e.selBefore) }
     }
 
     func redo() {
         guard let e = undoStack.popRedo() else { return }
-        restore(e.after, order: e.orderAfter, sel: e.selAfter)
+        Task { await restore(target: e.after, expect: e.before, order: e.orderAfter, sel: e.selAfter) }
     }
 
-    /// 撤销结果同样经块操作接口提交（CRDT 下是一次新的编辑，不会撤掉别人的字，§14.5）。
-    private func restore(_ snap: [String: JSON?], order: [String], sel: JSON) {
+    /// 撤销 / 重做（§11.6）：现在的内容仍是这一步之后的样子就直接换回；期间合进了别人的改动时用 edit.merge3 三方合并，
+    /// 合不干净的块放弃撤销（保留别人的字）并轻提示。结果作为普通编辑经块操作接口提交。
+    private func restore(target snap: [String: JSON?], expect: [String: JSON?], order: [String], sel: JSON) async {
+        var resolved: [String: JSON?] = [:]
+        var partial = false
+        for (id, want) in snap {
+            let now = index(of: id).map { blocks[$0].data }
+            let exp = expect[id] ?? nil
+            if now == exp {
+                resolved[id] = want
+                continue
+            }
+            switch (want, now, exp) {
+            case (.some(let w), .some(let n), .some(let x)):
+                if let r = try? await AppCore.shared.call("edit.merge3", ["base": x, "ours": w, "theirs": n]), r["clean"].boolValue {
+                    resolved[id] = .some(r["block"])
+                } else {
+                    partial = true
+                }
+            case (.none, .some, .some):
+                partial = true // 要删的块被别人改过：保留
+            case (.some(let w), .none, _):
+                resolved[id] = .some(w) // 要恢复的块已不存在：重新插入（id 不变）
+            default:
+                partial = true
+            }
+        }
+        if partial { Toast.show(tr("ios.undo.partial")) }
         holdKeyboard()
         let oldIDs = blocks.map(\.id)
         var map = Dictionary(blocks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for (id, d) in snap {
+        for (id, d) in resolved {
             if let d {
                 var b = map[id] ?? BlockDoc(id: id, type: d["type"].str, position: "", data: d, seq: ledger.known(id)?.seq ?? 0)
                 b.data = d
@@ -946,7 +1118,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         let placed = Set(next.map(\.id))
         for b in blocks where map[b.id] != nil && !placed.contains(b.id) { next.append(map[b.id]!) }
         blocks = next
-        syncTable(oldIDs: oldIDs, changed: Set(snap.keys))
+        syncTable(oldIDs: oldIDs, changed: Set(resolved.keys))
         scheduleFlush()
         toolbar.refreshState()
         DispatchQueue.main.async { [weak self] in
@@ -986,7 +1158,10 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
                 if res["conflict"].boolValue { conflict = true }
                 let seq = res["seq"].int ?? res["version"].int ?? op.baseSeq + 1
                 let merged: JSON? = res["data"].isObject ? res["data"] : nil
-                ledger.confirm(op, seq: seq, merged: merged, deleted: res["deleted"].boolValue)
+                // 提交在路上时本地又改了：以「提交的内容」为基准记账（下一次 put 的 base_data 就是它，服务器把
+                // 提交 → 本地的改动合到它那边的最新内容上，别人刚合并进来的字不会被当成删掉，§15.1）
+                let changedSince = index(of: op.id).map { blocks[$0].data.canonical() != op.canonical } ?? false
+                ledger.confirm(op, seq: seq, merged: changedSince ? nil : merged, deleted: res["deleted"].boolValue)
                 guard op.op == "put", let i = index(of: op.id) else { continue }
                 blocks[i].seq = seq
                 // 服务器合并了别人的改动（§9.7）：本地在提交后没再改时用合并结果替换，光标按文本差异映射
@@ -1019,6 +1194,8 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         for op in ops {
             let id = op["id"].str
             let seq = op["seq"].int ?? op["version"].int ?? 0
+            // 不比已确认的新的直接丢弃（§15.1）
+            if seq > 0, let k = ledger.known(id), seq <= k.seq { continue }
             if let i = index(of: id), ledger.isDirty(blocks[i]) {
                 needFlush = true
                 continue
@@ -1076,7 +1253,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             updateSuggestions(q)
             return
         }
-        guard lastInsert.count == 1 || lastInsert == "[[" else { checkMarkdown(tv); return }
+        guard lastInsert.count == 1 || lastInsert == "[[" else { return }
         let before = caret > 0 ? ns.substring(to: caret) : ""
         if before.hasSuffix("/"), !tv.style.isCode {
             openSuggestions("slash", start: caret - 1, trigger: "/")
@@ -1084,30 +1261,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             openSuggestions("mention", start: caret - 1, trigger: "@")
         } else if before.hasSuffix("[["), !tv.style.isCode {
             openSuggestions("link", start: caret - 2, trigger: "[[")
-        } else {
-            checkMarkdown(tv)
         }
-    }
-
-    /// Markdown 快捷输入（§11）：只在可能触发时请核心判断（`# `、`- `、`1. `、`[] `、`> `、`" `、`>> `、```、`---`、`$$`、行内标记闭合）。
-    private func checkMarkdown(_ tv: LeafTextView) {
-        guard !tv.style.isCode, lastInsert.count == 1 else { return }
-        let ns = (tv.text ?? "") as NSString
-        let caret = tv.selectedRange.location
-        let before = caret > 0 ? ns.substring(to: caret) : ""
-        var hit = false
-        if lastInsert == " " {
-            hit = before.range(of: #"^(#{1,3}|[-*+]|\d+[.)]|\[ ?\]|>|"|>>) $"#, options: .regularExpression) != nil
-        } else if lastInsert == "-" {
-            hit = before == "---"
-        } else if lastInsert == "`" {
-            hit = before == "```" || before.range(of: #"`[^`]+`$"#, options: .regularExpression) != nil
-        } else if lastInsert == "$" {
-            hit = before == "$$" || before.range(of: #"\$[^$\s][^$]*\$$"#, options: .regularExpression) != nil
-        } else if lastInsert == "*" || lastInsert == "_" || lastInsert == "~" {
-            hit = before.range(of: #"(\*\*[^*]+\*\*|(?<![*\w])\*[^*\s][^*]*\*|__[^_]+__|(?<![_\w])_[^_\s][^_]*_|~~[^~]+~~)$"#, options: .regularExpression) != nil
-        }
-        if hit { command("input", from: tv, args: ["text": JSON(lastInsert)]) }
     }
 
     private func openSuggestions(_ kind: String, start: Int, trigger: String) {
@@ -1130,6 +1284,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         switch s.kind {
         case "slash": suggestItems = SlashItems.filter(EditorController.slashCache ?? SlashItems.fallback(), q)
         case "mention": suggestItems = MentionSource.items(q)
+        case "link_block": suggestItems = MentionSource.links(q).filter { $0.kind != "new" }
         default: suggestItems = MentionSource.links(q)
         }
         panel.show(suggestItems)
@@ -1147,7 +1302,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         guard let s = suggest, i >= 0, i < suggestItems.count, let tv = focused else { closeSuggestions(); return }
         let it = suggestItems[i]
         let caret = tv.selectedRange.location
-        let range: JSON = ["from": JSON(s.start), "to": JSON(caret)]
+        let range: JSON = s.trigger.isEmpty ? .null : ["from": JSON(s.start), "to": JSON(caret)]
         closeSuggestions()
         commitText(tv)
         let sel = selJSON(tv)
@@ -1157,15 +1312,20 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             case "slash":
                 await run("slash", args: ["key": JSON(it.key), "range": range], ids: [bid], sel: sel)
             case "mention":
-                await run("insert_mention", args: ["kind": JSON(it.kind), "id": JSON(it.id), "label": JSON(it.label), "date": it.date.map { JSON($0) } ?? .null, "range": range],
-                          ids: [bid], sel: sel)
+                // @ 选择结果（§11.2 pick）：页面 / 用户 / 日期提及
+                var a: JSON = ["kind": JSON(it.kind), "title": JSON(it.label), "range": range]
+                if !it.id.isEmpty { a["id"] = JSON(it.id) }
+                if let d = it.date { a["date"] = JSON(d) }
+                await run("pick", args: a, ids: [bid], sel: sel)
+            case "link_block":
+                await run("pick", args: ["kind": "link_to_page", "id": JSON(it.id), "title": JSON(it.label), "range": range], ids: [bid], sel: sel)
             default:
-                var pid = it.id
-                if it.kind == "new", let s = session {
-                    guard let m = try? await s.createPage(spaceID: spaceID, parentID: pageID, title: it.label) else { return }
-                    pid = m.id
+                // [[ 的结果也是页面提及；不存在时 new_page 由核心给 create_page，界面建好后再 pick
+                if it.kind == "new" {
+                    await run("pick", args: ["kind": "new_page", "title": JSON(it.label), "range": range], ids: [bid], sel: sel)
+                } else {
+                    await run("pick", args: ["kind": "page", "id": JSON(it.id), "title": JSON(it.label), "range": range], ids: [bid], sel: sel)
                 }
-                await run("insert_link", args: ["page_id": JSON(pid), "title": JSON(it.label), "range": range], ids: [bid], sel: sel)
             }
         }
     }
@@ -1287,15 +1447,34 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         let sel = selJSON(tv)
         let bid = tv.blockID
         host.startComment(blockID: bid, quote: quote) { [weak self] threadID in
-            Task { await self?.run("toggle_mark", args: ["mark": "comment", "attrs": ["threadId": JSON(threadID)], "on": true], ids: [bid], sel: sel) }
+            Task { await self?.run("set_mark", args: ["mark": "comment", "attrs": ["threadId": JSON(threadID)]], ids: [bid], sel: sel) }
         }
     }
 
-    /// 去掉被删除线程的批注标记。
+    /// 去掉被删除线程的批注标记：只去这一个线程的（别的线程不动），作为普通编辑提交。
     func removeComment(_ threadID: String) {
-        for b in blocks where b.data.canonical().contains(threadID) {
-            Task { await run("remove_comment", args: ["thread_id": JSON(threadID)], ids: [b.id], sel: ["kind": "blocks", "ids": [JSON(b.id)]]) }
+        let old = blocks
+        var changed = Set<String>()
+        func strip(_ n: JSON) -> JSON {
+            var n = n
+            if var marks = n["marks"].array {
+                let before = marks.count
+                marks.removeAll { $0["type"].str == "comment" && $0["attrs"]["threadId"].str == threadID }
+                if marks.count != before { if marks.isEmpty { n.remove("marks") } else { n["marks"] = .array(marks) } }
+            }
+            if let kids = n["content"].array { n["content"] = .array(kids.map(strip)) }
+            return n
         }
+        for i in blocks.indices where blocks[i].data.canonical().contains(threadID) {
+            let d = strip(blocks[i].data)
+            if d != blocks[i].data { blocks[i].data = d; changed.insert(blocks[i].id) }
+        }
+        guard !changed.isEmpty else { return }
+        var b: [String: JSON?] = [:], a: [String: JSON?] = [:]
+        for id in changed { b[id] = .some(old.first { $0.id == id }?.data); a[id] = .some(blocks.first { $0.id == id }?.data) }
+        undoStack.push(PageEdit(before: b, after: a, orderBefore: old.map(\.id), orderAfter: blocks.map(\.id), selBefore: .null, selAfter: .null))
+        syncTable(oldIDs: old.map(\.id), changed: changed)
+        scheduleFlush()
     }
 
     func revealComment(_ threadID: String) {
@@ -1314,7 +1493,10 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
     private func sendPresenceForFocus() {
         guard let tv = focused, tv.isFirstResponder else { return }
         let (a, h) = tv.anchorHead
-        sendPresence(["block": JSON(tv.blockID), "leaf": JSON(tv.leaf), "anchor": JSON(a), "head": JSON(h),
+        guard let i = index(of: tv.blockID) else { return }
+        // 偏移用块内序列偏移（§15.1，与网页版、CRDT 一致）
+        let d = blocks[i].data
+        sendPresence(["block": JSON(tv.blockID), "anchor": JSON(DocModel.blockOffset(d, leaf: tv.leaf, offset: a)), "head": JSON(DocModel.blockOffset(d, leaf: tv.leaf, offset: h)),
                       "name": JSON(session?.me?.displayName ?? ""), "color": JSON(RGBA(C.accent).hex)])
     }
 
@@ -1327,12 +1509,20 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         guard d["page"].str == pageID || d["page_id"].str == pageID else { return }
         let conn = d["conn"].string ?? d["conn_id"].string ?? d["user"]["id"].str
         let st = d["state"]
+        // 陌生连接：立即回发一次自己的位置（§15.1，不必等心跳）
+        if presence[conn] == nil, !st.isNull { sendPresenceForFocus() }
         if st.isNull {
             presence[conn] = nil
         } else {
             let name = st["name"].string ?? d["user"]["display_name"].str
             let color = UIColor(hex: st["color"].string ?? d["user"]["color"].str) ?? C.accent
-            presence[conn] = (name, color, st["block"].str, st["anchor"].intValue, st["head"].intValue, st["leaf"].intValue, Date())
+            let bid = st["block"].str
+            guard let i = index(of: bid), let h = DocModel.leafOffset(blocks[i].data, st["head"].intValue) else { presence[conn] = nil; refreshCursors(); return }
+            // anchor 在别的块（跨块选区）时只画光标
+            let sameBlock = st["anchor_block"].string.map { $0 == bid } ?? true
+            let a = sameBlock ? DocModel.leafOffset(blocks[i].data, st["anchor"].intValue) : nil
+            let anchor = (a?.leaf == h.leaf) ? a!.offset : h.offset
+            presence[conn] = (name, color, bid, anchor, h.offset, h.leaf, Date())
         }
         refreshCursors()
     }
@@ -1375,6 +1565,12 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         return UITableViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
     }
 
+    /// 拖动的窗口：从源到目标的整段（§11.8）。
+    private func windowIDs(from a: String, to b: String) -> [String] {
+        guard let i = index(of: a), let j = index(of: b) else { return [a] }
+        return blocks[min(i, j)...max(i, j)].map(\.id)
+    }
+
     func tableView(_ tableView: UITableView, performDropWith coordinator: UITableViewDropCoordinator) {
         guard let id = coordinator.session.localDragSession?.items.first?.localObject as? String, let dest = coordinator.destinationIndexPath, dest.section == 1 else { return }
         let target = dest.row
@@ -1382,7 +1578,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         Task {
             var ok = false
             if let tid = targetID, tid != id {
-                ok = await run("move", args: ["target": JSON(tid), "position": JSON(target < blocks.count ? "before" : "after")], ids: [id], sel: ["kind": "blocks", "ids": [JSON(id)]])
+                ok = await run("move_to", args: ["target": JSON(tid), "side": JSON(target < blocks.count ? "before" : "after")], ids: windowIDs(from: id, to: tid), sel: ["kind": "blocks", "ids": [JSON(id)]])
             }
             if !ok { localMove(id, to: target) }
         }

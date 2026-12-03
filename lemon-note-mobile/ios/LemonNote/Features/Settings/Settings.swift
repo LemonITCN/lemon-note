@@ -241,7 +241,24 @@ final class SecuritySettings: FormViewController {
             guard let self, let s = self.session() else { return }
             Task { _ = try? await s.post("/api/me/sessions/revoke-others"); await self.reload() }
         })
-        sections = [FormSection(tr("settings.twoFactor"), footer: tr("settings.twoFactorTip"), mfa), FormSection(tr("settings.sessions"), devs)]
+        // 客户端设备令牌（§15.1：GET /api/me/devices、DELETE /api/me/devices/{id}）
+        let devices = (try? await s.get("/api/me/devices"))?["devices"].arrayValue ?? []
+        let devRows: [FormRow] = devices.isEmpty ? [.note(tr("common.none"))] : devices.map { d in
+            let name = d["name"].string ?? d["device_name"].str
+            let detail = d["last_used_at"].double.map { TimeText.relative($0) } ?? tr("settings.neverUsed")
+            return .button(name + "\n" + detail, icon: "monitor", style: "default") { [weak self] in self?.revokeDevice(d) }
+        }
+        sections = [FormSection(tr("settings.twoFactor"), footer: tr("settings.twoFactorTip"), mfa), FormSection(tr("settings.sessions"), devs),
+                    FormSection(tr("ios.settings.devices"), devRows)]
+    }
+
+    private func revokeDevice(_ d: JSON) {
+        guard let s = session() else { return }
+        Task {
+            guard await Dialog.confirm(self, title: tr("settings.revoke"), message: d["name"].str, danger: true) else { return }
+            _ = try? await s.del("/api/me/devices/\(d["id"].str)")
+            await reload()
+        }
     }
 
     private func revoke(_ x: JSON) {
@@ -348,7 +365,7 @@ final class TokenSettings: FormViewController {
 
     override func reload() async {
         guard let s = session() else { return }
-        tokens = (try? await s.get("/api/me/tokens"))?["tokens"].arrayValue ?? []
+        tokens = ((try? await s.get("/api/me/tokens"))?["tokens"].arrayValue ?? []).filter { $0["kind"].str != "device" }
         grants = (try? await s.get("/api/me/oauth-grants"))?["grants"].arrayValue ?? []
         sections = [
             FormSection(tr("settings.tokens"), footer: tr("settings.mcpTip"), tokens.map { t in

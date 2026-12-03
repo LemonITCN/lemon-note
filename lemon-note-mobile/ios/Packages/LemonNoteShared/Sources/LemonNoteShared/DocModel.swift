@@ -277,6 +277,56 @@ public enum DocModel {
         return out
     }
 
+    /// 在线状态的偏移口径（§15.1，与 CRDT 序列一致）：块内按文档顺序，每个文本块开头计 1，每个 UTF-16 码元计 1，
+    /// 每个行内节点计 1，块内原子节点计 1，容器的开头结尾不计；顶层是原子块时恒为 0。
+    /// 返回顺序排好的片段：(是不是文本叶子, 叶子编号, 起点, 长度)。
+    static func sequence(_ root: JSON) -> [(text: Bool, leaf: Int, start: Int, length: Int)] {
+        var out: [(Bool, Int, Int, Int)] = []
+        var pos = 0
+        var leaf = 0
+        func rec(_ n: JSON) {
+            let t = n["type"].str
+            if NodeKind.textblocks.contains(t) {
+                let len = Inline.length(Inline.items(n["content"].arrayValue))
+                out.append((true, leaf, pos, len))
+                leaf += 1
+                pos += 1 + len
+                return
+            }
+            let kids = n["content"].arrayValue
+            if kids.isEmpty {
+                out.append((false, -1, pos, 0))
+                pos += 1
+                return
+            }
+            for k in kids { rec(k) }
+        }
+        if NodeKind.textblocks.contains(root["type"].str) || !root["content"].isArray {
+            rec(root)
+        } else {
+            for k in root["content"].arrayValue { rec(k) }
+        }
+        return out
+    }
+
+    /// 叶子内偏移 → 块内序列偏移。
+    public static func blockOffset(_ root: JSON, leaf: Int, offset: Int) -> Int {
+        guard let s = sequence(root).first(where: { $0.text && $0.leaf == leaf }) else { return 0 }
+        return s.start + 1 + max(0, min(offset, s.length))
+    }
+
+    /// 块内序列偏移 → (叶子, 叶子内偏移)；落在原子节点上时取下一个叶子开头。
+    public static func leafOffset(_ root: JSON, _ off: Int) -> (leaf: Int, offset: Int)? {
+        let seq = sequence(root).filter(\.text)
+        guard !seq.isEmpty else { return nil }
+        for s in seq where off <= s.start + s.length + 1 && off >= s.start {
+            return (s.leaf, max(0, min(s.length, off - s.start - 1)))
+        }
+        if let after = seq.first(where: { $0.start > off }) { return (after.leaf, 0) }
+        let last = seq[seq.count - 1]
+        return (last.leaf, last.length)
+    }
+
     /// 页面大纲：标题块与折叠标题（右侧面板「大纲」用）。
     public static func outline(_ blocks: [BlockDoc]) -> [(id: String, level: Int, text: String)] {
         var out: [(String, Int, String)] = []

@@ -558,10 +558,10 @@ final class TableAtom: AtomView {
         guard editable else { return [] }
         let e = editor, b = blockID
         return [.sub(tr("editor.table"), "table", [
-            .item(tr("ios.table.add_row"), "plus") { e?.command("table_add_row", blockID: b) },
-            .item(tr("ios.table.add_col"), "plus") { e?.command("table_add_column", blockID: b) },
-            .item(tr("ios.table.del_row"), "minus") { e?.command("table_delete_row", blockID: b) },
-            .item(tr("ios.table.del_col"), "minus") { e?.command("table_delete_column", blockID: b) },
+            .item(tr("ios.table.add_row"), "plus") { e?.tableOp("add_row_after", blockID: b) },
+            .item(tr("ios.table.add_col"), "plus") { e?.tableOp("add_col_after", blockID: b) },
+            .item(tr("ios.table.del_row"), "minus") { e?.tableOp("delete_row", blockID: b) },
+            .item(tr("ios.table.del_col"), "minus") { e?.tableOp("delete_col", blockID: b) },
         ])]
     }
 }

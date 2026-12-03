@@ -253,8 +253,8 @@ final class TagPagesViewController: UITableViewController {
         tableView.register(PageRowCell.self, forCellReuseIdentifier: "p")
         Task {
             guard let s = Session.current else { return }
-            let enc = tag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? tag
-            pages = ((try? await s.get("/api/tags/\(enc)/pages"))?["pages"].arrayValue ?? []).map { PageMeta($0["meta"].isObject ? $0["meta"] : $0) }
+            let r = try? await s.get("/api/tags/pages", query: ["tag": JSON(tag), "space": JSON(s.currentSpaceID)])
+            pages = (r?["pages"].arrayValue ?? []).map { PageMeta($0["meta"].isObject ? $0["meta"] : $0) }
             tableView.reloadData()
         }
     }
@@ -480,7 +480,7 @@ enum DailyNotes {
         guard let s = Session.current else { return }
         Task {
             do {
-                var body: JSON = ["space": JSON(s.currentSpaceID)]
+                var body: JSON = ["space": JSON(s.currentSpaceID), "tz": JSON(TimeZone.current.identifier)]
                 if offset != 0 { body["date"] = JSON(TimeText.dayKey(Date().addingTimeInterval(Double(offset) * 86400))) }
                 let r = try await s.post("/api/daily", body)
                 let p = r["page"].isObject ? r["page"] : (r["meta"].isObject ? r["meta"] : r)
@@ -495,7 +495,11 @@ enum DailyNotes {
         guard let s = Session.current else { return }
         Task {
             do {
-                let r = try await s.post("/api/daily", ["space": JSON(s.currentSpaceID), "from_page": JSON(pageID), "step": JSON(d)])
+                // 当前页面是日记时它的标题就是日期（按日记格式），服务器找前后最近的一篇（§15.1 direction）
+                let title = s.pages[pageID]?.title ?? ""
+                var body: JSON = ["space": JSON(s.pages[pageID]?.spaceID ?? s.currentSpaceID), "direction": JSON(d < 0 ? "prev" : "next"), "tz": JSON(TimeZone.current.identifier)]
+                if title.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil { body["date"] = JSON(title) }
+                let r = try await s.post("/api/daily", body)
                 let p = r["page"].isObject ? r["page"] : r
                 Router.open(p["id"].str)
             } catch { Toast.error(error) }
@@ -508,6 +512,7 @@ final class TemplatePickerViewController: UITableViewController {
     enum Mode { case browse, newPage(parent: String?), insert(pageID: String) }
     private let mode: Mode
     private var templates: [PageMeta] = []
+    private var paths: [String: String] = [:]
 
     init(mode: Mode) {
         self.mode = mode
@@ -529,6 +534,7 @@ final class TemplatePickerViewController: UITableViewController {
             guard let s = Session.current else { return }
             let r = try? await s.get("/api/templates", query: ["space": JSON(s.currentSpaceID)])
             templates = (r?["templates"].array ?? r?["pages"].arrayValue ?? []).map { PageMeta($0["meta"].isObject ? $0["meta"] : $0) }
+            paths = Dictionary((r?["templates"].arrayValue ?? []).map { ($0["id"].str, $0["path"].str) }, uniquingKeysWith: { a, _ in a })
             tableView.backgroundView = templates.isEmpty ? EmptyStateView(icon: "template", text: tr("ios.template.empty")) : nil
             tableView.reloadData()
         }
@@ -539,27 +545,35 @@ final class TemplatePickerViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let c = tableView.dequeueReusableCell(withIdentifier: "p", for: indexPath) as! PageRowCell
         let t = templates[indexPath.row]
-        c.set(icon: t.icon, kind: t.kind, title: t.displayTitle, sub: Session.current?.pathText(t.id))
+        c.set(icon: t.icon, kind: t.kind, title: t.displayTitle, sub: paths[t.id] ?? Session.current?.pathText(t.id))
         return c
     }
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard let s = Session.current else { return }
         let t = templates[indexPath.row]
+        let tz = JSON(TimeZone.current.identifier)
         switch mode {
         case .browse:
             dismiss(animated: true) { Router.open(t.id) }
         case .newPage(let parent):
             Task {
                 do {
-                    let m = try await s.createPage(parentID: parent, templateID: t.id)
-                    dismiss(animated: true) { Router.open(m.id) }
+                    // 从模板新建（§15.1：templates/apply 的 new_page；老服务器退回 POST /api/pages 的 template_id）
+                    var id = ""
+                    if let r = try? await s.post("/api/templates/apply", ["template": JSON(t.id), "tz": tz,
+                                                                          "new_page": ["space_id": JSON(s.currentSpaceID), "parent_id": JSON(parent ?? ""), "title": ""]]) {
+                        id = r["page"]["id"].str
+                        s.upsert(json: r["page"])
+                    }
+                    if id.isEmpty { id = try await s.createPage(parentID: parent, templateID: t.id).id }
+                    dismiss(animated: true) { Router.open(id) }
                 } catch { Toast.error(error) }
             }
         case .insert(let pid):
             Task {
                 do {
-                    try await s.post("/api/templates/apply", ["page": JSON(pid), "template": JSON(t.id)])
+                    try await s.post("/api/templates/apply", ["page": JSON(pid), "template": JSON(t.id), "tz": tz])
                     dismiss(animated: true)
                     Toast.show(tr("common.done"), .success)
                 } catch { Toast.error(error) }
