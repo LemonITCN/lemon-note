@@ -34,7 +34,7 @@ class LnColors(
     val accent: Color, val accentHover: Color, val accentSoft: Color,
     /** 命名色：文字色 c-<名>、背景色 cb-<名>（gray brown orange yellow green blue purple pink red）。 */
     val named: Map<String, Color>,
-    /** 代码着色 8 类（§12.6）。 */
+    /** 代码着色：类名 → 颜色（§12.6，核心给几类就有几类）。 */
     val syntax: Map<String, Color>,
     /** 原始调色板（图表系列色等）。 */
     val raw: Map<String, Any?>,
@@ -79,8 +79,8 @@ private val LIGHT = mapOf(
     "c-blue" to "#337ea9", "c-purple" to "#9065b0", "c-pink" to "#c14c8a", "c-red" to "#d44c47",
     "cb-gray" to "#f1f1ef", "cb-brown" to "#f4eeee", "cb-orange" to "#fbecdd", "cb-yellow" to "#fbf3db", "cb-green" to "#edf3ec",
     "cb-blue" to "#e7f3f8", "cb-purple" to "#f4f0f7", "cb-pink" to "#f9eef3", "cb-red" to "#fdebec",
-    "syntax.keyword" to "#a626a4", "syntax.string" to "#50a14f", "syntax.number" to "#986801", "syntax.comment" to "#a0a1a7",
-    "syntax.function" to "#4078f2", "syntax.type" to "#c18401", "syntax.operator" to "#0184bc", "syntax.punct" to "#383a42",
+    "syntax.keyword" to "#b5408a", "syntax.type" to "#b5408a", "syntax.variable" to "#7b5bd6", "syntax.function" to "#2f6fde",
+    "syntax.string" to "#2f8a5b", "syntax.number" to "#c05a17", "syntax.comment" to "#9a9994", "syntax.operator" to "#2b2b2a", "syntax.punct" to "#2b2b2a",
 )
 
 private val DARK = mapOf(
@@ -93,8 +93,8 @@ private val DARK = mapOf(
     "c-blue" to "#5e87c9", "c-purple" to "#9d68d3", "c-pink" to "#d15796", "c-red" to "#df5452",
     "cb-gray" to "#2f2f2f", "cb-brown" to "#4a3229", "cb-orange" to "#5c3b23", "cb-yellow" to "#56452f", "cb-green" to "#243d30",
     "cb-blue" to "#143a4e", "cb-purple" to "#3c2d49", "cb-pink" to "#4e2c3c", "cb-red" to "#522e2a",
-    "syntax.keyword" to "#c678dd", "syntax.string" to "#98c379", "syntax.number" to "#d19a66", "syntax.comment" to "#7f848e",
-    "syntax.function" to "#61afef", "syntax.type" to "#e5c07b", "syntax.operator" to "#56b6c2", "syntax.punct" to "#abb2bf",
+    "syntax.keyword" to "#e480c2", "syntax.type" to "#e480c2", "syntax.variable" to "#b39af0", "syntax.function" to "#7aa7f0",
+    "syntax.string" to "#7ccf9f", "syntax.number" to "#f0a46b", "syntax.comment" to "#73726e", "syntax.operator" to "#e6e6e3", "syntax.punct" to "#e6e6e3",
 )
 
 private val ACCENT_VALUES = mapOf(
@@ -127,8 +127,10 @@ fun buildColors(dark: Boolean, accent: String, core: Map<String, Any?>): LnColor
         named["c-$n"] = pick("c-$n")
         named["cb-$n"] = pick("cb-$n")
     }
+    // 代码着色按类名动态取色（§12.6）：内置的 9 类打底，核心调色板里有的 syntax.* 颜色都覆盖 / 补充进来（不是颜色的键如 comment_italic 忽略）
     val syntax = HashMap<String, Color>()
-    for (k in listOf("keyword", "string", "number", "comment", "function", "type", "operator", "punct")) syntax[k] = pick("syntax.$k")
+    for (k in base.keys) if (k.startsWith("syntax.")) syntax[k.removePrefix("syntax.")] = pick(k)
+    for ((k, v) in core) if (k.startsWith("syntax.") && v is String) Colors.parse(v)?.let { syntax[k.removePrefix("syntax.")] = Color(it) }
     return LnColors(
         dark = dark,
         bg = pick("bg"), bgElev = pick("bg-elev"), bgSoft = pick("bg-soft"), bgSunken = pick("bg-sunken"),

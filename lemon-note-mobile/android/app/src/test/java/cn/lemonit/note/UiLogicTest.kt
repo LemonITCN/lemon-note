@@ -150,3 +150,14 @@ class MiscTest {
         assertEquals(10f, g.bounds[2])
     }
 }
+
+class SyntaxPaletteTest {
+    @Test
+    fun dynamicSyntaxClasses() {
+        val c = cn.lemonit.note.ui.theme.buildColors(false, "blue", mapOf("syntax.variable" to "#112233", "syntax.attr" to "#445566", "syntax.comment_italic" to true))
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF112233), c.syntax["variable"])
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF445566), c.syntax["attr"])
+        assertNull(c.syntax["comment_italic"])
+        assertNotNull(cn.lemonit.note.ui.theme.buildColors(true, "blue", emptyMap()).syntax["variable"])
+    }
+}
