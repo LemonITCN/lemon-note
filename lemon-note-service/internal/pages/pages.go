@@ -49,6 +49,7 @@ type BlockDoc struct {
 	Position string          `json:"position"`
 	Data     json.RawMessage `json:"data"`
 	Version  int64           `json:"version"`
+	Seq      int64           `json:"seq"` // 块的服务器序号（desktop.md §9.7），提交时作为 base_seq
 }
 
 // PageDoc 是页面加正文。
@@ -102,7 +103,7 @@ func (s *Service) Doc(ctx context.Context, id string) (*PageDoc, error) {
 	}
 	d := &PageDoc{Page: p, Flags: p.GetFlags(), Props: rawOr(p.Props, "{}"), Blocks: make([]BlockDoc, 0, len(bs))}
 	for _, b := range bs {
-		d.Blocks = append(d.Blocks, BlockDoc{ID: b.ID, Type: b.Type, Position: b.Position, Data: json.RawMessage(b.Data), Version: b.Version})
+		d.Blocks = append(d.Blocks, BlockDoc{ID: b.ID, Type: b.Type, Position: b.Position, Data: json.RawMessage(b.Data), Version: b.Version, Seq: b.Seq})
 	}
 	return d, nil
 }
