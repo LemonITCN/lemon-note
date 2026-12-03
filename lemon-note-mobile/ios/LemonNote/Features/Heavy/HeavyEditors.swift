@@ -285,8 +285,10 @@ final class WhiteboardViewController: UIViewController {
     private var renderTask: Task<Void, Never>?
     private var lastRender = Date.distantPast
     private let tools = ["select", "rectangle", "diamond", "ellipse", "arrow", "line", "freedraw", "text", "eraser"]
-    private let toolIcons = ["select": "arrow-up-right", "rectangle": "page-empty", "diamond": "status", "ellipse": "dot", "arrow": "arrow-right", "line": "minus",
-                             "freedraw": "edit", "text": "text", "eraser": "trash"]
+    /// 白板工具图标三端统一用 wb:* 名字（§12.2）
+    private let toolIcons = ["select": "wb:select", "rectangle": "wb:rectangle", "diamond": "wb:diamond", "ellipse": "wb:ellipse", "arrow": "wb:arrow", "line": "wb:line",
+                             "freedraw": "wb:pen", "text": "wb:text", "eraser": "wb:eraser"]
+    private var fitted = false
     private var toolButtons: [String: UIButton] = [:]
 
     init(data: JSON, title: String, editable: Bool, onSave: @escaping (JSON) -> Void) {
@@ -303,8 +305,13 @@ final class WhiteboardViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = C.bg
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: tr("common.done"), primaryAction: UIAction { [weak self] _ in self?.close() })
+        let viewMenu = UIBarButtonItem(image: Icon.image("view:fit", size: 18), menu: Menus.build([
+            .item(tr("graph.fit"), "view:fit") { [weak self] in self?.fitContent(fill: false) },
+            .item(tr("ios.wb.fill"), "view:fill") { [weak self] in self?.fitContent(fill: true) },
+        ]))
+        navigationItem.rightBarButtonItems = [viewMenu]
         if editable {
-            navigationItem.rightBarButtonItems = [
+            navigationItem.rightBarButtonItems = [viewMenu,
                 UIBarButtonItem(image: Icon.image("trash", size: 18), primaryAction: UIAction { [weak self] _ in self?.deleteSelected() }),
                 UIBarButtonItem(image: Icon.image("palette", size: 18), menu: Menus.build(["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00", "#9c36b5"].map { c in
                     .item(c, "palette") { [weak self] in self?.style(["strokeColor": JSON(c)]) }
@@ -355,7 +362,37 @@ final class WhiteboardViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if !fitted, canvas.bounds.width > 0 {
+            fitted = true
+            fitContent(fill: false, render: false)
+        }
         requestScene(force: true)
+    }
+
+    /// 内容外框（画布坐标，按元素的 x / y / width / height 与线条点粗算）。
+    private func contentBounds() -> CGRect? {
+        var r: CGRect?
+        for e in data["elements"].arrayValue where !e["isDeleted"].boolValue {
+            let x = e["x"].double ?? 0, y = e["y"].double ?? 0
+            var b = CGRect(x: x, y: y, width: e["width"].double ?? 0, height: e["height"].double ?? 0).standardized
+            for p in e["points"].arrayValue {
+                b = b.union(CGRect(x: x + (p[0].double ?? 0), y: y + (p[1].double ?? 0), width: 0, height: 0))
+            }
+            r = r.map { $0.union(b) } ?? b
+        }
+        return r
+    }
+
+    /// 适应窗口（全部内容放进视口，最多放大到 100%）/ 放大到窗口（内容铺满视口，可超过 100%）。
+    private func fitContent(fill: Bool, render: Bool = true) {
+        let size = canvas.bounds.size
+        guard size.width > 0, let b = contentBounds(), b.width > 0 || b.height > 0 else { return }
+        let pad: CGFloat = 40
+        let z = min((size.width - pad * 2) / max(1, b.width), (size.height - pad * 2) / max(1, b.height))
+        viewport.zoom = max(0.1, min(8, fill ? z : min(1, z)))
+        viewport.x = b.midX - size.width / 2 / viewport.zoom
+        viewport.y = b.midY - size.height / 2 / viewport.zoom
+        if render { requestScene(force: true) }
     }
 
     private func setTool(_ t: String) {
@@ -404,7 +441,9 @@ final class WhiteboardViewController: UIViewController {
         case "text":
             Task {
                 guard let t = await Dialog.prompt(self, title: tr("ios.wb.tool.text")), !t.isEmpty else { return }
-                op("create", ["type": "text", "x": JSON(Double(c.x)), "y": JSON(Double(c.y)), "text": JSON(t)])
+                // add 建出空文字元素，再用 text 写入（核心按字号算外框，§12.7 whiteboard.edit）
+                let id = WhiteboardViewController.newElementID()
+                ops([("add", ["type": "text", "x": JSON(Double(c.x)), "y": JSON(Double(c.y)), "id": JSON(id)]), ("text", ["id": JSON(id), "text": JSON(t)])], select: id)
             }
         case "eraser":
             hit(c) { [weak self] id in if let id { self?.op("delete", ["ids": [JSON(id)]]) } }
@@ -423,7 +462,7 @@ final class WhiteboardViewController: UIViewController {
             guard let self, let id else { return }
             Task {
                 guard let t = await Dialog.prompt(self, title: tr("common.edit")) else { return }
-                self.op("set_text", ["id": JSON(id), "text": JSON(t)])
+                self.op("text", ["id": JSON(id), "text": JSON(t)])
             }
         }
     }
@@ -447,7 +486,7 @@ final class WhiteboardViewController: UIViewController {
             args["x"] = JSON(Double(min(ca.x, cb.x))); args["y"] = JSON(Double(min(ca.y, cb.y)))
             args["w"] = JSON(Double(abs(cb.x - ca.x))); args["h"] = JSON(Double(abs(cb.y - ca.y)))
         }
-        op("create", args)
+        op("add", args)
     }
 
     func moveSelected(by d: CGPoint) {
@@ -460,7 +499,10 @@ final class WhiteboardViewController: UIViewController {
 
     private func style(_ s: JSON) {
         guard !selected.isEmpty else { return }
-        op("set_style", ["ids": JSON(selected), "style": s])
+        // style 的参数就是元素字段（strokeColor 等）加 ids
+        var args = s
+        args["ids"] = JSON(selected)
+        op("style", args)
     }
 
     private func deleteSelected() {
@@ -470,16 +512,31 @@ final class WhiteboardViewController: UIViewController {
     }
 
     func op(_ name: String, _ args: JSON) {
+        ops([(name, args)], select: nil)
+    }
+
+    /// 依次调 whiteboard.edit（op：add / move / style / text / delete / duplicate 等）；新建元素后选中它并回到选择工具。
+    private func ops(_ list: [(String, JSON)], select: String?) {
         guard editable else { return }
         Task {
             do {
-                let r = try await AppCore.shared.call("whiteboard.edit", ["data": data, "op": JSON(name), "args": args])
-                data = r["data"]
-                if name == "create", let first = r["changed"].stringArray.first { selected = [first]; setTool("select") }
+                var created: String?
+                for (name, args) in list {
+                    let r = try await AppCore.shared.call("whiteboard.edit", ["data": data, "op": JSON(name), "args": args])
+                    data = r["data"]
+                    if name == "add" { created = r["changed"].stringArray.first }
+                }
+                if let id = select ?? created { selected = [id]; setTool("select") }
                 dirty = true
                 requestScene(force: true)
             } catch { Toast.error(error) }
         }
+    }
+
+    /// 元素 id：21 位，字符集同 Excalidraw。
+    static func newElementID() -> String {
+        let chars = Array("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
+        return String((0..<21).map { _ in chars[Int.random(in: 0..<chars.count)] })
     }
 
     private func close() {

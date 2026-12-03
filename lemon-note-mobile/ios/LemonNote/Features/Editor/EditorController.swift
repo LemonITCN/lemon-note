@@ -94,7 +94,8 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         }
         session?.on("presence", owner: self) { [weak self] d in self?.receivePresence(d) }
         session?.on("presence.list", owner: self) { [weak self] d in
-            for it in d["list"].array ?? d["items"].arrayValue { var x = it; if x["page"].isNull { x["page"] = d["page"] }; self?.receivePresence(x) }
+            // 首次发送在线状态后收到的已在场协作者 {page, peers: [{conn, user, state}]}
+            for it in d["peers"].arrayValue { var x = it; if x["page"].isNull { x["page"] = d["page"] }; self?.receivePresence(x) }
         }
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -541,7 +542,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
 
     func promptLinkOnFocus() { if let tv = focused { promptLink(from: tv) } }
 
-    /// 调 edit.apply；简单的结构操作（改属性、勾选待办、展开折叠、删除、复制、移动、插入块）在核心没有接上时本地完成。
+    /// 调 edit.apply（§11）：结构编辑一律由核心的编辑语义算结果，界面只按窗口语义合并。
     @discardableResult
     func run(_ cmd: String, args: JSON = [:], ids: [String], sel: JSON) async -> Bool {
         guard editable, let first = ids.first, let i0 = index(of: first) else { return false }
@@ -559,12 +560,6 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         do {
             let r = try await AppCore.shared.call("edit.apply", p, timeout: 15)
             return apply(r, cmd: cmd, input: ids, before: before?.id, after: after?.id, selBefore: sel)
-        } catch let e as CoreError where ["not_implemented", "unsupported"].contains(e.code) || (e.code == "bad_request" && e.message.contains("cmd")) {
-            if let r = localFallback(cmd, args: args, ids: ids, sel: sel) {
-                return apply(r, cmd: cmd, input: ids, before: before?.id, after: after?.id, selBefore: sel)
-            }
-            Toast.error(e)
-            return false
         } catch {
             Toast.error(error)
             return false
@@ -631,36 +626,6 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         }
         for id in changed where !insertedIDs.contains(id) { reconfigure(id) }
         relayout()
-    }
-
-    private func localFallback(_ cmd: String, args: JSON, ids: [String], sel: JSON) -> JSON? {
-        guard let id = ids.first, let i = index(of: id) else { return nil }
-        var d = blocks[i].data
-        switch cmd {
-        case "set_attrs":
-            let path = sel["path"].arrayValue.compactMap { $0.int }
-            var n = DocModel.node(d, at: path)
-            for (k, v) in args["attrs"].object?.pairs ?? [] { n["attrs"][k] = v }
-            return ["blocks": [DocModel.replacing(d, at: path, with: n)], "removed": [], "sel": .null]
-        case "toggle_task", "toggle_open":
-            let key = cmd == "toggle_task" ? "checked" : "open"
-            let path = args["path"].arrayValue.compactMap { $0.int }
-            let n = DocModel.node(d, at: path)
-            d = DocModel.settingAttr(d, at: path, key: key, value: JSON(!(n["attrs"][key].bool ?? false)))
-            return ["blocks": [d], "removed": [], "sel": .null]
-        case "delete_blocks":
-            return ["blocks": [], "removed": .array(ids.map { JSON($0) }), "sel": .null]
-        case "duplicate":
-            var copy = d
-            copy["attrs"]["id"] = JSON(newBlockID())
-            return ["blocks": [d, copy], "removed": [], "sel": .null]
-        case "insert_block":
-            var n = args["node"]
-            n["attrs"]["id"] = JSON(newBlockID())
-            return ["blocks": [d, n], "removed": [], "sel": .null]
-        default:
-            return nil
-        }
     }
 
     /// 副作用（§11.3）：界面要做的事（选文件上传、打开原子块编辑器、斜杠菜单、选择器、建子页面 / 数据库、复制子页面、移到别的页面……）。
@@ -788,7 +753,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         Task { await run("table", args: ["op": JSON(op)], ids: [blockID], sel: sel) }
     }
 
-    /// 本地插入一个新块（结尾点击、插入图片等）：走 insert_block 命令，核心没接上时本地插入。
+    /// 插入一个新块（结尾点击、插入图片等）：有相邻块时走 insert_block 命令；页面还没有任何块时直接建第一块。
     func insertBlockLocally(_ node: JSON, after id: String?, focus: Bool) {
         guard editable else { return }
         if let id {
@@ -1268,12 +1233,14 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         suggest = (kind, start, trigger)
         if kind == "slash" && EditorController.slashCache == nil {
             Task {
-                if let r = try? await AppCore.shared.call("edit.slash_items", ["lang": JSON(L10n.lang)]) {
+                do {
+                    let r = try await AppCore.shared.call("edit.slash_items", ["lang": JSON(L10n.lang)])
                     EditorController.slashCache = r["items"].arrayValue
-                } else {
-                    EditorController.slashCache = SlashItems.fallback()
+                    updateSuggestions("")
+                } catch {
+                    Toast.error(error)
+                    closeSuggestions()
                 }
-                updateSuggestions("")
             }
         }
         updateSuggestions("")
@@ -1282,7 +1249,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
     private func updateSuggestions(_ q: String) {
         guard let s = suggest else { return }
         switch s.kind {
-        case "slash": suggestItems = SlashItems.filter(EditorController.slashCache ?? SlashItems.fallback(), q)
+        case "slash": suggestItems = SlashItems.filter(EditorController.slashCache ?? [], q)
         case "mention": suggestItems = MentionSource.items(q)
         case "link_block": suggestItems = MentionSource.links(q).filter { $0.kind != "new" }
         default: suggestItems = MentionSource.links(q)
@@ -1502,12 +1469,14 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
 
     private func sendPresence(_ state: JSON?) {
         lastPresenceSent = Date()
-        session?.send("presence", ["page": JSON(pageID), "state": state ?? .null])
+        session?.sendPresence(page: pageID, state: state ?? .null)
     }
 
     private func receivePresence(_ d: JSON) {
         guard d["page"].str == pageID || d["page_id"].str == pageID else { return }
-        let conn = d["conn"].string ?? d["conn_id"].string ?? d["user"]["id"].str
+        // 每条 presence 都带发送方的连接 id（§4.2），同一用户多设备各自一个光标
+        let conn = d["conn"].str
+        guard !conn.isEmpty else { return }
         let st = d["state"]
         // 陌生连接：立即回发一次自己的位置（§15.1，不必等心跳）
         if presence[conn] == nil, !st.isNull { sendPresenceForFocus() }

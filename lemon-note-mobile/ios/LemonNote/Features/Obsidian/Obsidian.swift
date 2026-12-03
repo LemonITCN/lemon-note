@@ -368,6 +368,7 @@ final class GraphViewController: UIViewController, UIScrollViewDelegate {
             scroll.contentSize = canvas.bounds.size
             let fit = min(scroll.bounds.width / max(1, canvas.bounds.width), scroll.bounds.height / max(1, canvas.bounds.height))
             scroll.zoomScale = min(1, max(scroll.minimumZoomScale, fit))
+            canvas.zoom = scroll.zoomScale
         } catch {
             let e = EmptyStateView(icon: "graph", text: errorText(error))
             view.addSubview(e)
@@ -376,15 +377,24 @@ final class GraphViewController: UIViewController, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { canvas }
+
+    /// 缩放结束后按新比例决定哪些标题显示（label_zoom，§12.9）
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        canvas.zoom = scale
+    }
 }
 
 final class GraphCanvas: UIView {
-    private var nodes: [(id: String, title: String, kind: String, p: CGPoint, r: CGFloat, color: UIColor)] = []
+    private var nodes: [(id: String, title: String, kind: String, p: CGPoint, r: CGFloat, color: UIColor, labelZoom: CGFloat)] = []
     private var edges: [(Int, Int)] = []
     private var origin = CGPoint.zero
     private var highlight: Int?
     private var focus: String?
     var onTap: ((String) -> Void)?
+    /// 当前缩放比例（屏幕逻辑像素 / 图谱坐标单位）；节点的 label_zoom 不大于它时才画标题
+    var zoom: CGFloat = 1 {
+        didSet { if oldValue != zoom { setNeedsDisplay() } }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -399,9 +409,10 @@ final class GraphCanvas: UIView {
 
     func set(_ d: JSON, focus: String?) {
         self.focus = focus
-        let b = d["bounds"]
-        var minX = b["x"].double ?? b["min_x"].double ?? 0, minY = b["y"].double ?? b["min_y"].double ?? 0
-        var w = b["w"].double ?? ((b["max_x"].double ?? 0) - minX), h = b["h"].double ?? ((b["max_y"].double ?? 0) - minY)
+        // bounds：[minX, minY, maxX, maxY]（§12.9）
+        let b = d["bounds"].arrayValue.map { $0.double ?? 0 }
+        var minX = b.count == 4 ? b[0] : 0, minY = b.count == 4 ? b[1] : 0
+        var w = b.count == 4 ? b[2] - b[0] : 0, h = b.count == 4 ? b[3] - b[1] : 0
         let ns = d["nodes"].arrayValue
         if w <= 0 || h <= 0 {
             let xs = ns.map { $0["x"].double ?? 0 }, ys = ns.map { $0["y"].double ?? 0 }
@@ -416,10 +427,11 @@ final class GraphCanvas: UIView {
             index[n["id"].str] = i
             let kind = n["kind"].string ?? "page"
             let color = UIColor(hex: n["color"].str) ?? (kind == "tag" ? C.success : kind == "unresolved" ? C.text3 : kind == "file" ? C.warning : C.text2)
-            return (n["id"].str, n["title"].str, kind, CGPoint(x: (n["x"].double ?? 0) + origin.x, y: (n["y"].double ?? 0) + origin.y), CGFloat(n["r"].double ?? 5), color)
+            return (n["id"].str, n["title"].str, kind, CGPoint(x: (n["x"].double ?? 0) + origin.x, y: (n["y"].double ?? 0) + origin.y), CGFloat(n["r"].double ?? 5), color,
+                    CGFloat(n["label_zoom"].double ?? 0))
         }
         edges = d["edges"].arrayValue.compactMap { e in
-            guard let a = index[e["a"].string ?? e["source"].str], let b = index[e["b"].string ?? e["target"].str] else { return nil }
+            guard let a = index[e["a"].str], let b = index[e["b"].str] else { return nil }
             return (a, b)
         }
         setNeedsDisplay()
@@ -442,7 +454,9 @@ final class GraphCanvas: UIView {
             let col = n.id == focus || highlight == i ? C.accent : n.color
             ctx.setFillColor(col.withAlphaComponent(dim ? 0.25 : 1).cgColor)
             ctx.fillEllipse(in: CGRect(x: n.p.x - n.r, y: n.p.y - n.r, width: n.r * 2, height: n.r * 2))
-            if !dim, rect.insetBy(dx: -80, dy: -20).contains(n.p) {
+            // 标题显示阈值由核心给（label_zoom）；高亮的节点与它的邻居总是显示
+            let showLabel = n.labelZoom <= zoom || (highlight != nil && neighbors.contains(i)) || n.id == focus
+            if !dim, showLabel, rect.insetBy(dx: -80, dy: -20).contains(n.p) {
                 let t = (n.kind == "tag" ? "#" : "") + (n.title.isEmpty ? tr("common.untitled") : n.title)
                 let size = (t as NSString).size(withAttributes: [.font: font])
                 (t as NSString).draw(at: CGPoint(x: n.p.x - size.width / 2, y: n.p.y + n.r + 2), withAttributes: [.font: font, .foregroundColor: C.text2])

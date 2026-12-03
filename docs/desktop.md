@@ -1339,27 +1339,19 @@ lemon-note/
 - 代码：`lemon-note-mobile/ios/LemonNote/`（UIKit 界面）+ `lemon-note-mobile/ios/Packages/LemonNoteShared/`（SwiftPM 纯逻辑包：JSON、RPC 客户端、设计令牌、图标路径、Scene 绘制、分数索引、块文档与行内内容、块同步账本、撤销栈、Markdown 简易解析、模糊匹配、LRU；iOS 与 macOS 共用，`swift test` 在 Mac 上跑单元测试）。
 - 工程由 `lemon-note-mobile/scripts/gen-xcodeproj.py` 生成（不依赖 XcodeGen；用 Xcode 16 起的「文件系统同步文件夹」，增删源文件不用改工程）。`lemon-note-mobile/build/core/LemonNoteCore.xcframework`（`build-mobilecore.sh ios` 产出）存在时才链接，代码里 `#if canImport(LemonNoteCore)`，没有核心时界面照常编译、启动时提示。
 - 一键构建：`lemon-note-mobile/scripts/build-ios.sh [Debug|Release]`（缺核心先编核心 → 生成工程 → 共享包单元测试 → generic iOS 真机与模拟器 SDK 两次 xcodebuild；没有证书时 `CODE_SIGNING_ALLOWED=NO`，设了 `DEVELOPMENT_TEAM` 才签名）。
-- 文案：构建阶段把 `web.*`、`desktop.*`、`ios.*` 三层 JSON 复制进应用包 `strings/`，核心 `core.strings` 就绪前兜底；核心返回的表里缺 `ios.*` 键时用包里的补上。**需要核心把 `ios`、`android` 加进 `strings.go` 的 UIs，合并 `<ui>.<lang>.json`。**
+- 文案：构建阶段把 `web.*`、`desktop.*`、`ios.*` 三层 JSON 复制进应用包 `strings/`，只在核心就绪前（启动画面、核心起不来的提示）使用；就绪后一律以 `core.strings` 为准（核心已合并 `ios.<lang>.json`）。
 
-**核心启动配置与密钥（钥匙串）**
+**核心启动配置与机密主钥（钥匙串）**
 
-- `Start` 的 configJSON 除 §19.2 的字段外还带：`ui: "ios"`、`temp_dir`、`secrets_key`。核心忽略不认识的字段。
-- （已统一为 §19.2 的 `secrets_key` 做法）机密主钥存 iOS 钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移），核心用它加密 `secrets/`。
+- `Start` 的 configJSON：`ui: "ios"`、`data_dir`、`cache_dir`、`temp_dir`、`lang`、`hostname`、`secrets_key`（§19.2）。
+- 机密主钥：首次启动用 `SecRandomCopyBytes` 生成 32 字节，存钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移），写入后读回一致才交给核心；核心用它加密 `secrets/`。界面不经手设备令牌，没有明文 `secrets` 与 `secrets.changed`。
 
-**新增 / 补充的 RPC（需要核心实现，iOS 已按此调用）**
+**用到的核心接口（以 §4.2 为准，这里只记 iOS 的用法）**
 
-| 方法 / 事件 | 参数 / 内容 | 说明 |
-|---|---|---|
-| `page.open` / `page.close` | `{ws, page}` | （统一后代替 `ws.sub` / `ws.unsub`）订阅一页的块直推与在线状态；页面关闭时退订 |
-| `ws.send` | `{ws, type, data}` | 经实时连接发消息：`presence`（§9.5）、`client_tool_result`（§7.6） |
-| `agent.watch` / `agent.unwatch` | `{ws, run_id, after, conversation_id?}` | 同 Lemi §4.6：登记后从 `after` 补发，之后实时推；事件经 `ws.event`，`msg.type = "run_event"`，`msg.data = {run_id, seq, type, data}`（内容同网页版 SSE 事件） |
-| `api.save` | `{ws, path, query?, to, name?}` → `{path}` | 把一个接口的二进制响应（导出 `/api/pages/{id}/export`）流式存到本机目录，返回文件路径；界面用系统分享面板保存 |
-| `server.login` | `{ws, username, password, device_name}` → `{stage}` | `stage`：`done` / `mfa`（或 Lemi 的 `totp`）/ `totp_setup` / `must_change_password` |
-| `server.mfa` / `server.totp_setup` / `server.totp_confirm` / `server.change_password` | `{ws, code}` / `{ws}` → `{secret, uri, qr}` / `{ws, code}` → `{recovery_codes, stage}` / `{ws, old, new}` → `{stage}` | 照 Lemi §6 |
-| `server.trust` | `{url, fingerprint}` | 添加前确认自签名证书（`ws.add_server` 回 `tls_untrusted` 时） |
-| `ws.add_server` | `{url, cache_mode, cache_limit_mb?}` → `{ws: Workspace}` | 移动端不传 `folder`；`full` 在移动端是「全部离线可用」，副本放数据目录、**不投影成 Markdown 文件** |
-| `ws.remove` | `{ws, force?}` | 有外箱时回 `pending_changes`（`extra.count`），界面二次确认后带 `force: true` |
-| `import.start` | 另带 `space_id` | 导入到当前空间（`parent_id` 为当前打开的页面，可空） |
+- 实时：页面打开时 `page.open {ws, page}`、关闭时 `page.close`（同一页多处打开按引用计数）；自己的光标 `presence.send {ws, page, state}`；`client_tool_result` 等其他实时消息用 `ws.send {ws, type, data}`。
+- 连接状态：`server.state {ws, seq, state, stage, user, username, error}`，`seq` 比已知旧的丢弃；`ws.list` 的服务器工作区读 `server` 同形字段。`auth_required` 回到登录页（带上次的账号名），`connecting` / `offline` 时侧栏同步标记按离线显示，从别的状态变成 `connected` 时刷新空间、页面树、书签与未读数；「设置 → 工作区与同步」显示连接状态与错误。
+- 智能体：`agent.watch {ws, run_id, after, conversation_id}` 逐条推送，`text` / `reasoning` 是增量，界面拼接并合并到每 50 ms 只刷新进行中的那一行；收到 `watch_end` 而运行还没结束（没收到 `run_done`）时按 1、2、4…最多 30 秒退避续订，不轮询。
+- 其他：`api.save`（导出存文件后用系统分享面板）、`server.login {ws, username, password, device_name}` 与两步验证阶段 `totp` / `totp_setup`、`server.trust`、`ws.add_server`（移动端不传 `folder`）、`ws.remove`（有外箱时 `pending_changes`，二次确认后 `force: true`）、`import.start`（带 `space_id`）、`sync.flush_all`。
 
 **编辑与同步（按 §9.7、§11、§15.1 对齐）**
 
@@ -1368,12 +1360,12 @@ lemon-note/
 - 全部编辑命令按 §11.2 的命令名与参数调 `edit.apply`（`split`、`soft_break`、`backspace`（只在叶子开头发）、`indent`、`outdent`、`input`、`slash {key, range}`、`pick {kind, id?, date?, title?, range}`、`turn_into {type}`、`set_color`、`set_attrs {attrs}`（节点选区）、`toggle_task` / `toggle_open`（单元第一个叶子上的文本选区）、`duplicate`、`delete_blocks`、`move_up` / `move_down`、`move_to {target, side}`（窗口取源到目标整段）、`toggle_mark`、`set_mark`（批注 `comment`）、`set_link`、`clear_format`、`inline_math`、`paste`、`insert_block`、`table {op}`）；复制用 `edit.copy`（内部块放进剪贴板类型 `cn.lemonit.note.blocks`，粘贴时作 `paste.blocks`），撤销三方合并用 `edit.merge3`。请求带 `marks`（当前继续输入标记）与 `lang`；结果 `noop` 时不动，`marks` 用作光标处继续输入的格式。
 - 快捷输入：只有 `edit.config.input_triggers` 里的字符（空格、`* _ ~ \` $ -`、不换行空格）且本地判断「可能触发规则」时才把这个字符交给 `input`（核心负责插入并套规则），否则本地直接输入，打字不等往返。`/`、`@`、`[[` 由界面识别后打开选择器，选中后 `slash` / `pick`（`[[` 新页面用 `pick {kind: new_page}`，按副作用建好页面再 `pick {kind: page}`）。
 - 副作用按 §11.3 处理：`choose_file` / `upload`（选图片 / 文件上传后 `set_attrs` 写回 `src`）、`edit_node`（网址弹输入框，公式与代码类进源码编辑）、`open_slash`、`open_picker`、`create_page` / `create_database`（按 `then` 调 `insert_block` 或 `pick`）、`duplicate_page`、`move_to_page`（块操作接口追加到目标页面末尾，新 id）。
-- 核心回 `not_implemented` 时只有不涉及编辑语义的结构操作在界面本地完成：`set_attrs`、`toggle_task`、`toggle_open`、`delete_blocks`、`duplicate`、`insert_block`，以及 `move*`（只改顺序）；其余命令提示错误。删除评论线程后去掉正文里的批注标记由界面只去这一个线程的标记（不影响别的线程），作为普通编辑提交。
+- 编辑语义与绘制都在 mobilecore 里（§19.2），主路径上没有界面侧兜底：`edit.apply` 出错时提示并保持原样，斜杠菜单清单只取 `edit.slash_items`。删除评论线程后去掉正文里的批注标记由界面只去这一个线程的标记（不影响别的线程），作为普通编辑提交。
 - 撤销栈按 §11.6：一步记受影响块的前后内容、页面顺序与选区（连续输入 500 ms 合并），撤销时现在仍等于「之后」就直接换回，否则 `edit.merge3`，合不干净的块放弃撤销并轻提示；结果经块操作接口提交。
 
-**在线状态**：按 §15.1 的口径发送 `presence {page, state: {block, anchor, head, name, color}}`（偏移是块内序列偏移：每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子节点计 1，共享包 `DocModel.blockOffset` / `leafOffset` 换算），每 10 秒重发当心跳，离开页面发 `state: null`，收到陌生连接立即回发；也接受 `presence.list`。接收的消息需带 `conn`（或 `conn_id`）区分连接，30 秒无更新视为离开。
+**在线状态**：按 §15.1 的口径用 `presence.send` 发 `state: {block, anchor, head, name, color}`（偏移是块内序列偏移：每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子节点计 1，共享包 `DocModel.blockOffset` / `leafOffset` 换算），每 10 秒重发当心跳，离开页面发 `state: null`，收到陌生连接立即回发。收到的 `presence {page, conn, user, state}` 按 `conn` 区分（同一用户多台设备各一个光标），首次发送后收到的 `presence.list {page, peers: [{conn, user, state}]}` 同样处理；30 秒无更新视为离开。
 
-**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；书签用 `/api/bookmarks`（老服务器退回 `/api/favorites`），侧栏按分组显示，块菜单可「添加到书签」；日记 `POST /api/daily {space, date?, direction?, tz}`（上一篇 / 下一篇以当前日记标题为日期）；模板 `GET /api/templates?space=`、插入 `POST /api/templates/apply {template, page, tz}`、新建 `{template, new_page, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；客户端设备 `GET/DELETE /api/me/devices`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`（服务器没有时按 §15.1 由界面改写块，iOS 暂未做这条退路）；白板缩略图 `render.whiteboard` 的 `viewport` 可写 `{fit: true, w, h}`（核心按内容自适应）；`whiteboard.edit` 用到的 `op`：`create {type, x, y, w, h | points | text}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, style}`、`set_text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 可额外返回 `selected`（新建节点的 id）。
+**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；书签用 `/api/bookmarks`（老服务器退回 `/api/favorites`），侧栏按分组显示，块菜单可「添加到书签」；日记 `POST /api/daily {space, date?, direction?, tz}`（上一篇 / 下一篇以当前日记标题为日期）；模板 `GET /api/templates?space=`、插入 `POST /api/templates/apply {template, page, tz}`、新建 `{template, new_page, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；客户端设备 `GET/DELETE /api/me/devices`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`（服务器没有时按 §15.1 由界面改写块，iOS 暂未做这条退路）；白板缩略图 `render.whiteboard` 不带 `viewport`（核心画全部内容，场景 = 内容外框加边距），界面按宽高等比缩进块里；全屏白板打开时按内容外框「适应窗口」，工具图标用 `wb:*`，视图菜单 `view:fit`（适应窗口，最多 100%）/ `view:fill`（放大到窗口）；`whiteboard.edit` 用到的 `op`：`add {type, x, y, w, h | points, id?}`（文字先 `add` 空文字再 `text {id, text}`）、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`style {ids, strokeColor…}`、`text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 返回的 `selected` 用作编辑后的选中节点。图谱节点按 `label_zoom` 决定是否画标题（当前缩放比例 ≥ 它；高亮节点及邻居、局部图谱中心总是画），`bounds` 是 `[minX, minY, maxX, maxY]`。
 
 **界面布局**
 
