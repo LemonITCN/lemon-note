@@ -402,7 +402,8 @@ func (tx *Tx) LoadRow(table, id string) (Row, bool, error) {
 }
 
 func (tx *Tx) loadRow(t *Table, id string) (Row, bool, error) {
-	rows, err := tx.tx.QueryContext(tx.ctx, tx.s.d.rebind("SELECT * FROM "+quoteIdent(tx.s.Engine, t.Name)+" WHERE id = ?"), id)
+	// 读出来要改写（合并字段时钟、CRDT）：MySQL / PostgreSQL 加行锁，防止并发事务互相覆盖（SQLite 本来就只有一个写者）
+	rows, err := tx.tx.QueryContext(tx.ctx, tx.s.d.rebind("SELECT * FROM "+quoteIdent(tx.s.Engine, t.Name)+" WHERE id = ?"+tx.ForUpdate()), id)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1038,3 +1039,11 @@ func SyncedTables() []*Table {
 
 // ReplicaID 返回本工作库的副本 id（事务内用）。
 func (tx *Tx) ReplicaID() string { return tx.s.clock.Replica() }
+
+// ForUpdate 返回「读出来要改写」时追加的行锁子句（MySQL / PostgreSQL 为 " FOR UPDATE"，SQLite 为空）。
+func (tx *Tx) ForUpdate() string {
+	if tx.s.Engine == SQLite {
+		return ""
+	}
+	return " FOR UPDATE"
+}

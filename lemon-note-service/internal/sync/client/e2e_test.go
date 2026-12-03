@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"context"
+	"os"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
@@ -127,9 +128,13 @@ func randomEditing(t *testing.T, seed uint64, steps int) {
 	want := spaceSnapshot(t, srv.st, srv.team)
 	for _, r := range reps {
 		if st := r.sy.Status(); st.Pending != 0 || st.Conflicts != 0 {
-			t.Fatalf("%s 状态不对：%+v", r.name, st)
+			is, _ := r.sy.Issues(ctx)
+			t.Fatalf("%s 状态不对：%+v %+v", r.name, st, is)
 		}
 		if d := diffSnap(want, spaceSnapshot(t, r.st, srv.team)); d != "" {
+			if os.Getenv("SYNC_DEBUG") != "" {
+				dumpDebug(t, srv, r)
+			}
 			t.Fatalf("%s 与服务器不一致：\n%s", r.name, d)
 		}
 	}

@@ -64,14 +64,19 @@ func skipField(t *store.Table, c string) bool {
 	return c == "id" || c == "clk" || (t.Name == "blocks" && (c == "crdt" || c == "seq"))
 }
 
+// PlanError 是变化本身不合法（字段类型不对、CRDT 数据坏了等），与数据库错误区分：前者拒收这一条，后者整批重试。
+type PlanError struct{ Msg string }
+
+func (e *PlanError) Error() string { return e.Msg }
+
 // MakePlan 计算一条远端变化与本地状态的合并结果（不写入）。server 为真时按服务器规则维护块序号。
 func MakePlan(tx *store.Tx, ch Change, server bool) (*Plan, error) {
 	t, ok := store.TableByName(ch.T)
 	if !ok || !t.Synced {
-		return nil, fmt.Errorf("不支持同步的表 %q", ch.T)
+		return nil, &PlanError{fmt.Sprintf("不支持同步的表 %q", ch.T)}
 	}
 	if ch.ID == "" {
-		return nil, fmt.Errorf("变化缺少 id")
+		return nil, &PlanError{"变化缺少 id"}
 	}
 	p := &Plan{Table: t, Change: ch}
 	local, exists, err := tx.LoadRow(t.Name, ch.ID)
@@ -141,7 +146,7 @@ func MakePlan(tx *store.Tx, ch Change, server bool) (*Plan, error) {
 		if p.Fresh || inc > cur {
 			nv, err := store.NormalizeValue(c, v)
 			if err != nil {
-				return nil, fmt.Errorf("%s.%s: %w", t.Name, c.Name, err)
+				return nil, &PlanError{fmt.Sprintf("%s.%s: %v", t.Name, c.Name, err)}
 			}
 			merged[c.Name] = nv
 			if inc > cur || p.Fresh {
@@ -151,7 +156,7 @@ func MakePlan(tx *store.Tx, ch Change, server bool) (*Plan, error) {
 	}
 	if t.Name == "blocks" {
 		if err := mergeBlock(tx, p, base, merged, fields, server); err != nil {
-			return nil, err
+			return nil, &PlanError{err.Error()}
 		}
 	}
 	merged["clk"] = buildClk(fields).String()
