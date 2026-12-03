@@ -171,7 +171,7 @@ const stats = computed(() => (data.value ? t('graph.stats', { nodes: data.value.
         <label class="sw"><span>{{ t('graph.showAttachments') }}</span><Switch v-model="f.attachments" /></label>
         <label class="sw"><span>{{ t('graph.showOrphans') }}</span><Switch v-model="f.orphans" /></label>
         <label class="sw"><span>{{ t('graph.showUnresolved') }}</span><Switch v-model="f.unresolved" /></label>
-        <div class="fl">{{ t('graph.onlyTags') }}</div>
+        <div class="flb">{{ t('graph.onlyTags') }}</div>
         <div class="chips">
           <span v-for="tg in f.tagFilter" :key="tg" class="chip">#{{ tg }}<button :aria-label="t('common.remove')" @click="f.tagFilter = f.tagFilter.filter((x) => x !== tg)"><Icon name="close" :size="11" /></button></span>
           <input v-model="tagInput" class="tin" :placeholder="t('graph.tagPh')" @keydown.enter.prevent="addTag" />
@@ -179,7 +179,7 @@ const stats = computed(() => (data.value ? t('graph.stats', { nodes: data.value.
         <div v-if="tagSuggest.length" class="sug">
           <button v-for="x in tagSuggest" :key="x.tag" @click="f.tagFilter = [...f.tagFilter, x.tag]; tagInput = ''">#{{ x.tag }}<span>{{ x.count }}</span></button>
         </div>
-        <div class="fl">{{ t('graph.onlyUnder') }}</div>
+        <div class="flb">{{ t('graph.onlyUnder') }}</div>
         <select v-model="f.folder" class="sel">
           <option value="">{{ t('graph.wholeSpace') }}</option>
           <option v-for="p in folderOptions" :key="p.id" :value="p.id">{{ p.title || t('common.untitled') }}</option>
@@ -201,7 +201,7 @@ const stats = computed(() => (data.value ? t('graph.stats', { nodes: data.value.
 .srch { display: flex; align-items: center; gap: 6px; height: 30px; border: 1px solid var(--border-strong); border-radius: var(--radius-m); padding: 0 8px; color: var(--text-3); }
 .srch input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 13.5px; }
 .sw { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; min-height: 30px; }
-.fl { font-size: 12px; color: var(--text-3); margin-top: 6px; }
+.flb { font-size: 12px; color: var(--text-3); margin-top: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border: 1px solid var(--border-strong); border-radius: var(--radius-m); padding: 4px; }
 .chip { display: inline-flex; align-items: center; gap: 2px; background: var(--accent-soft); color: var(--accent); border-radius: 10px; padding: 1px 4px 1px 8px; font-size: 12.5px; }
 .chip button { border: 0; background: none; color: inherit; display: flex; padding: 1px; }

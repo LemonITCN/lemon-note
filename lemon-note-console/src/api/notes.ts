@@ -252,7 +252,7 @@ export async function getGraph(opts: { space?: string; scope: 'all' | 'local'; p
   if (opts.pinned && Object.keys(opts.pinned).length) q.set('pinned', JSON.stringify(opts.pinned))
   const r = await api.get(`/api/graph?${q}`, { signal })
   const g: GraphData = {
-    nodes: (r.nodes || []).map((n: any) => ({ id: n.id, title: n.title ?? '', kind: n.kind || 'page', x: +n.x || 0, y: +n.y || 0, r: +n.r || 4, color: n.color, icon: n.icon })),
+    nodes: (r.nodes || []).map((n: any) => ({ id: n.id, title: (n.kind === 'tag' ? String(n.title ?? '').replace(/^#/, '') : n.title) ?? '', kind: n.kind || 'page', x: +n.x || 0, y: +n.y || 0, r: +n.r || 4, color: n.color, icon: n.icon })),
     edges: (r.edges || []).map((e: any) => ({ a: e.a ?? e.source ?? e.from, b: e.b ?? e.target ?? e.to })),
   }
   // 服务器还没有接上公共引擎的布局时（laid_out 为假）在浏览器里先排一次
