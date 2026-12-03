@@ -99,7 +99,7 @@ internal static class AppHost
             tray?.Update();
         }));
         subs.Add(Core.On("ws.task", Tasks.OnTask));
-        subs.Add(Core.On("server.state", p => Workspaces.OnState(Json.O("ws", p.Str("ws", p.Str("id")), "state", p.Str("state", "ready"), "error", p.Str("error")))));
+        subs.Add(Core.On("server.state", Workspaces.OnServerState));
         subs.Add(Core.On("core.fatal", p =>
         {
             var msg = p.Str("code") == "locked" ? L.T("win.boot.locked") : p.Str("message");

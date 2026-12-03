@@ -26,7 +26,9 @@ internal static class Updates
     private static CancellationTokenSource? cts;
 
     /// <summary>
-    /// 安装方式：程序目录里有 Inno Setup 的卸载程序 → installer；没有调试符号且核心在旁边（免安装 zip 解压出来的目录）→ portable；
+    /// 安装方式（core.hello 的 install_kind，取值与核心一致：installer / portable）：
+    /// 程序目录里有 Inno Setup 的卸载程序 unins*.exe → installer（LemonNote.iss 装的）；
+    /// 否则核心 lemon-note-core.exe 在旁边、且没有编译产物才有的 LemonNote.pdb（打包脚本不放 pdb）→ portable（免安装 zip 解压的目录）；
     /// 其他（开发时直接从编译目录运行）不报告，核心据此不提供在线安装。
     /// </summary>
     public static string? InstallKind()
@@ -35,7 +37,7 @@ internal static class Updates
         {
             var dir = AppInfo.BaseDir;
             if (Directory.GetFiles(dir, "unins*.exe").Length > 0) return "installer";
-            if (File.Exists(IOPath.Combine(dir, "Lemi.pdb"))) return null;
+            if (File.Exists(IOPath.Combine(dir, "LemonNote.pdb"))) return null;
             return File.Exists(IOPath.Combine(dir, "lemon-note-core.exe")) ? "portable" : null;
         }
         catch { return null; }
