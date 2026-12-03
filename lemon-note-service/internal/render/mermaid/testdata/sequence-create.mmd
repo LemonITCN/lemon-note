@@ -1,0 +1,14 @@
+sequenceDiagram
+    autonumber
+    actor 用户 as 访客
+    participant 网页
+    用户->>网页: 打开分享链接
+    create participant 会话 as 临时会话
+    网页->>会话: 新建
+    会话-->>网页: 会话 ID
+    Note over 网页,会话: 会话只在内存里
+    网页->>+会话: 写入草稿
+    会话-->>-网页: 已保存
+    destroy 会话
+    网页-x会话: 关闭页面时销毁
+    网页-->>用户: 完成

@@ -45,6 +45,9 @@ var goldenCases = []goldenCase{
 	{name: "custom-color", latex: `\nabla \times \mathbf{E} = -\frac{\partial \mathbf{B}}{\partial t}`, color: "#337ea9"},
 	{name: "unknown-command", latex: `a + \foo{b} + \frac{1}{\barbaz} = c`},
 	{name: "syntax-error", latex: `\frac{1}{2 + \left( x`, wantErr: true},
+	{name: "multiline", latex: `a + b = c \\ \frac{1}{2} + \frac{1}{3} = \frac{5}{6} \\[0.5em] x`, display: true},
+	{name: "tag", latex: `E = mc^2 \tag{1.1}`, display: true},
+	{name: "macros", latex: `\def\RR{\mathbb{R}} \newcommand{\norm}[1]{\left\lVert #1 \right\rVert} f: \RR^n \to \RR, \norm{x}_2 \quad \genfrac(]{0pt}{2}{a}{b}`},
 	{name: "sizes", latex: `\big( \Big( \bigg( \Bigg( x \Bigg) \bigg) \Big) \big) \quad \tiny a \small b \large c \Huge d`},
 }
 

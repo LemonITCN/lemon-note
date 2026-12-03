@@ -48,7 +48,8 @@ type pnode struct {
 	choices                 [4][]*pnode
 	newLine                 bool // cr
 	crSize                  *measurement
-	sizeVal                 measurement // size
+	barSize                 *measurement // genfrac：\genfrac / \above 指定的分数线粗
+	sizeVal                 measurement  // size
 	isBlank                 bool
 	str                     string // raw / url
 	isCharBox               bool   // mclass
@@ -112,6 +113,9 @@ func (p *parser) expect(text string, consume bool) {
 		got := p.fetch().text
 		if got == "EOF" {
 			got = "结尾"
+		}
+		if text == "EOF" {
+			fail(p.fetch().pos, "多余的 "+got)
 		}
 		fail(p.fetch().pos, "这里应该是 "+text+"，实际是 "+got)
 	}
@@ -213,6 +217,7 @@ func (p *parser) handleInfixNodes(body []*pnode) []*pnode {
 	if over == -1 {
 		return body
 	}
+	overNode := body[over]
 	numerBody := body[:over]
 	denomBody := body[over+1:]
 	var numer, denom *pnode
@@ -226,7 +231,11 @@ func (p *parser) handleInfixNodes(body []*pnode) []*pnode {
 	} else {
 		denom = &pnode{typ: "ordgroup", mode: p.mode, body: denomBody}
 	}
-	return []*pnode{p.callFunction(fn, []*pnode{numer, denom}, nil, token{pos: body[over].pos}, "")}
+	if fn == "\\\\abovefrac" {
+		bs := overNode.barSize
+		return []*pnode{{typ: "genfrac", mode: p.mode, numer: numer, denom: denom, hasBarLine: bs != nil && bs.number > 0, barSize: bs, pos: overNode.pos}}
+	}
+	return []*pnode{p.callFunction(fn, []*pnode{numer, denom}, nil, token{pos: overNode.pos}, "")}
 }
 
 func (p *parser) handleSupSubscript(name string) *pnode {

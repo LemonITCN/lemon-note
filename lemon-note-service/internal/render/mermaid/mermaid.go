@@ -1,9 +1,18 @@
-// Package mermaid 解析并排版 Mermaid 图（docs/desktop.md §8.6），输出绘制指令：
-// flowchart/graph、sequenceDiagram、erDiagram、classDiagram、stateDiagram(-v2)、pie、gantt。
-// 流程图、类图、状态图、ER 图用 layout 包的分层布局，连线是过节点边框的平滑曲线；时序图、饼图、甘特图各自排版。
-// 配色接近 Mermaid default 主题（深色用 dark 的对应值），文字按界面度量测量。
+// Package mermaid 解析并排版 Mermaid 图（docs/desktop.md §12.3，Lemi 契约 §8.6），输出绘制指令。支持：
 //
-// 语法错误时在图里画出行号与说明，同时返回 *Error；不认识的图类型（mindmap、timeline、gitGraph 等）也当作错误。
+//   - flowchart / graph：节点形状（含 A@{ shape, label } 新写法与常见形状名）、A & B --> C & D、连线样式与文字、连线 ID、
+//     子图（与外面不相连时按子图自己的 direction 单独排）、classDef / class / ::: / style / linkStyle、Markdown 字符串粗斜体；
+//   - sequenceDiagram：participant / actor（别名）、消息与激活、注释、autonumber、box、loop / alt / opt / par / critical / break / rect、
+//     create / destroy；
+//   - classDiagram（泛型、注解、namespace 画框、note、样式类）、stateDiagram（复合状态、choice / fork / join、注释、-- 并发区）、
+//     erDiagram、pie、gantt（排除日、weekday、weekend、topAxis、里程碑）；
+//   - journey、mindmap、timeline、quadrantChart、gitGraph、xychart-beta、sankey-beta、block-beta、requirementDiagram。
+//
+// 流程图、类图、状态图、ER 图、需求图用 layout 包的分层布局，连线是过节点边框的平滑曲线；其余各自排版，xy 图与桑基图转成
+// ECharts option 交给 chart 包。配色在 mermaid 包内（palette.go）：浅色接近 Mermaid neutral 主题（网页版用的就是它），
+// 深色接近 dark 主题；思维导图与 git 图的分支是彩色的。文字按界面度量测量。
+//
+// 语法错误时在图里画出行号与说明，同时返回 *Error；不认识的图类型（C4、kanban、architecture 等）也当作错误。
 package mermaid
 
 import (
@@ -90,6 +99,10 @@ func Render(code string, th *theme.Theme, maxWidth float64) (*scene.Scene, *Erro
 		sc, err = renderXYChart(c, lines)
 	case "sankey-beta", "sankey":
 		sc, err = renderSankey(c, lines)
+	case "block-beta", "block":
+		sc, err = renderBlock(c, lines)
+	case "requirementdiagram", "requirement":
+		sc, err = renderRequirement(c, lines)
 	default:
 		e := &Error{Line: head.no, Message: "不支持的图类型：" + kw}
 		return errorScene(c, e, raw, true), e
@@ -155,6 +168,16 @@ func prepare(code string) ([]srcLine, string, []string) {
 	for k := start; k < end; k++ {
 		t := strings.TrimSpace(raw[k])
 		if t == "" || strings.HasPrefix(t, "%%") {
+			continue
+		}
+		// Markdown 字符串（"` … `"）可以跨行：反引号没配对时把后面的行接上（行号仍记第一行）
+		if strings.Count(t, "`")%2 == 1 && strings.Contains(t, "\"`") {
+			first := k
+			for k+1 < end && strings.Count(t, "`")%2 == 1 {
+				k++
+				t += "\n" + strings.TrimSpace(raw[k])
+			}
+			out = append(out, srcLine{no: first + 1, s: t})
 			continue
 		}
 		// 行尾的 %% 注释（不在引号里）

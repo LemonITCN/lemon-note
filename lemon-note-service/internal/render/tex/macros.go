@@ -17,6 +17,9 @@ type macroDef struct {
 	numArgs int
 	isToks  bool
 	fn      func(e *expander) macroResult
+
+	delims       [][]string // \def 的参数分隔符：delims[0] 在第一个参数之前，delims[i] 结束第 i 个参数
+	unexpandable bool       // \let 成不可展开的命令
 }
 
 // macroResult 是函数宏的结果：字符串或记号序列（逆序）。
@@ -208,6 +211,24 @@ func (e *expander) consumeArgs(n int) [][]token {
 	return args
 }
 
+// consumeDelimitedArgs 按 \def 的参数格式读参数（与 KaTeX consumeArgs 带 delimiters 时一致）。
+func (e *expander) consumeDelimitedArgs(n int, delims [][]string) [][]token {
+	if len(delims) != n+1 {
+		fail(0, "宏的参数格式不对")
+	}
+	for _, d := range delims[0] {
+		t := e.popToken()
+		if t.text != d {
+			fail(t.pos, "宏的用法与定义不符")
+		}
+	}
+	args := make([][]token, n)
+	for i := 0; i < n; i++ {
+		args[i], _, _ = e.consumeArg(delims[i+1])
+	}
+	return args
+}
+
 func (e *expander) countExpansion(n int) {
 	e.expansions += n
 	if e.expansions > maxExpand {
@@ -237,6 +258,7 @@ type expansion struct {
 	tokens       []token // 逆序
 	numArgs      int
 	unexpandable bool
+	delims       [][]string
 }
 
 func (e *expander) getExpansion(name string, pos int) *expansion {
@@ -258,7 +280,7 @@ func (e *expander) getExpansion(name string, pos int) *expansion {
 		}
 		str = r.str
 	case def.isToks:
-		return &expansion{tokens: def.tokens, numArgs: def.numArgs}
+		return &expansion{tokens: def.tokens, numArgs: def.numArgs, unexpandable: def.unexpandable, delims: def.delims}
 	default:
 		str = def.str
 	}
@@ -287,7 +309,12 @@ func (e *expander) expandOnce(expandableOnly bool) bool {
 	e.countExpansion(1)
 	toks := exp.tokens
 	if exp.numArgs > 0 {
-		args := e.consumeArgs(exp.numArgs)
+		var args [][]token
+		if exp.delims != nil {
+			args = e.consumeDelimitedArgs(exp.numArgs, exp.delims)
+		} else {
+			args = e.consumeArgs(exp.numArgs)
+		}
 		toks = append([]token(nil), toks...)
 		for i := len(toks) - 1; i >= 0; i-- {
 			if toks[i].text != "#" {
@@ -469,6 +496,12 @@ func init() {
 				}
 			}
 			return macroResult{str: "\\@char{" + strconv.Itoa(number) + "}"}
+		},
+		"\\tag@literal": func(e *expander) macroResult {
+			if e.macros.get("\\df@tag") != nil {
+				fail(0, "一条公式只能有一个 \\tag")
+			}
+			return macroResult{str: "\\gdef\\df@tag{\\text{#1}}"}
 		},
 		"\\newcommand":     func(e *expander) macroResult { return newcommand(e, false, true, false) },
 		"\\renewcommand":   func(e *expander) macroResult { return newcommand(e, true, false, false) },

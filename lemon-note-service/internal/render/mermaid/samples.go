@@ -6,6 +6,9 @@ import "embed"
 //
 //go:embed testdata/flowchart-subgraph.mmd testdata/flowchart-shapes.mmd testdata/sequence-blocks.mmd testdata/er-attrs.mmd
 //go:embed testdata/class-relations.mmd testdata/state-composite.mmd testdata/pie-showdata.mmd testdata/gantt-full.mmd
+//go:embed testdata/journey-cn.mmd testdata/mindmap-cn.mmd testdata/timeline-sections.mmd testdata/quadrant-styled.mmd
+//go:embed testdata/gitgraph-full.mmd testdata/xychart-basic.mmd testdata/sankey-cn.mmd testdata/block-nested.mmd
+//go:embed testdata/requirement-full.mmd
 var sampleFS embed.FS
 
 // Sample 是一个自测样例。
@@ -23,9 +26,18 @@ var sampleList = []struct{ file, title string }{
 	{"state-composite", "状态图"},
 	{"pie-showdata", "饼图"},
 	{"gantt-full", "甘特图"},
+	{"journey-cn", "用户旅程"},
+	{"mindmap-cn", "思维导图"},
+	{"timeline-sections", "时间线"},
+	{"quadrant-styled", "象限图"},
+	{"gitgraph-full", "git 图"},
+	{"xychart-basic", "xy 图"},
+	{"sankey-cn", "桑基图"},
+	{"block-nested", "块图"},
+	{"requirement-full", "需求图"},
 }
 
-// Samples 返回自测样例：七种图各至少一个（selftest.samples）。
+// Samples 返回自测样例：每种图至少一个（selftest.samples）。
 func Samples() []Sample {
 	out := make([]Sample, 0, len(sampleList))
 	for _, s := range sampleList {
