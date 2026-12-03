@@ -381,6 +381,53 @@ final class LeafTextView: NSTextView, NSTextViewDelegate, NSTextStorageDelegate 
         super.mouseDown(with: event)
     }
 
+    // MARK: 页面预览：按住 Cmd 悬停在页面链接 / 提及上（§14.6，同 Obsidian 页面预览）
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        guard event.modifierFlags.contains(.command) else { PagePreview.cancel(); return }
+        let p = convert(event.locationInWindow, from: nil)
+        guard let i = charIndex(at: p), let id = pageID(at: i) else { PagePreview.cancel(); return }
+        var r = NSRect(origin: p, size: NSSize(width: 1, height: 1))
+        if let lm = layoutManager, let tc = textContainer {
+            let g = lm.glyphRange(forCharacterRange: NSRange(location: i, length: 1), actualCharacterRange: nil)
+            r = lm.boundingRect(forGlyphRange: g, in: tc).offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+        }
+        PagePreview.hover(id, rect: r, in: self)
+    }
+
+    private var previewArea: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let a = previewArea { removeTrackingArea(a) }
+        let a = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(a)
+        previewArea = a
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        PagePreview.cancel()
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        if !event.modifierFlags.contains(.command) { PagePreview.cancel() }
+    }
+
+    /// 这个字符位置上的页面引用（lemon://page 链接或页面提及）
+    private func pageID(at i: Int) -> String? {
+        if let link = textStorage?.attribute(.link, at: i, effectiveRange: nil) {
+            let s = "\(link)"
+            if s.hasPrefix("lemon://page/") { return String(s.dropFirst("lemon://page/".count)).components(separatedBy: "#")[0] }
+        }
+        if let a = textStorage?.attribute(.attachment, at: i, effectiveRange: nil) as? NSTextAttachment, let cell = a.attachmentCell as? InlineAtomCell,
+           cell.node["attrs"]["kind"].str == "page", !cell.node["attrs"]["id"].str.isEmpty {
+            return cell.node["attrs"]["id"].str
+        }
+        return nil
+    }
+
     func charIndex(at p: NSPoint) -> Int? {
         guard let lm = layoutManager, let tc = textContainer, length > 0 else { return nil }
         let q = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)

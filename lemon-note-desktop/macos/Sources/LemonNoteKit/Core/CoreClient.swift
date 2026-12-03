@@ -359,6 +359,7 @@ public final class Core {
 
     /// 订阅核心事件（ws.state、server.event、file.progress、service.state、core.log），owner 释放后自动失效。
     public func on(_ event: String, owner: AnyObject, _ fn: @escaping (JSON) -> Void) {
+        handlers[event, default: []].removeAll { $0.owner.o == nil }
         handlers[event, default: []].append((WeakBox(o: owner), fn))
     }
 

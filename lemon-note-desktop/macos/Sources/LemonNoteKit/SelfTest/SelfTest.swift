@@ -163,7 +163,8 @@ enum SelfTest {
         let base = ResourceCounter.footprintMB()
         let baseCounts = ResourceCounter.shared.snapshot()
         let t0 = Date()
-        for i in 0..<50 {
+        let rounds = Int(ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_ROUNDS"] ?? "50") ?? 50
+        for i in 0..<rounds {
             w.workbench.openPage(big, newTab: true)
             await wait(0.6)
             // 滚到底再回来，让虚拟化建 / 拆块视图
@@ -174,12 +175,12 @@ enum SelfTest {
             }
             w.workbench.closeActiveTab()
             await wait(0.3)
-            if i % 10 == 9 { log("open/close \(i + 1)/50  mem \(String(format: "%.1f", ResourceCounter.footprintMB())) MB") }
+            if i % 10 == 9 { log("open/close \(i + 1)/\(rounds)  mem \(String(format: "%.1f", ResourceCounter.footprintMB())) MB") }
         }
         await wait(2)
         let after = ResourceCounter.footprintMB()
         let afterCounts = ResourceCounter.shared.snapshot()
-        report["open_close"] = ["page": JSON(big), "times": 50, "seconds": JSON(Date().timeIntervalSince(t0)), "mem_before_mb": JSON(base), "mem_after_mb": JSON(after),
+        report["open_close"] = ["page": JSON(big), "times": JSON(rounds), "seconds": JSON(Date().timeIntervalSince(t0)), "mem_before_mb": JSON(base), "mem_after_mb": JSON(after),
                                 "mem_diff_mb": JSON(after - base), "counts_before": JSON(baseCounts.mapValues { JSON($0) }), "counts_after": JSON(afterCounts.mapValues { JSON($0) })]
         log(String(format: "open/close ×50: %.1f → %.1f MB (差 %.1f MB)", base, after, after - base))
         // 切换工作区 20 次：只有一个工作区时先在临时目录建一个小仓库当第二个（自测夹具，测完从列表移除）
