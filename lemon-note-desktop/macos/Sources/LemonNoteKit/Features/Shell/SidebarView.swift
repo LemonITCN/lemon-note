@@ -160,6 +160,17 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
         return n
     }
 
+    private func bookmarkNode(_ f: JSON) -> SBNode {
+        let kind = f["kind"].string ?? "page"
+        let pid = f["target"]["page_id"].str
+        if kind == "page", let m = Workspaces.shared.session?.meta(pid) ?? (f["meta"].isObject ? PageMeta(f["meta"]) : nil) { return pageNode(m, key: "b:" + f["id"].str) }
+        let n = nodeCache["bm:" + f["id"].str] ?? SBNode(kind: .bookmark, id: f["id"].str)
+        n.bookmark = f
+        n.title = f["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? (kind == "graph" ? tr("mac.graph.title") : f["target"]["query"].str)
+        nodeCache["bm:" + f["id"].str] = n
+        return n
+    }
+
     private func children(of n: SBNode) -> [SBNode] {
         if let c = n.children { return c }
         guard let s = Workspaces.shared.session else { return [] }
@@ -168,16 +179,23 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
         case .section:
             switch n.id {
             case "bookmarks":
-                for f in s.favorites {
-                    let pid = f["target"]["page_id"].string ?? f["id"].str
-                    let m = s.meta(pid) ?? PageMeta(f)
-                    out.append(pageNode(m, key: "b:" + pid))
+                // 分组在前（可展开），未分组的书签在后
+                for g in s.bookmarkGroups {
+                    let n = nodeCache["g:" + g["id"].str] ?? SBNode(kind: .group, id: g["id"].str)
+                    n.title = g["name"].str
+                    n.children = nil
+                    nodeCache["g:" + g["id"].str] = n
+                    out.append(n)
                 }
+                for f in s.favorites where f["group_id"].str.isEmpty { out.append(bookmarkNode(f)) }
             case "shared": out = s.shared.map { pageNode($0, key: "sh:" + $0.id) }
             default:
                 out = s.children(space: s.currentSpace, parent: "").map { pageNode($0) }
                 if out.isEmpty { out = [SBNode(kind: .empty, id: "empty")] }
             }
+        case .group:
+            out = s.favorites.filter { $0["group_id"].str == n.id }.map { bookmarkNode($0) }
+            if out.isEmpty { out = [SBNode(kind: .empty, id: "empty:" + n.id)] }
         case .page:
             out = s.children(space: n.meta?.spaceID ?? s.currentSpace, parent: n.id).map { pageNode($0) }
             if out.isEmpty { out = [SBNode(kind: .empty, id: "empty:" + n.id)] }
@@ -200,7 +218,7 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
     func outlineView(_ o: NSOutlineView, isItemExpandable item: Any) -> Bool {
         guard let n = item as? SBNode else { return false }
         switch n.kind {
-        case .section: return true
+        case .section, .group: return true
         case .page: return !(n.meta?.isDatabase ?? false) || true
         default: return false
         }
@@ -272,6 +290,15 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
         case .section: toggle(n)
         case .page: main?.workbench.openPage(n.id, newTab: newTab)
         case .file: if let m = n.meta { main?.workbench.openFile(m.fileID.isEmpty ? m.id : m.fileID, name: m.title, newTab: newTab) }
+        case .group: toggle(n)
+        case .bookmark:
+            let b = n.bookmark
+            switch b["kind"].str {
+            case "block": main?.workbench.openPage(b["target"]["page_id"].str, newTab: newTab, block: b["target"]["block_id"].str)
+            case "graph": main?.workbench.openGraph()
+            case "search": if let m = main { SearchPanel.show(in: m, query: b["target"]["query"].str) }
+            default: break
+            }
         default: break
         }
     }
@@ -285,6 +312,15 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     private func contextMenu(_ row: Int) -> NSMenu? {
         guard row >= 0, let n = outline.item(atRow: row) as? SBNode, let s = Workspaces.shared.session else { return nil }
+        if n.kind == .section && n.id == "bookmarks" {
+            return NSMenu(items: [menuItem(tr("mac.bookmark.newGroup"), icon: "folder") { [weak self] in
+                Task {
+                    guard let name = await Dialogs.prompt(tr("mac.bookmark.newGroup"), placeholder: tr("common.name"), in: self?.window), !name.isEmpty else { return }
+                    _ = try? await API.post("/api/bookmark-groups", ["name": JSON(name)])
+                    await s.loadSide()
+                }
+            }])
+        }
         if n.kind == .section {
             guard n.id == "pages" else { return nil }
             let m = NSMenu(items: [])
@@ -300,6 +336,20 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
             m.addItem(menuItem(tr("editor.database"), icon: "database") { [weak self] in Task { await self?.newDatabase(parent: "") } })
             m.addItem(menuItem(tr("nav.newSpace"), icon: "plus") { [weak self] in Task { await self?.newSpace() } })
             return m
+        }
+        if n.kind == .bookmark || n.kind == .group {
+            let id = n.id
+            let isGroup = n.kind == .group
+            return NSMenu(items: [
+                menuItem(tr("common.rename"), icon: "edit") { [weak self] in
+                    Task {
+                        guard let name = await Dialogs.prompt(tr("common.rename"), value: n.title, in: self?.window), !name.isEmpty else { return }
+                        _ = try? await API.patch(isGroup ? "/api/bookmark-groups/\(id)" : "/api/bookmarks/\(id)", isGroup ? ["name": JSON(name)] : ["title": JSON(name)])
+                        await s.loadSide()
+                    }
+                },
+                menuItem(tr("common.delete"), icon: "trash", danger: true) { Task { _ = try? await API.del(isGroup ? "/api/bookmark-groups/\(id)" : "/api/bookmarks/\(id)"); await s.loadSide() } },
+            ])
         }
         guard let meta = n.meta else { return nil }
         let m = NSMenu(items: [])
@@ -317,6 +367,11 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
         m.addItem(.separator())
         let fav = s.isFavorite(id)
         m.addItem(menuItem(fav ? tr("mac.bookmark.remove") : tr("mac.bookmark.add"), icon: fav ? "star-filled" : "star") { Task { try? await s.setFavorite(id, !fav) } })
+        if fav, !s.bookmarkGroups.isEmpty, let bm = s.favorites.first(where: { $0["kind"].str == "page" && $0["target"]["page_id"].str == id }) {
+            var groups = [menuItem(tr("mac.bookmark.ungrouped")) { Task { _ = try? await API.patch("/api/bookmarks/\(bm["id"].str)", ["group_id": ""]); await s.loadSide() } }]
+            for g in s.bookmarkGroups { groups.append(menuItem(g["name"].str, checked: bm["group_id"].str == g["id"].str) { Task { _ = try? await API.patch("/api/bookmarks/\(bm["id"].str)", ["group_id": g["id"]]); await s.loadSide() } }) }
+            m.addItem(submenuItem(tr("mac.bookmark.moveToGroup"), icon: "folder", groups))
+        }
         m.addItem(menuItem(tr("page.copyLink"), icon: "link") { Clipboard.copy("lemon-note://page/\(id)"); Toast.success(tr("common.copied")) })
         m.addItem(menuItem(tr("editor.addToChat"), icon: "assistant") { [weak self] in
             self?.main?.addToChat(["kind": JSON(meta.isDatabase ? "database" : "page"), "id": JSON(id), "title": JSON(meta.displayTitle), "icon": JSON(meta.icon)])
@@ -427,11 +482,12 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
 
 /// 侧栏节点。
 final class SBNode: NSObject {
-    enum Kind { case section, page, file, empty }
+    enum Kind { case section, page, file, empty, group, bookmark }
     let kind: Kind
     let id: String
     var title = ""
     var meta: PageMeta?
+    var bookmark: JSON = .null
     var children: [SBNode]?
     init(kind: Kind, id: String) { self.kind = kind; self.id = id }
 }
@@ -541,6 +597,15 @@ final class SBCell: NSTableCellView {
         let r = bounds.insetBy(dx: 2, dy: 1)
         if active { Palette.color("bg-active").setFill(); NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill() } else if hovering {
             Palette.color("bg-hover").setFill(); NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
+        }
+        if n.kind == .group || n.kind == .bookmark {
+            let r = bounds.insetBy(dx: 2, dy: 1)
+            if hovering { Palette.color("bg-hover").setFill(); NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill() }
+            let icon = n.kind == .group ? (expanded ? "chevron-down" : "folder") : ["block": "link", "graph": "graph", "search": "search"][n.bookmark["kind"].str] ?? "star"
+            Icons.draw(icon, in: chevronRect.insetBy(dx: 2, dy: 2), color: Palette.color("text-2"), ctx: ctx)
+            let a: [NSAttributedString.Key: Any] = [.font: Theme.font, .foregroundColor: Palette.color("text-2"), .paragraphStyle: truncating]
+            (n.title as NSString).draw(in: NSRect(x: 32, y: (h - 18) / 2, width: bounds.width - 40, height: 18), withAttributes: a)
+            return
         }
         if n.kind == .empty {
             let a: [NSAttributedString.Key: Any] = [.font: Theme.font(13), .foregroundColor: Palette.color("text-3")]

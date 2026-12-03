@@ -150,8 +150,7 @@ final class MentionMenu: EditorPopup {
         Task {
             var list: [PickItem] = []
             if let r = try? await API.get("/api/search", ["mode": "titles", "q": q, "limit": "12"]) {
-                let res = r["results"].arrayValue.isEmpty ? r["pages"].arrayValue : r["results"].arrayValue
-                for p in res.prefix(12) {
+                for p in TitleSearch.results(r).prefix(12) {
                     let id = p["id"].string ?? p["page_id"].str
                     list.append(PickItem(id: "page:" + id, title: p["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? tr("common.untitled"),
                                          subtitle: Workspaces.shared.session?.path(of: id) ?? "", icon: p["icon"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "page", group: tr("nav.pages")))
@@ -421,6 +420,15 @@ enum BlockMenu {
         m.addItem(menuItem(tr("mac.editor.moveUp"), icon: "arrow-up") { e.moveBlocksViaCore(ids, up: true) })
         m.addItem(menuItem(tr("mac.editor.moveDown"), icon: "arrow-down") { e.moveBlocksViaCore(ids, up: false) })
         m.addItem(menuItem(tr("mac.menu.copyMarkdown"), icon: "markdown") { e.copyBlocks(ids, cut: false) })
+        if ids.count == 1, let j = e.json(of: ids[0]), let h = PM.heading(j) {
+            m.addItem(menuItem(tr("mac.bookmark.addHeading"), icon: "star") {
+                Task {
+                    _ = try? await API.post("/api/bookmarks", ["kind": "block", "target": ["page_id": JSON(e.pageID), "block_id": JSON(ids[0])], "title": JSON(h.1)])
+                    await Workspaces.shared.session?.loadSide()
+                    Toast.success(tr("mac.bookmark.added"))
+                }
+            })
+        }
         if ids.count == 1 {
             m.addItem(menuItem(tr("editor.copyBlockLink"), icon: "link") {
                 Clipboard.copy("lemon://page/\(e.pageID)#\(ids[0])")
@@ -495,7 +503,7 @@ final class PagePicker: NSView, NSTextFieldDelegate {
         Task {
             var out: [PickItem] = []
             if !q.isEmpty, let r = try? await API.get("/api/search", ["mode": "titles", "q": q, "limit": "30"]) {
-                for p in (r["results"].arrayValue.isEmpty ? r["pages"].arrayValue : r["results"].arrayValue) {
+                for p in TitleSearch.results(r) {
                     let id = p["id"].string ?? p["page_id"].str
                     if let m = s.meta(id), let f = filter, !f(m) { continue }
                     out.append(PickItem(id: id, title: p["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? tr("common.untitled"), subtitle: s.path(of: id), icon: p["icon"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "page"))
@@ -524,5 +532,19 @@ enum DailyLink {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         guard let d = f.date(from: String(dateString.prefix(10))), let m = LemonNoteApp.delegate?.main else { return }
         Task { await Daily.open(date: d, in: m) }
+    }
+}
+
+/// 快速切换搜索（§13.7.1 mode=titles）：结果是 {meta, path, score, match, alias}，摊平成 {id, title, icon, kind, path}。
+enum TitleSearch {
+    static func results(_ r: JSON) -> [JSON] {
+        let list = r["results"].arrayValue.isEmpty ? r["pages"].arrayValue : r["results"].arrayValue
+        return list.map { x in
+            guard x["meta"].isObject else { return x }
+            var m = x["meta"]
+            m["path"] = x["path"]
+            if !x["alias"].str.isEmpty { m["alias"] = x["alias"] }
+            return m
+        }
     }
 }

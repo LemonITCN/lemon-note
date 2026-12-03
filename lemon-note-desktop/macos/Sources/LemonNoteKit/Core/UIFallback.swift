@@ -97,10 +97,60 @@ enum UIFallback {
         ]
     }
 
-    // MARK: 图谱（核心没有 graph.get 时：只按页面树画父子关系，§12.9）
+    /// 简单力导向（核心布局 linkindex.Layout 注入前的兜底）。
+    static func layout(_ nodes0: [JSON], _ edges: [(String, String)], pinned: JSON) -> JSON {
+        let ids = nodes0.map { $0["id"].str }
+        var pos: [String: (Double, Double)] = [:]
+        for (i, id) in ids.enumerated() {
+            if let pp = pinned[id].array, pp.count == 2 { pos[id] = (pp[0].double ?? 0, pp[1].double ?? 0); continue }
+            let a = Double(i) * 2.399963, r = 18 * sqrt(Double(i + 1))
+            pos[id] = (cos(a) * r, sin(a) * r)
+        }
+        var deg = [String: Int]()
+        for (a, b) in edges { deg[a, default: 0] += 1; deg[b, default: 0] += 1 }
+        let n = ids.count
+        let iters = n > 1500 ? 30 : 120
+        for _ in 0..<iters {
+            var disp = [String: (Double, Double)]()
+            for (a0, b0) in edges {
+                guard let a = pos[a0], let b = pos[b0] else { continue }
+                let dx = b.0 - a.0, dy = b.1 - a.1, d = max(1, hypot(dx, dy)), f = (d - 40) * 0.05
+                disp[a0, default: (0, 0)].0 += dx / d * f; disp[a0, default: (0, 0)].1 += dy / d * f
+                disp[b0, default: (0, 0)].0 -= dx / d * f; disp[b0, default: (0, 0)].1 -= dy / d * f
+            }
+            if n <= 600 {
+                for i in 0..<n { for j in (i + 1)..<n {
+                    let a = pos[ids[i]]!, b = pos[ids[j]]!
+                    let dx = b.0 - a.0, dy = b.1 - a.1, d2 = max(25, dx * dx + dy * dy), f = 600 / d2, d = sqrt(d2)
+                    disp[ids[i], default: (0, 0)].0 -= dx / d * f; disp[ids[i], default: (0, 0)].1 -= dy / d * f
+                    disp[ids[j], default: (0, 0)].0 += dx / d * f; disp[ids[j], default: (0, 0)].1 += dy / d * f
+                } }
+            }
+            for (k, v) in disp where pinned[k].isNull { pos[k] = (pos[k]!.0 + max(-8, min(8, v.0)), pos[k]!.1 + max(-8, min(8, v.1))) }
+        }
+        let nodes = nodes0.map { nd -> JSON in
+            var x = nd
+            let pt = pos[nd["id"].str]!
+            x["x"] = JSON(pt.0); x["y"] = JSON(pt.1)
+            if x["r"].isNull { x["r"] = JSON(3 + min(9, Double(deg[nd["id"].str] ?? 0) * 0.8)) }
+            return x
+        }
+        return ["nodes": .array(nodes), "edges": .array(edges.map { ["a": JSON($0.0), "b": JSON($0.1)] }), "fallback": true]
+    }
+
+    // MARK: 图谱（核心没有 graph.get 时：链接索引 + 兜底布局；再不行按页面树画父子关系，§12.9）
 
     static func graph(_ p: JSON) async throws -> JSON? {
         guard let s = Workspaces.shared.session else { return nil }
+        // 先用工作区引擎的链接索引（GET /api/graph，§13.7.1）；没有布局时界面算一个简单力导向
+        var q: [String: String] = ["space": s.currentSpace, "w": String(p["size"]["w"].intValue), "h": String(p["size"]["h"].intValue)]
+        if !p["page_id"].str.isEmpty { q["page"] = p["page_id"].str; q["depth"] = String(p["depth"].int ?? 1) }
+        for k in ["show_orphans", "show_tags", "show_attachments", "show_unresolved"] { q[k] = p["filters"][k].boolValue ? "1" : "0" }
+        if p["pinned"].isObject { q["pinned"] = p["pinned"].encoded() }
+        if let r = try? await API.get("/api/graph", q), !r["nodes"].arrayValue.isEmpty {
+            if r["laid_out"].boolValue { return r }
+            return layout(r["nodes"].arrayValue, r["edges"].arrayValue.map { ($0["a"].str, $0["b"].str) }, pinned: p["pinned"])
+        }
         var nodes: [JSON] = []
         var edges: [JSON] = []
         var ids = Set<String>()

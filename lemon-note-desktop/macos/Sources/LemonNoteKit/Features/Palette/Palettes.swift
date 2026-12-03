@@ -122,7 +122,7 @@ final class QuickSwitcher: PaletteView {
         Task {
             var items: [PickItem] = []
             if let r = try? await API.get("/api/search", ["mode": "titles", "q": q, "limit": "40"]) {
-                let list = r["results"].arrayValue.isEmpty ? r["pages"].arrayValue : r["results"].arrayValue
+                let list = TitleSearch.results(r)
                 let recent = Recent.ids()
                 items = list.map { p in
                     let id = p["id"].string ?? p["page_id"].str

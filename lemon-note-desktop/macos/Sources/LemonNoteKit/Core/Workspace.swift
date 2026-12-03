@@ -151,9 +151,13 @@ public final class WorkspaceSession {
     }
 
     public func loadSide() async {
-        if let f = try? await API.get("/api/favorites") {
-            favorites = f["pages"].arrayValue
-            bookmarkGroups = f["groups"].arrayValue
+        // 书签（§13.4 / §13.7.1）：分组 + 页面 / 标题块 / 搜索 / 图谱；旧接口只列页面书签
+        if let b = try? await API.get("/api/bookmarks") {
+            favorites = b["items"].arrayValue
+            bookmarkGroups = b["groups"].arrayValue
+        } else if let f = try? await API.get("/api/favorites") {
+            favorites = f["pages"].arrayValue.map { ["id": $0["id"], "kind": "page", "target": ["page_id": $0["id"]], "title": $0["title"], "meta": $0] }
+            bookmarkGroups = []
         }
         if let s = try? await API.get("/api/shared-with-me") { shared = s["pages"].arrayValue.map(PageMeta.init) }
         if let n = try? await API.get("/api/notifications") { unread = n["unread"].int ?? n["items"].arrayValue.filter { $0["read_at"].isNull }.count }
@@ -229,7 +233,7 @@ public final class WorkspaceSession {
         return parts.joined(separator: " / ")
     }
 
-    public func isFavorite(_ id: String) -> Bool { favorites.contains { $0["id"].str == id || $0["target"]["page_id"].str == id } }
+    public func isFavorite(_ id: String) -> Bool { favorites.contains { $0["kind"].str == "page" && ($0["target"]["page_id"].str == id || $0["meta"]["id"].str == id) } }
 
     // MARK: 页面操作（同网页版 stores/workspace.ts）
 
