@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/ids"
@@ -153,8 +154,12 @@ func (s *Syncer) applyOne(tx *store.Tx, ch lnsync.Change) error {
 	}
 	plan, err := lnsync.MakePlan(tx, ch, false)
 	if err != nil {
-		s.cfg.Log.Warn("跳过无法合并的变化", "t", ch.T, "id", ch.ID, "err", err)
-		return nil
+		var pe *lnsync.PlanError
+		if errors.As(err, &pe) {
+			s.cfg.Log.Warn("跳过无法合并的变化", "t", ch.T, "id", ch.ID, "err", err)
+			return nil
+		}
+		return err
 	}
 	switch plan.Action {
 	case lnsync.ActDelete:

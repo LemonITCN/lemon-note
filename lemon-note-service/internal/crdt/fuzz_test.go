@@ -100,6 +100,7 @@ func fuzzGame(t *testing.T, seed int64, rounds int) {
 					fail("不合法: %v\n%s", err, raw)
 				}
 				checkNoLoss(t, p.doc, raw)
+				checkLeafCounts(t, p.doc, raw)
 			}
 		case k < 9: // 投递一个别人的增量（任意顺序，可能重复）
 			q := reps[rng.Intn(nr)]
@@ -158,6 +159,7 @@ func fuzzGame(t *testing.T, seed int64, rounds int) {
 				fail("最终结果不合法: %v\n%s", err, raw)
 			}
 			checkNoLoss(t, p.doc, raw)
+			checkLeafCounts(t, p.doc, raw)
 			continue
 		}
 		if string(raw) != string(first) {
@@ -229,7 +231,21 @@ func fuzzLocalEdit(rng *rand.Rand, p *fuzzReplica) (Delta, error) {
 	root := parseJ(raw)
 	for try := 0; try < 4; try++ {
 		if mutateJSON(rng, root) {
-			return p.doc.ApplyJSON(p.id, dumpJ(root))
+			sub := dumpJ(root)
+			dl, err := p.doc.ApplyJSON(p.id, sub)
+			if err != nil {
+				return nil, err
+			}
+			// 提交的内容合法时，结果的叶子数必须与提交的一致（空段落不能丢）。
+			if validatePM(sub) == nil {
+				out, _ := p.doc.Materialize()
+				a, _ := TextLeaves(sub)
+				b, _ := TextLeaves(out)
+				if len(a) != len(b) {
+					return nil, fmt.Errorf("提交 %d 个叶子，物化后 %d 个\n基准 %s\n提交 %s\n结果 %s", len(a), len(b), raw, sub, out)
+				}
+			}
+			return dl, nil
 		}
 	}
 	return nil, nil

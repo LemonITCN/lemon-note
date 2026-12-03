@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
+import type { Editor as TEditor } from '@tiptap/core'
 import { api } from '@/api/client'
 import type { PageResponse, PageFlags } from '@/api/types'
 import { roleAtLeast } from '@/api/types'
@@ -13,7 +14,10 @@ import PageCover from './PageCover.vue'
 import HistoryPanel from './HistoryPanel.vue'
 import ShareDialog from './ShareDialog.vue'
 import ExportDialog from '@/components/io/ExportDialog.vue'
-import CommentsPanel, { type CommentDraft } from './CommentsPanel.vue'
+import type { CommentDraft } from './CommentsPanel.vue'
+import RightPanel from './side/RightPanel.vue'
+import PageProps from './PageProps.vue'
+import PresenceAvatars from './PresenceAvatars.vue'
 import IconBtn from '@/components/ui/IconBtn.vue'
 import Btn from '@/components/ui/Btn.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -28,10 +32,16 @@ import { realtime } from '@/lib/realtime'
 import { formatRelative } from '@/lib/time'
 import { confirmDialog } from '@/lib/confirm'
 import { addToChat } from '@/lib/chatRefs'
+import { PagePresence } from '@/lib/presence'
+import { useSession } from '@/stores/session'
+import { normalizeProps, type PageProps as PropsMap } from '@/api/notes'
+import { pageCtx, clearPageCtx } from '@/lib/pageCtx'
 
 const props = defineProps<{ id: string }>()
 const { t } = useI18n()
 const router = useRouter()
+const route = useRoute()
+const session = useSession()
 const ws = useWorkspace()
 const ui = useUI()
 const toast = useToast()
@@ -42,23 +52,32 @@ const saveState = ref<SaveState>('saved')
 const historyOpen = ref(false)
 const shareOpen = ref(false)
 const exportOpen = ref(false)
-const commentsOpen = ref(false)
 const commentDraft = ref<CommentDraft | null>(null)
-const commentsRef = ref<InstanceType<typeof CommentsPanel>>()
+const panelRef = ref<InstanceType<typeof RightPanel>>()
 const titleEl = ref<HTMLTextAreaElement>()
 const editorRef = ref<InstanceType<typeof Editor>>()
+const propsRef = ref<InstanceType<typeof PageProps>>()
+const scrollEl = ref<HTMLElement>()
+const tiptap = shallowRef<TEditor | null>(null)
+const pageProps = ref<PropsMap>({})
+const presence = shallowRef<PagePresence | null>(null)
 let titleTimer: number | undefined
 
 const page = computed(() => data.value?.page)
 const flags = computed<PageFlags>(() => data.value?.flags || {})
 const canEdit = computed(() => roleAtLeast(data.value?.role || '', 'editor') && !flags.value.locked && !page.value?.trashed_at)
 const isDb = computed(() => page.value?.kind === 'database')
+const listProp = (k: string) => { const v = pageProps.value[k]?.value; return Array.isArray(v) ? v.map(String) : typeof v === 'string' && v ? v.split(/[,，]/).map((x) => x.trim()).filter(Boolean) : [] }
+const propTags = computed(() => listProp('tags'))
+const aliases = computed(() => listProp('aliases'))
 
 async function load() {
   try {
     const r = await api.get<PageResponse>(`/api/pages/${props.id}`)
     data.value = r
     title.value = r.page.title
+    pageProps.value = r.page.database_id ? {} : normalizeProps(r.props)
+    if (!presence.value && session.user) presence.value = new PagePresence(props.id, { id: session.user.id, name: session.user.display_name || session.user.username })
     ws.upsert({ ...(ws.pages.get(r.page.id) || {}), ...r.page, parent_id: r.page.parent_id || undefined, database_id: r.page.database_id || undefined } as any)
     ws.revealPath(r.page.id)
     if (ws.currentSpaceId !== r.page.space_id && ws.spaces.some((s) => s.space.id === r.page.space_id)) ws.setSpace(r.page.space_id)
@@ -67,6 +86,7 @@ async function load() {
     await nextTick()
     autosize()
     if (!r.page.title && canEdit.value && !r.blocks.length) titleEl.value?.focus()
+    revealHash()
   } catch (e: any) {
     error.value = e?.status === 404 ? t('page.notFound') : errorText(e)
   }
@@ -88,8 +108,60 @@ onMounted(() => {
 onBeforeUnmount(() => {
   realtime.unsubscribe('page:' + props.id)
   offPage()
+  presence.value?.destroy()
+  clearPageCtx(props.id)
   if (titleTimer) { clearTimeout(titleTimer); saveTitle() }
+  propsRef.value?.flush()
 })
+
+/** 地址里带 #块 id 时滚到那个块。 */
+function revealHash() {
+  const id = route.hash.slice(1)
+  if (!id) return
+  let tries = 0
+  const go = () => { if (!editorRef.value?.revealBlock(id) && tries++ < 20) window.setTimeout(go, 100) }
+  go()
+}
+watch(() => route.hash, revealHash)
+
+function onEditorReady(e: TEditor) {
+  tiptap.value = e
+  pageCtx.editor = e
+}
+
+// 命令面板用的当前页面动作
+watch([() => data.value, canEdit, title], () => {
+  if (!data.value) return
+  Object.assign(pageCtx, {
+    id: props.id, spaceId: data.value.page.space_id, title: title.value, editable: canEdit.value, isDb: isDb.value, editor: tiptap.value,
+    actions: {
+      toggleFullWidth: () => setFlag('full_width', !flags.value.full_width),
+      toggleLock: () => setFlag('locked', !flags.value.locked),
+      history: () => (historyOpen.value = true),
+      export: () => (exportOpen.value = true),
+      share: () => (shareOpen.value = true),
+      copyLink,
+      duplicate: async () => { const m = await ws.duplicatePage(props.id); router.push(`/p/${m.id}`) },
+      trash,
+      toggleBookmark: () => ws.setFavorite(props.id, !ws.isFavorite(props.id)).catch((e) => toast.error(errorText(e))),
+      addProperty: () => propsRef.value?.add(),
+      focusTitle: () => titleEl.value?.focus(),
+    },
+  })
+}, { immediate: true })
+
+function copyLink() { navigator.clipboard?.writeText(location.origin + '/p/' + props.id); toast.success(t('common.copied')) }
+
+async function bookmarkBlock(blockId: string, text: string) {
+  try {
+    await ws.bookmark('block', { page: props.id, block: blockId }, text)
+    toast.success(t('bookmarks.added'))
+  } catch (e) { toast.error(errorText(e)) }
+}
+
+function revealPeer(conn: string) {
+  if (!editorRef.value?.revealPeer(conn)) toast.info(t('presence.noCursor'))
+}
 
 function autosize() {
   const el = titleEl.value
@@ -164,7 +236,8 @@ const moreMenu = computed(() => {
     { label: t('page.history'), icon: 'history', run: () => (historyOpen.value = true) },
     { label: t('editor.addToChat'), icon: 'assistant', run: () => addToChat({ kind: isDb.value ? 'database' : 'page', id: props.id, title: title.value, icon: page.value?.icon }) },
     ...(ui.isMobile ? [{ label: t('page.share'), icon: 'share', run: () => (shareOpen.value = true) }] : []),
-    { label: t('page.copyLink'), icon: 'link', run: () => { navigator.clipboard?.writeText(location.origin + '/p/' + props.id); toast.success(t('common.copied')) } },
+    { label: t('page.copyLink'), icon: 'link', run: copyLink },
+    ...(ui.isMobile ? [{ label: t('panel.title'), icon: 'panel-right', run: () => ui.toggleRight(undefined, true) }] : []),
     { label: t('io.export'), icon: 'download', run: () => (exportOpen.value = true) },
   ]
   if (canEdit.value) {
@@ -205,11 +278,13 @@ const saveLabel = computed(() => ({ saved: '', saving: t('common.loading'), erro
       <span class="ln-spacer" />
       <span v-if="saveLabel" class="save" :class="saveState">{{ saveLabel }}</span>
       <span v-if="page" class="edited">{{ t('page.lastEdited') }} {{ formatRelative(page.updated_at) }}</span>
+      <PresenceAvatars v-if="page" :presence="presence" @reveal="revealPeer" />
       <template v-if="page">
         <Btn v-if="!ui.isMobile" size="sm" variant="ghost" @click="shareOpen = true">{{ t('page.share') }}</Btn>
-        <span class="cbtn"><IconBtn icon="comment" :label="t('comments.title')" :active="commentsOpen" @click="commentsOpen = !commentsOpen" /><span v-if="commentsRef?.count" class="badge">{{ commentsRef.count }}</span></span>
-        <IconBtn :icon="ws.isFavorite(id) ? 'star-filled' : 'star'" :label="ws.isFavorite(id) ? t('page.unfavorite') : t('page.favorite')" :class="{ fav: ws.isFavorite(id) }" @click="ws.setFavorite(id, !ws.isFavorite(id))" />
-        <IconBtn icon="history" :label="t('page.history')" @click="historyOpen = true" />
+        <span class="cbtn"><IconBtn icon="comment" :label="t('comments.title')" :active="ui.rightVisible && ui.layout.rightTab === 'comments'" @click="ui.toggleRight('comments')" /><span v-if="panelRef?.count" class="badge">{{ panelRef.count }}</span></span>
+        <IconBtn :icon="ws.isFavorite(id) ? 'star-filled' : 'star'" :label="ws.isFavorite(id) ? t('page.unfavorite') : t('page.favorite')" :class="{ fav: ws.isFavorite(id) }" @click="pageCtx.actions?.toggleBookmark()" />
+        <IconBtn v-if="!ui.isMobile" icon="history" :label="t('page.history')" @click="historyOpen = true" />
+        <IconBtn icon="panel-right" :label="t('panel.title')" :active="ui.rightVisible" @click="ui.toggleRight()" />
         <Menu :items="moreMenu" align="end" :width="230"><IconBtn icon="more" :label="t('common.more')" /></Menu>
       </template>
     </header>
@@ -219,7 +294,7 @@ const saveLabel = computed(() => ({ saved: '', saving: t('common.loading'), erro
       <Btn size="sm" variant="danger" @click="purge">{{ t('page.deleteForever') }}</Btn>
     </div>
     <div class="body">
-    <div class="scroll">
+    <div ref="scrollEl" class="scroll">
       <div v-if="error" class="err">{{ error }}</div>
       <template v-else-if="data && page">
         <PageCover :cover="page.cover" :editable="canEdit" @change="(v: string) => patch({ cover: v })" />
@@ -231,19 +306,22 @@ const saveLabel = computed(() => ({ saved: '', saving: t('common.loading'), erro
             <div v-if="canEdit" class="head-actions">
               <IconPicker v-if="!page.icon" @pick="(v: string) => patch({ icon: v })"><button class="ha"><Icon name="sparkle" :size="15" />{{ t('page.addIcon') }}</button></IconPicker>
               <button v-if="!page.cover" class="ha" @click="patch({ cover: 'gradient:1' })"><Icon name="image" :size="15" />{{ t('page.addCover') }}</button>
+              <button v-if="!page.database_id && !Object.keys(pageProps).length" class="ha" @click="propsRef?.add()"><Icon name="list" :size="15" />{{ t('props.add') }}</button>
             </div>
             <textarea ref="titleEl" v-model="title" class="title" rows="1" :placeholder="t('page.untitled')" :readonly="!canEdit" @keydown="titleKey" @blur="saveTitle" />
           </div>
+          <PageProps v-if="!page.database_id" ref="propsRef" v-model="pageProps" :page-id="id" :editable="canEdit" />
           <RowProps v-if="page.database_id" :database-id="page.database_id" :row-id="id" :editable="canEdit" />
           <DatabaseView v-if="isDb" :database-id="id" :editable="canEdit" full />
-          <Editor v-else ref="editorRef" :key="id" :page-id="id" :space-id="page.space_id" :blocks="data.blocks" :editable="canEdit" :page-title="title"
-            @state="(s: SaveState) => (saveState = s)" @create-subpage="createSubpage" @create-database="createDatabase"
-            @comment="(d) => (commentDraft = d)" @open-thread="(tid: string) => commentsRef?.focusThread(tid)" />
+          <Editor v-else ref="editorRef" :key="id" :page-id="id" :space-id="page.space_id" :blocks="data.blocks" :editable="canEdit" :page-title="title" :presence="presence"
+            @state="(s: SaveState) => (saveState = s)" @create-subpage="createSubpage" @create-database="createDatabase" @ready="onEditorReady"
+            @comment="(d) => (commentDraft = d)" @open-thread="(tid: string) => panelRef?.focusThread(tid)" @bookmark-block="bookmarkBlock" />
         </div>
       </template>
       <div v-else class="loading" />
     </div>
-    <CommentsPanel v-if="page" ref="commentsRef" :key="id" v-model:open="commentsOpen" v-model:draft="commentDraft" :page-id="id"
+    <RightPanel v-if="page" ref="panelRef" :key="id" v-model:draft="commentDraft" :page="page" :editor="isDb ? null : tiptap" :scroll-el="scrollEl" :title="title" :aliases="aliases" :prop-tags="propTags"
+      :can-edit="canEdit" :is-db="isDb" @bookmark-block="bookmarkBlock"
       @created="(d: CommentDraft, tid: string) => editorRef?.applyComment(d, tid)" @deleted="(tid: string) => editorRef?.removeComment(tid)" @focus="(tid: string) => editorRef?.revealComment(tid)" />
     </div>
     <HistoryPanel v-if="page" v-model:open="historyOpen" :page-id="id" :editable="canEdit" @restored="data = null; load()" />

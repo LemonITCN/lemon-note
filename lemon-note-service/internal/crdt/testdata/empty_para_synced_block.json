@@ -1,0 +1,46 @@
+{
+ "name": "同步块里的空段落",
+ "desc": "",
+ "base": {
+  "type": "syncedBlock",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph"
+   },
+   {
+    "type": "paragraph"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    1,
+    0,
+    0,
+    "s"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "syncedBlock",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph"
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     "s"
+    ]
+   }
+  ]
+ }
+}

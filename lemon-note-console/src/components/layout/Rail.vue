@@ -5,12 +5,13 @@ import Icon from '@/components/icons/Icon.vue'
 import Menu from '@/components/ui/Menu.vue'
 import { useUI } from '@/stores/ui'
 import { useSession } from '@/stores/session'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 
 const { t } = useI18n()
 const ui = useUI()
 const s = useSession()
 const router = useRouter()
+const route = useRoute()
 
 const userMenu = [
   { label: t('settings.account'), icon: 'user', run: () => ui.openSettings('account') },
@@ -28,6 +29,9 @@ const userMenu = [
     </button>
     <IconBtn icon="search" :label="t('nav.search')" @click="ui.searchOpen = true" />
     <IconBtn icon="home" :label="t('nav.home')" @click="router.push('/')" />
+    <IconBtn icon="graph" :label="t('nav.graph')" :active="route.name === 'graph'" @click="router.push({ name: 'graph' })" />
+    <IconBtn icon="tags" :label="t('nav.tags')" :active="route.name === 'tag' || route.name === 'tags'" @click="router.push({ name: 'tags' })" />
+    <IconBtn icon="command" :label="t('palette.title')" @click="ui.paletteOpen = true" />
     <IconBtn icon="sidebar" :label="ui.layout.sidebarOpen ? t('nav.collapse') : t('nav.expand')" :active="ui.layout.sidebarOpen" @click="ui.toggleSidebar()" />
     <div class="ln-spacer" />
     <IconBtn icon="settings" :label="t('nav.settings')" @click="ui.openSettings()" />

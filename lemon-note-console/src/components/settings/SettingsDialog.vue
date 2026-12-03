@@ -10,6 +10,7 @@ import SecuritySection from './SecuritySection.vue'
 import TokensSection from './TokensSection.vue'
 import AgentSection from './AgentSection.vue'
 import SpacesSection from './SpacesSection.vue'
+import NotesSection from './NotesSection.vue'
 import AdminUsers from './AdminUsers.vue'
 import AdminSystem from './AdminSystem.vue'
 import AdminAI from './AdminAI.vue'
@@ -24,12 +25,12 @@ const ui = useUI()
 const s = useSession()
 const isAdmin = computed(() => s.user?.role === 'admin')
 const groups = computed(() => [
-  { title: s.user?.display_name || '', items: [['account', 'user'], ['appearance', 'palette'], ['security', 'shield'], ['tokens', 'key'], ['agent', 'assistant'], ['spaces', 'users']] },
+  { title: s.user?.display_name || '', items: [['account', 'user'], ['appearance', 'palette'], ['security', 'shield'], ['tokens', 'key'], ['notes', 'daily'], ['agent', 'assistant'], ['spaces', 'users']] },
   ...(isAdmin.value ? [{ title: t('settings.admin'), items: [['users', 'users'], ['system', 'settings'], ['ai', 'sparkle'], ['backup', 'cloud-up'], ['audit', 'history'], ['status', 'server']] }] : []),
 ])
-const comps: Record<string, any> = { account: AccountSection, appearance: AppearanceSection, security: SecuritySection, tokens: TokensSection, agent: AgentSection, spaces: SpacesSection,
+const comps: Record<string, any> = { account: AccountSection, appearance: AppearanceSection, security: SecuritySection, tokens: TokensSection, agent: AgentSection, spaces: SpacesSection, notes: NotesSection,
   users: AdminUsers, system: AdminSystem, ai: AdminAI, backup: BackupSection, audit: AdminAudit, status: AdminStatus }
-const labels: Record<string, string> = { agent: 'settings.agentInstructions' }
+const labels: Record<string, string> = { agent: 'settings.agentInstructions', notes: 'notes.title' }
 </script>
 
 <template>
