@@ -1,0 +1,2651 @@
+{
+  "comment": "edit.apply 测试向量（docs/desktop.md §11.7）：input 原样发给 edit.apply，结果应与 expect 完全一致；error 表示应返回该错误码。由 cases_*_test.go 生成，勿手改。",
+  "vectors": [
+    {
+      "name": "slash/h1",
+      "desc": "/ 菜单选一级标题：删掉 /查询 并转换当前块",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/h"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "h1"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "heading",
+            "attrs": {
+              "id": "b1",
+              "level": 1
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/h2_keep_text",
+      "desc": "行里有文字时转换整行（Notion）",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "abc /h2"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 7,
+          "head": 7
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "h2"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "heading",
+            "attrs": {
+              "id": "b1",
+              "level": 2
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "abc "
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 4,
+          "head": 4
+        }
+      }
+    },
+    {
+      "name": "slash/bullet",
+      "desc": "转无序列表",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "bullet"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n1"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/numbered",
+      "desc": "转有序列表",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/num"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 4,
+          "head": 4
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "numbered"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "orderedList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n1"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/todo",
+      "desc": "转待办",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "todo"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "taskList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "taskItem",
+                "attrs": {
+                  "checked": false
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n1"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/quote",
+      "desc": "转引用",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "quote"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "blockquote",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "n1"
+                }
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/callout",
+      "desc": "转标注框（灰底、info 图标，与网页版相同）",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "callout"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "callout",
+            "attrs": {
+              "color": "gray_background",
+              "icon": "icon:info",
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "n1"
+                }
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/toggle",
+      "desc": "转折叠块（展开）",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "toggle"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle"
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n1"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/toggle_h2",
+      "desc": "转二级折叠标题",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "T/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "toggle_h2",
+          "range": {
+            "from": 1,
+            "to": 2
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "level": 2,
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n1"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    },
+    {
+      "name": "slash/code",
+      "desc": "转代码块",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/c"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "code"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/divider_empty",
+      "desc": "空行插入分隔线：替换空行，光标进入下面的新行",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "divider"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "horizontalRule",
+            "attrs": {
+              "id": "b1"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n2"
+            }
+          }
+        ],
+        "changed": [
+          "b1",
+          "n2"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/divider_after_text",
+      "desc": "有文字的行插入分隔线：插在下面",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "ab /d"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 5,
+          "head": 5
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "divider"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "ab "
+              }
+            ]
+          },
+          {
+            "type": "horizontalRule",
+            "attrs": {
+              "id": "n1"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n2"
+            }
+          }
+        ],
+        "changed": [
+          "b1",
+          "n1",
+          "n2"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/divider_next_empty",
+      "desc": "下面已有空行：光标进入它",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            }
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "divider"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "horizontalRule",
+            "attrs": {
+              "id": "b1"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/image",
+      "desc": "插入图片：选中并让界面选文件",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/img"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 4,
+          "head": 4
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "image"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "image",
+            "attrs": {
+              "id": "b1",
+              "src": ""
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "choose_file",
+            "block": "b1",
+            "accept": "image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/file",
+      "desc": "插入附件",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "file"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "fileBlock",
+            "attrs": {
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "choose_file",
+            "block": "b1",
+            "accept": "file"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/video",
+      "desc": "插入视频",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "video"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "video",
+            "attrs": {
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "choose_file",
+            "block": "b1",
+            "accept": "video"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/bookmark",
+      "desc": "插入网页书签：让界面填网址",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "bookmark"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bookmark",
+            "attrs": {
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "edit_node",
+            "block": "b1",
+            "attr": "url"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/table",
+      "desc": "插入 3×3 表格（第一行表头），光标进第一格",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "table"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "table",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n2"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n3"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n4"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n5"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n6"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n7"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n8"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n9"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n10"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/columns2",
+      "desc": "插入两栏，光标进第一栏",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "columns2"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "columns",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "column",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n2"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "column",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n3"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/math",
+      "desc": "插入公式块：选中并打开编辑",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "math"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "mathBlock",
+            "attrs": {
+              "id": "b1",
+              "latex": ""
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "edit_node",
+            "block": "b1",
+            "attr": "latex"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/mermaid",
+      "desc": "插入 Mermaid（默认示例与网页版相同）",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "mermaid"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "mermaid",
+            "attrs": {
+              "code": "flowchart LR\n  A[开始] --\u003e B{判断}\n  B --\u003e|是| C[处理]\n  B --\u003e|否| D[结束]",
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "edit_node",
+            "block": "b1",
+            "attr": "code"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/graphviz",
+      "desc": "插入 Graphviz",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "graphviz"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "graphviz",
+            "attrs": {
+              "code": "digraph G {\n  rankdir=LR\n  A -\u003e B -\u003e C\n}",
+              "engine": "dot",
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "edit_node",
+            "block": "b1",
+            "attr": "code"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/toc",
+      "desc": "插入目录",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "toc"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "tableOfContents",
+            "attrs": {
+              "id": "b1"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n2"
+            }
+          }
+        ],
+        "changed": [
+          "b1",
+          "n2"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/synced",
+      "desc": "插入同步块原件，光标进去",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "synced"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "syncedBlock",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "n2"
+                }
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/page",
+      "desc": "子页面：删掉 /page，让界面建页面后插入",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a/page"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 6,
+          "head": 6
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "page",
+          "range": {
+            "from": 1,
+            "to": 6
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "side_effects": [
+          {
+            "kind": "create_page",
+            "then": "insert_block"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/database",
+      "desc": "数据库：让界面建数据库后插入",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "database"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "side_effects": [
+          {
+            "kind": "create_database",
+            "then": "insert_block"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/link",
+      "desc": "页面链接：打开页面选择器",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/link"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 5,
+          "head": 5
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "link"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "side_effects": [
+          {
+            "kind": "open_picker",
+            "picker": "link_to_page",
+            "then": "pick"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/date",
+      "desc": "/日期 插入今天的日期提及",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x /date"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 7,
+          "head": 7
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "date",
+          "date": "2026-12-03"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x "
+              },
+              {
+                "type": "mention",
+                "attrs": {
+                  "date": "2026-12-03",
+                  "kind": "date"
+                }
+              },
+              {
+                "type": "text",
+                "text": " "
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 4,
+          "head": 4
+        }
+      }
+    },
+    {
+      "name": "slash/inline_math",
+      "desc": "插入空的行内公式并打开编辑",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "inline_math",
+          "range": {
+            "from": 1,
+            "to": 2
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              },
+              {
+                "type": "mathInline",
+                "attrs": {
+                  "latex": ""
+                }
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 2
+        },
+        "side_effects": [
+          {
+            "kind": "edit_node",
+            "block": "b1",
+            "leaf": 0,
+            "range": {
+              "from": 1,
+              "to": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/in_empty_item",
+      "desc": "空列表项插入分隔线：替换这一项",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "/"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "divider"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "horizontalRule",
+            "attrs": {
+              "id": "n1"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n2"
+            }
+          }
+        ],
+        "changed": [
+          "b1",
+          "n1",
+          "n2"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "slash/in_item_with_text",
+      "desc": "有文字的列表项插入图片：列表在此后拆开",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "image"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "image",
+            "attrs": {
+              "id": "n1",
+              "src": ""
+            }
+          },
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "n2"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n3"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1",
+          "n1",
+          "n2"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "n1",
+          "path": []
+        },
+        "side_effects": [
+          {
+            "kind": "choose_file",
+            "block": "n1",
+            "accept": "image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "slash/unknown",
+      "desc": "未知菜单项报错",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "slash",
+        "args": {
+          "key": "nope"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "error": "bad_request"
+    }
+  ]
+}

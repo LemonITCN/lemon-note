@@ -1,0 +1,1940 @@
+{
+  "comment": "edit.apply 测试向量（docs/desktop.md §11.7）：input 原样发给 edit.apply，结果应与 expect 完全一致；error 表示应返回该错误码。由 cases_*_test.go 生成，勿手改。",
+  "vectors": [
+    {
+      "name": "indent/item",
+      "desc": "列表项缩进成上一项的子项",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "bulletList",
+                    "attrs": {
+                      "id": "n1"
+                    },
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "attrs": {
+                              "id": "n2"
+                            },
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "b"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/first_item",
+      "desc": "第一项不能缩进",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "noop": true
+      }
+    },
+    {
+      "name": "indent/into_sublist",
+      "desc": "上一项已有子列表：追加到末尾",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "x"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 2,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "x"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "b"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 2,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/task",
+      "desc": "待办缩进保留勾选状态",
+      "input": {
+        "blocks": [
+          {
+            "type": "taskList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "taskItem",
+                "attrs": {
+                  "checked": false
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "taskItem",
+                "attrs": {
+                  "checked": true
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "taskList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "taskItem",
+                "attrs": {
+                  "checked": false
+                },
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "taskList",
+                    "attrs": {
+                      "id": "n1"
+                    },
+                    "content": [
+                      {
+                        "type": "taskItem",
+                        "attrs": {
+                          "checked": true
+                        },
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "attrs": {
+                              "id": "n2"
+                            },
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "b"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/item_with_children",
+      "desc": "带子项的项缩进：子项跟着走",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "c"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "bulletList",
+                    "attrs": {
+                      "id": "n1"
+                    },
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "attrs": {
+                              "id": "n2"
+                            },
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "b"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "bulletList",
+                            "attrs": {
+                              "id": "n3"
+                            },
+                            "content": [
+                              {
+                                "type": "listItem",
+                                "content": [
+                                  {
+                                    "type": "paragraph",
+                                    "attrs": {
+                                      "id": "n4"
+                                    },
+                                    "content": [
+                                      {
+                                        "type": "text",
+                                        "text": "c"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/paragraph_under_list",
+      "desc": "段落缩进成列表最后一项的子块（Notion）",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "b2"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [
+          "b2"
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/paragraph_under_toggle",
+      "desc": "段落缩进进上面的折叠块（并展开）",
+      "input": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "x"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "x"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "b2"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [
+          "b2"
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 2,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/paragraph_into_quote",
+      "desc": "段落缩进进上面的引用",
+      "input": {
+        "blocks": [
+          {
+            "type": "blockquote",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "blockquote",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "a"
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "b2"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "b"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [
+          "b2"
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/paragraph_under_paragraph",
+      "desc": "上一块不能装子块：不动",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "noop": true
+      }
+    },
+    {
+      "name": "indent/before_block",
+      "desc": "缩进进窗口外的上一块（before）",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "before": {
+          "type": "bulletList",
+          "attrs": {
+            "id": "b1"
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "b2"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [
+          "b2"
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/table_next_cell",
+      "desc": "单元格里 Tab 跳到下一格并全选",
+      "input": {
+        "blocks": [
+          {
+            "type": "table",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "a"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "b"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "c"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "dd"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 2,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "table",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "a"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "b"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "c"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "dd"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 3,
+          "anchor": 0,
+          "head": 2
+        }
+      }
+    },
+    {
+      "name": "indent/table_add_row",
+      "desc": "最后一格 Tab：加一行",
+      "input": {
+        "blocks": [
+          {
+            "type": "table",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "a"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "b"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "c"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "d"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 3,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "table",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "a"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableHeader",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "b"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "c"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "content": [
+                          {
+                            "type": "text",
+                            "text": "d"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "tableRow",
+                "content": [
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n1"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "tableCell",
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "attrs": {
+                          "id": "n2"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 4,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "indent/code_tab",
+      "desc": "代码块里 Tab 插入制表符",
+      "input": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "ab"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a\tb"
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        }
+      }
+    },
+    {
+      "name": "indent/code_lines",
+      "desc": "代码块选中多行 Tab：每行加缩进",
+      "input": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a\nb"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 0,
+          "head": 3
+        },
+        "cmd": "indent",
+        "args": {
+          "unit": "  "
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "  a\n  b"
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 7
+        }
+      }
+    },
+    {
+      "name": "indent/blocks",
+      "desc": "块选择 Tab：逐块缩进",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b3"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "c"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "blocks",
+          "ids": [
+            "b2",
+            "b3"
+          ]
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "b2"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "b3"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "c"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [
+          "b2",
+          "b3"
+        ],
+        "sel": {
+          "kind": "blocks",
+          "ids": [
+            "b1"
+          ]
+        }
+      }
+    }
+  ]
+}

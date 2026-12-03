@@ -14,6 +14,10 @@ func Reconcile(original []Node, newMD string, o RenderOptions) ([]Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	return reconcileNodes(original, parsed, o)
+}
+
+func reconcileNodes(original, parsed []Node, o RenderOptions) ([]Node, error) {
 	r := &renderer{o: o}
 	oldT := make([]string, len(original))
 	for i, n := range original {

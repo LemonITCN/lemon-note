@@ -1,0 +1,97 @@
+{
+ "name": "一方拆分列表项另一方在末尾输入",
+ "desc": "拆分后输入的字跟着后半段。",
+ "base": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "abcd"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "bulletList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "ab"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "cd"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    4,
+    4,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "ab"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "cdX"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

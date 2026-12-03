@@ -56,6 +56,9 @@ type Store struct {
 
 	notify   chan struct{}
 	readOnly atomic.Value // string：非空表示只读原因
+
+	clock *Clock       // 混合逻辑时钟（同步的字段时钟用）
+	role  atomic.Value // string：同步角色（SyncRole）
 }
 
 var ErrReadOnly = errors.New("系统当前处于只读状态")
@@ -131,6 +134,10 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		return nil, fmt.Errorf("连接数据库失败: %w", err)
 	}
 	if err := s.Migrate(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
+	if err := s.initSync(); err != nil {
 		s.Close()
 		return nil, err
 	}
@@ -308,6 +315,10 @@ type Tx struct {
 	pos    map[string]int
 	after  []func()
 	origin string
+	// syncInfo 记录本事务里同步表行的来源与范围（键：表\x00id）
+	syncInfo map[string]*opSync
+	// nextFields 是下一次 rawPut 的本地改动字段（putSynced 设置）
+	nextFields []string
 }
 
 // SetOrigin 标记发起改动的客户端连接（实时广播时不回发给它）。
@@ -358,6 +369,9 @@ func (s *Store) writeOnce(ctx context.Context, actor string, fn func(tx *Tx) err
 			return 0, err
 		}
 		if err := sqltx.QueryRowContext(ctx, "SELECT seq FROM _seq WHERE id = 1").Scan(&seq); err != nil {
+			return 0, err
+		}
+		if err := tx.syncOnCommit(seq); err != nil {
 			return 0, err
 		}
 		opsJSON, err := json.Marshal(tx.ops)
@@ -437,6 +451,9 @@ func (tx *Tx) Put(table string, v any) error {
 	if err != nil {
 		return err
 	}
+	if t.Synced {
+		return tx.putSynced(t, row)
+	}
 	cols, vals, clean, err := normalizeRow(t, row, true)
 	if err != nil {
 		return err
@@ -458,6 +475,9 @@ func (tx *Tx) DeleteHint(table, id string, hint Row) error {
 	t, ok := TableByName(table)
 	if !ok {
 		return fmt.Errorf("store: 未知的表 %s", table)
+	}
+	if t.Synced {
+		return tx.deleteSynced(t, id, hint)
 	}
 	if _, err := tx.tx.ExecContext(tx.ctx, tx.s.d.rebind("DELETE FROM "+quoteIdent(tx.s.Engine, table)+" WHERE id = ?"), id); err != nil {
 		return err

@@ -1,0 +1,53 @@
+{
+ "name": "取消加粗与在中间输入",
+ "desc": "取消加粗的操作更新，覆盖了范围内并发输入的字。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "abcd",
+    "marks": [
+     {
+      "type": "bold"
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    2,
+    2,
+    "X"
+   ]
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "abcd"
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abXcd"
+  ]
+ }
+}

@@ -1,0 +1,90 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+)
+
+// 核心自己的错误码（docs/desktop.md §4.1）；服务端接口的错误码原样透传（spec 的 {"error":{code,message}}）。
+const (
+	CodeCoreNotReady       = "core_not_ready"      // 核心还没准备好（或正在退出）
+	CodeWSUnknown          = "ws_unknown"          // 没有这个工作区
+	CodeWSClosed           = "ws_closed"           // 工作区的引擎没打开（打开失败，message 是原因）
+	CodeServerOffline      = "server_offline"      // 连不上服务器
+	CodeAuthRequired       = "auth_required"       // 需要登录或设备令牌已失效
+	CodeTLSUntrusted       = "tls_untrusted"       // 证书不受信或与固定的指纹不同
+	CodeVersionUnsupported = "version_unsupported" // 服务器版本太低
+	CodeBadRequest         = "bad_request"         // 参数不正确、未知方法
+	CodeCanceled           = "canceled"            // 被 cancel 取消
+	CodeIOError            = "io_error"            // 本机文件读写失败
+	CodeTimeout            = "timeout"             // 超时
+	CodeNotImplemented     = "not_implemented"     // 方法存在但这个构建里没有实现（例如渲染引擎没接上）
+	CodeInternal           = "internal"            // 核心内部错误
+	CodeVaultLocked        = "vault_locked"        // 仓库被另一台机器占用（extra.hostname、extra.heartbeat）
+	CodeVaultInvalid       = "vault_invalid"       // 不是一个可用的仓库（路径不是文件夹、vault.json 损坏等）
+	CodeObsidianVault      = "obsidian_vault"      // 文件夹是 Obsidian 库且还没有 .lemon/：界面提示走导入（§7.8）
+	CodeNotCached          = "not_cached"          // 按需缓存模式下离线且没有缓存
+	CodePendingChanges     = "pending_changes"     // 云端副本还有未上传的改动（extra.count）
+	CodeUnsupported        = "unsupported"         // 这个平台不支持（移动端的本地仓库、本机 MCP、在线升级等，§19）
+
+	// 在线升级（同 Lemi §11.4）
+	CodeUpdateFailed       = "update_failed"
+	CodeUpdateUnavailable  = "update_unavailable"
+	CodeUpdateBadSignature = "update_bad_signature"
+)
+
+// Error 是 RPC 错误：{"code","message","status","extra"}。
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Status  int    `json:"status,omitempty"`
+	Extra   any    `json:"extra,omitempty"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Errf 创建 RPC 错误。
+func Errf(code, format string, a ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, a...)}
+}
+
+func badRequest(format string, a ...any) *Error { return Errf(CodeBadRequest, format, a...) }
+
+// toRPCError 把任意错误转成 RPC 错误。注入的方法（渲染引擎、编辑语义）可以返回 *Error。
+func toRPCError(err error) *Error {
+	if err == nil {
+		return nil
+	}
+	var e *Error
+	if errors.As(err, &e) {
+		return e
+	}
+	var ce interface{ RPCError() (code, message string) }
+	if errors.As(err, &ce) {
+		code, msg := ce.RPCError()
+		return &Error{Code: code, Message: msg}
+	}
+	// 编辑语义（internal/editcore.Error）等注入方法的错误：RPCCode() 是错误码，Error() 是说明
+	var rc interface{ RPCCode() string }
+	if errors.As(err, &rc) {
+		return &Error{Code: rc.RPCCode(), Message: err.Error()}
+	}
+	var tu *TLSUntrustedError
+	if errors.As(err, &tu) {
+		return tu.rpcError()
+	}
+	switch {
+	case errors.Is(err, context.Canceled):
+		return Errf(CodeCanceled, "已取消")
+	case errors.Is(err, context.DeadlineExceeded):
+		return Errf(CodeTimeout, "超时")
+	}
+	var pe *fs.PathError
+	if errors.As(err, &pe) || errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		return Errf(CodeIOError, "%s", err.Error())
+	}
+	return Errf(CodeInternal, "%s", err.Error())
+}

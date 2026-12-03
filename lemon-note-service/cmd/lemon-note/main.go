@@ -72,6 +72,7 @@ func usage() {
   lemon-note backup <命令> [选项]    list [<目标>] | run <目标> | restore <目标> <备份名> --to <新目录> | verify <目标> <备份名>
                                     （lemon-note backup help 查看详细说明）
   lemon-note config [选项]           显示当前生效的配置（选项会写回配置文件）
+  lemon-note desktop --rpc stdio     原生客户端的公共核心（由界面拉起，经标准输入输出通信，见 docs/desktop.md）
   lemon-note version
 
 选项：
@@ -103,6 +104,8 @@ func main() {
 		err = runBackupCmd(args)
 	case "config":
 		err = runConfig(args)
+	case "desktop":
+		err = runDesktop(args)
 	case "version", "--version", "-v":
 		fmt.Printf("Lemon Note %s %s %s\n", version.Version, version.Commit, version.Date)
 	case "help", "-h", "--help":

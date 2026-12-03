@@ -1,0 +1,260 @@
+{
+ "name": "表格并发在末尾加行",
+ "desc": "两行都保留，id 大的（b）在前。",
+ "base": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "b"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "table",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "a"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "b"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "e"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "f"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "table",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "a"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "b"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableRow",
+      "content": [
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "g"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableCell",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "h"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "b"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "g"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "h"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "e"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "f"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

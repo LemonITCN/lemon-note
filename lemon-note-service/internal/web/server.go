@@ -64,6 +64,9 @@ type Server struct {
 	Extra []func(r chi.Router)
 	// WSHandlers 处理浏览器经 WebSocket 发来的自定义消息
 	WSHandlers map[string]func(conn *realtime.Conn, data []byte)
+	// LocalOwner 桌面仓库模式（docs/desktop.md §7.1）：请求既没有会话也没有令牌时，以本机所有者身份处理（进程内调用，免登录）。
+	// 服务端模式为 nil。
+	LocalOwner func(ctx context.Context) *model.User
 }
 
 func NewServer(d Deps) *Server {
@@ -104,7 +107,12 @@ type AuthInfo struct {
 	Token    *model.APIToken
 	CanWrite bool
 	Spaces   []string // 令牌限定的空间，空表示不限
+	// Device 表示用原生客户端的设备令牌登录（desktop.md §8.1）：等同网页会话，可用实时连接与只限网页的操作
+	Device bool
 }
+
+// Interactive 表示是交互式登录（网页会话或设备令牌）。
+func (a *AuthInfo) Interactive() bool { return a != nil && (a.Session != nil || a.Device) }
 
 // AuthOf 返回请求身份（未登录为 nil）。
 func AuthOf(r *http.Request) *AuthInfo {
@@ -267,12 +275,17 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			raw := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 			if strings.HasPrefix(raw, auth.TokenPrefix) {
 				if t, u, err := s.Auth.LookupToken(r.Context(), raw); err == nil {
-					info = &AuthInfo{User: u, Token: t, CanWrite: tokenCanWrite(t), Spaces: tokenSpaces(t)}
+					info = &AuthInfo{User: u, Token: t, CanWrite: tokenCanWrite(t), Spaces: tokenSpaces(t), Device: t.Kind == auth.TokenDevice}
 				}
 			}
 		} else if c, err := r.Cookie(sessionCookie); err == nil {
 			if sess, u, err := s.Auth.LookupSession(r.Context(), c.Value); err == nil {
 				info = &AuthInfo{User: u, Session: sess, CanWrite: true}
+			}
+		}
+		if info == nil && s.LocalOwner != nil && r.Header.Get("Authorization") == "" {
+			if u := s.LocalOwner(r.Context()); u != nil {
+				info = &AuthInfo{User: u, CanWrite: true}
 			}
 		}
 		if info != nil {
@@ -346,7 +359,7 @@ func (s *Server) RequireAdmin(next http.Handler) http.Handler { return s.require
 func (s *Server) requireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a := AuthOf(r)
-		if a == nil || a.User.Role != model.RoleAdmin || a.Token != nil {
+		if a == nil || a.User.Role != model.RoleAdmin || (a.Token != nil && !a.Device) {
 			s.writeError(w, r, errForbidden())
 			return
 		}

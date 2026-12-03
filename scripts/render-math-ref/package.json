@@ -1,0 +1,12 @@
+{
+  "name": "render-math-ref",
+  "private": true,
+  "description": "公式排版参考数据：用 KaTeX 算出每条公式的宽、高、深（单位 em），供 Go 公式排版对比测试使用",
+  "type": "module",
+  "scripts": {
+    "gen": "node gen-ref.mjs"
+  },
+  "dependencies": {
+    "katex": "0.16.47"
+  }
+}

@@ -26,13 +26,16 @@ func (s *Server) routesMe(r chi.Router) {
 	r.Get("/api/me/tokens", s.h(s.handleListTokens))
 	r.Post("/api/me/tokens", s.h(s.handleCreateToken))
 	r.Delete("/api/me/tokens/{id}", s.h(s.handleRevokeToken))
+	r.Get("/api/me/devices", s.h(s.handleListDevices))
+	r.Delete("/api/me/devices/{id}", s.h(s.handleRevokeDevice))
+	r.Post("/api/auth/device-token", s.h(s.handleCreateDeviceToken))
 	r.Get("/api/users", s.h(s.handleUserDirectory))
 }
 
 // sessionOnly 敏感操作只允许网页会话，不允许令牌。
 func sessionOnly(r *http.Request) (*AuthInfo, error) {
 	a := AuthOf(r)
-	if a == nil || a.Session == nil {
+	if !a.Interactive() {
 		return nil, &APIError{Status: 403, Code: "session_required", Message: "该操作只能在网页里登录后进行"}
 	}
 	return a, nil
@@ -282,7 +285,11 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) erro
 		out = append(out, map[string]any{"id": auth.SessionPublicID(x.ID), "created_at": x.CreatedAt, "last_seen_at": x.LastSeenAt,
 			"ip": x.IP, "ua": x.UA, "current": a.Session != nil && a.Session.ID == x.ID})
 	}
-	return ok(w, map[string]any{"sessions": out})
+	devices, err := s.deviceViews(r)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"sessions": out, "devices": devices})
 }
 
 func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) error {
@@ -307,7 +314,11 @@ func (s *Server) handleRevokeOthers(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	if err := s.Auth.RevokeUserSessions(r.Context(), a.User.ID, a.Session.ID); err != nil {
+	keep := ""
+	if a.Session != nil {
+		keep = a.Session.ID
+	}
+	if err := s.Auth.RevokeUserSessions(r.Context(), a.User.ID, keep); err != nil {
 		return err
 	}
 	s.audit(r, a.User.ID, "sessions_revoked_others", "", nil)
@@ -317,7 +328,7 @@ func (s *Server) handleRevokeOthers(w http.ResponseWriter, r *http.Request) erro
 func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) error {
 	a := AuthOf(r)
 	var list []model.APIToken
-	if err := s.Store.Select(r.Context(), &list, "SELECT * FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC", a.User.ID); err != nil {
+	if err := s.Store.Select(r.Context(), &list, "SELECT * FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL AND kind <> 'device' ORDER BY created_at DESC", a.User.ID); err != nil {
 		return err
 	}
 	type view struct {

@@ -33,6 +33,7 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/importer"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/mcpserver"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/oauth"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/pages"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/persist"
@@ -40,6 +41,7 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/search"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/settings"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/share"
+	lnsync "github.com/LemonITCN/lemon-note/lemon-note-service/internal/sync"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/tools"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/version"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/web"
@@ -90,6 +92,10 @@ type App struct {
 	jobsWG     sync.WaitGroup
 	// OnStateChange 状态变化回调（带界面版用）
 	OnStateChange func(Status)
+
+	// 桌面模式（desktop.go）
+	desktop *DesktopConfig
+	owner   atomic.Pointer[model.User]
 }
 
 // Services 是运行中的全部服务。
@@ -112,6 +118,7 @@ type Services struct {
 	Agent    *agent.Service
 	Backup   *engine.Engine
 	Importer *importer.Service
+	Sync     *lnsync.Service
 	Web      *web.Server
 }
 
@@ -317,6 +324,11 @@ func (a *App) buildServices(ctx context.Context, inst *persist.Instance) (*Servi
 	svc.Web.OAuthLookup = svc.OAuth.Lookup
 	svc.Web.AddMount(svc.OAuth.Mount)
 	svc.Web.Extra = append(svc.Web.Extra, svc.OAuth.Public)
+	svc.Sync, err = lnsync.New(lnsync.Deps{Store: st, Cat: cat, Hub: svc.Hub, Dir: inst.Dir, CacheDir: inst.CacheDir, Settings: set, Web: svc.Web, Log: a.Log})
+	if err != nil {
+		return nil, fmt.Errorf("创建同步服务失败: %w", err)
+	}
+	svc.Web.AddMount(svc.Sync.Mount)
 	svc.Web.MCP = mcpserver.Handler(svc.Tools, svc.Web.BearerAuth, func(r *http.Request) string { return a.publicBase(r) + "/.well-known/oauth-protected-resource" })
 	for _, e := range extensions {
 		if err := e(a, svc); err != nil {
@@ -324,6 +336,32 @@ func (a *App) buildServices(ctx context.Context, inst *persist.Instance) (*Servi
 		}
 	}
 	return svc, nil
+}
+
+// BuildServices 在已打开的数据目录上组装全部服务（不监听端口）；测试与进程内调用（桌面核心）用。
+// 调用方负责在结束时关闭（见 Services.Close）。
+func (a *App) BuildServices(ctx context.Context, inst *persist.Instance) (*Services, error) {
+	return a.buildServices(ctx, inst)
+}
+
+// Close 关闭 BuildServices 组装出来的服务与数据目录。
+func (s *Services) Close(ctx context.Context) error {
+	if s.Agent != nil {
+		s.Agent.StopAll()
+	}
+	if s.Importer != nil {
+		s.Importer.Stop()
+	}
+	for _, fn := range stopHooks {
+		fn(s)
+	}
+	if s.Sync != nil {
+		s.Sync.Close()
+	}
+	if s.Search != nil {
+		s.Search.Close()
+	}
+	return s.Inst.Close(ctx)
 }
 
 // Services 返回运行中的服务（未运行时为 nil）。
@@ -368,6 +406,9 @@ func (a *App) Stop(ctx context.Context) error {
 		}
 		if svc.Importer != nil {
 			svc.Importer.Stop()
+		}
+		if svc.Sync != nil {
+			svc.Sync.Close()
 		}
 		for _, fn := range stopHooks {
 			fn(svc)
