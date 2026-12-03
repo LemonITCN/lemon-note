@@ -94,6 +94,11 @@ pub fn run(opts: Options) -> glib::ExitCode {
     }
     app.connect_shutdown(|_| {
         rpc().shutdown_blocking();
+        // 在线程局部变量销毁之前释放主窗口（各视图的 Drop 还要用到全局状态）
+        if let Some(m) = super::main() {
+            m.workbench.clear();
+        }
+        super::set_main(None);
     });
     let mut args = vec![std::env::args().next().unwrap_or_else(|| "LemonNote".into())];
     args.extend(opts.files.iter().cloned());

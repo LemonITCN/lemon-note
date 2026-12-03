@@ -146,10 +146,28 @@ impl LnTextView {
         self.queue_draw();
     }
 
+    /// 让文本布局重新校验一次（见 `revalidate`）。
+    pub fn revalidate(&self) {
+        revalidate(self.upcast_ref());
+    }
+
     pub fn set_carets(&self, c: Vec<RemoteCaret>) {
         self.imp().carets.replace(c);
         self.queue_draw();
     }
+}
+
+/// GtkTextView 在分配尺寸的过程中校验文本布局，布局高度变了以后发的重新排版请求会被丢掉（实测：测量高度已经是
+/// 48，分到的仍是只有上下边距的 13，页面一片空白，长页面必现）。挂上去以后在空闲时（不在分配过程中）补一次
+/// queue_resize，稍后再补一次，让父级按新的测量高度重新分配。
+pub fn revalidate(tv: &gtk::TextView) {
+    tv.queue_resize();
+    let w = tv.downgrade();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(60), move || {
+        if let Some(tv) = w.upgrade() {
+            tv.queue_resize();
+        }
+    });
 }
 
 // ---------- 标签 ----------

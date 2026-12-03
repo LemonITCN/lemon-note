@@ -209,6 +209,13 @@ impl PageEditor {
         self.me.borrow().clone()
     }
 
+    /// 从列表上摘下一个块视图（还没挂上去的不动）。
+    fn detach(&self, w: &impl IsA<gtk::Widget>) {
+        if w.parent().as_ref() == Some(self.list.upcast_ref()) {
+            self.list.remove(w);
+        }
+    }
+
     // ---------- 回调 ----------
 
     pub fn connect_save_state(&self, f: impl Fn(&str) + 'static) {
@@ -281,7 +288,7 @@ impl PageEditor {
         }
         self.measure();
         let n = self.rows.borrow().len();
-        let virt = self.virtualize.get() || n > 80;
+        let virt = (self.virtualize.get() || n > 80) && std::env::var("LN_NO_VIRT").map(|v| v.is_empty()).unwrap_or(true);
         self.virtualize.set(virt);
         let mut want = vec![true; n];
         if virt {
@@ -315,7 +322,7 @@ impl PageEditor {
                             r.height = v.root.height();
                             r.measured = true;
                         }
-                        self.list.remove(&v.root);
+                        self.detach(&v.root);
                     }
                 }
             }
@@ -558,6 +565,17 @@ impl PageEditor {
             self.wire_leaf(&id, li, lf);
         }
         menus::install_gutter(self, &v);
+        // 挂上去以后让每个文本视图重新校验一次布局
+        {
+            let vw = Rc::downgrade(&v);
+            glib::idle_add_local_once(move || {
+                if let Some(v) = vw.upgrade() {
+                    for lf in &v.leaves {
+                        lf.tv.revalidate();
+                    }
+                }
+            });
+        }
         self.rows.borrow_mut()[i].view = Some(v);
     }
 
@@ -571,7 +589,7 @@ impl PageEditor {
             let old = self.rows.borrow_mut()[i].view.take();
             let had = old.is_some();
             if let Some(v) = old {
-                self.list.remove(&v.root);
+                self.detach(&v.root);
             }
             if had || !self.virtualize.get() {
                 self.build_row(i);
@@ -1434,7 +1452,7 @@ impl PageEditor {
             for (id, (oi, r)) in old_map {
                 step.blocks.push((id.clone(), Some(r.node.clone()), None, oi, oi));
                 if let Some(v) = r.view {
-                    self.list.remove(&v.root);
+                    self.detach(&v.root);
                 }
             }
             for (k, r) in new_rows.into_iter().enumerate() {
@@ -1579,7 +1597,7 @@ impl PageEditor {
                             if let Some(i) = rows.iter().position(|r| r.id == *id) {
                                 let r = rows.remove(i);
                                 if let Some(v) = r.view {
-                                    ed.list.remove(&v.root);
+                                    ed.detach(&v.root);
                                 }
                             }
                             drop(rows);
@@ -1862,7 +1880,7 @@ impl PageEditor {
                 if let Some(i) = rows.iter().position(|r| r.id == id) {
                     let r = rows.remove(i);
                     if let Some(v) = r.view {
-                        self.list.remove(&v.root);
+                        self.detach(&v.root);
                     }
                 }
                 continue;
@@ -2197,7 +2215,7 @@ impl PageEditor {
         find::close(self);
         for r in self.rows.borrow_mut().iter_mut() {
             if let Some(v) = r.view.take() {
-                self.list.remove(&v.root);
+                self.detach(&v.root);
             }
         }
         util::clear_box(&self.list);

@@ -260,7 +260,7 @@ impl Sidebar {
             fn walk(rows: &mut Vec<String>, space: &str, list: &[PageMeta], depth: usize) {
                 let c = ctx();
                 for p in list {
-                    rows.push(format!("pg:{depth}:{}", p.id));
+                    rows.push(format!("pg:{depth}:{}:{}", p.id, if c.is_expanded(&p.id) { 1 } else { 0 }));
                     if c.is_expanded(&p.id) && !p.is_file() {
                         let kids = c.children(space, &p.id);
                         if kids.is_empty() {
@@ -465,13 +465,18 @@ impl Sidebar {
             return b.upcast();
         }
         if let Some(rest) = key.strip_prefix("pg:") {
-            let mut it = rest.splitn(2, ':');
+            let mut it = rest.splitn(3, ':');
             let depth: i32 = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
             let id = it.next().unwrap_or("");
             let Some(p) = c.page(id) else { return util::hbox(0).upcast() };
             return tree_row(&p, depth);
         }
         util::hbox(0).upcast()
+    }
+
+    /// 重新绑定全部行（当前页面变了，高亮跟着变）。
+    pub fn refresh(&self) {
+        self.rebuild();
     }
 
     /// 自测：当前列表的行数。

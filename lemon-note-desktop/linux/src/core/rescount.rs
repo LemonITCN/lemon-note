@@ -10,15 +10,15 @@ thread_local! {
 }
 
 pub fn inc(kind: &'static str) {
-    COUNTS.with(|c| *c.borrow_mut().entry(kind).or_insert(0) += 1);
+    let _ = COUNTS.try_with(|c| *c.borrow_mut().entry(kind).or_insert(0) += 1);
 }
 
 pub fn dec(kind: &'static str) {
-    COUNTS.with(|c| *c.borrow_mut().entry(kind).or_insert(0) -= 1);
+    let _ = COUNTS.try_with(|c| *c.borrow_mut().entry(kind).or_insert(0) -= 1);
 }
 
 pub fn add(kind: &'static str, n: i64) {
-    COUNTS.with(|c| *c.borrow_mut().entry(kind).or_insert(0) += n);
+    let _ = COUNTS.try_with(|c| *c.borrow_mut().entry(kind).or_insert(0) += n);
 }
 
 pub fn get(kind: &str) -> i64 {

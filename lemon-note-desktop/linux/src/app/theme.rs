@@ -423,12 +423,12 @@ paned.ln-split > separator {{ background: {border}; min-width: 1px; min-height: 
 .ln-block.drop-after {{ box-shadow: inset 0 -3px {accent}; }}
 textview.ln-text, textview.ln-text text {{ background: transparent; color: {text}; font-family: {content_font}; font-size: {content}px; caret-color: {text}; }}
 textview.ln-text text selection {{ background: {accent_soft}; color: {text}; }}
-textview.ln-text.h1 text {{ font-size: 30px; font-weight: 650; }}
-textview.ln-text.h2 text {{ font-size: 24px; font-weight: 650; }}
-textview.ln-text.h3 text {{ font-size: 20px; font-weight: 650; }}
-textview.ln-text.small text {{ font-size: {content_small}px; }}
-textview.ln-text.code text {{ font-family: {mono}; font-size: 13.5px; }}
-textview.ln-text.done text {{ color: {text3}; }}
+textview.ln-text.h1, textview.ln-text.h1 text {{ font-size: 30px; font-weight: 650; }}
+textview.ln-text.h2, textview.ln-text.h2 text {{ font-size: 24px; font-weight: 650; }}
+textview.ln-text.h3, textview.ln-text.h3 text {{ font-size: 20px; font-weight: 650; }}
+textview.ln-text.small, textview.ln-text.small text {{ font-size: {content_small}px; }}
+textview.ln-text.code, textview.ln-text.code text {{ font-family: {mono}; font-size: 13.5px; }}
+textview.ln-text.done, textview.ln-text.done text {{ color: {text3}; }}
 textview.ln-text.placeholder-shown text {{ }}
 .ln-placeholder {{ color: {text3}; font-family: {content_font}; font-size: {content}px; }}
 .ln-handle {{ min-width: 18px; min-height: 24px; padding: 0; color: {text3}; background: transparent; border: none; box-shadow: none; border-radius: 4px; }}

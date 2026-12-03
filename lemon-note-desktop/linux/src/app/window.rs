@@ -296,6 +296,7 @@ impl MainWindow {
             if let Some(m) = w.upgrade() {
                 m.update_title();
                 m.right.refresh();
+                m.sidebar.refresh();
             }
         });
     }

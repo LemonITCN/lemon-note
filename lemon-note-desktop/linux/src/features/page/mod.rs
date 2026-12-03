@@ -752,6 +752,10 @@ impl PageView {
             }
         });
         self.head.append(&ov);
+        {
+            let tv = self.title_view.clone();
+            glib::idle_add_local_once(move || crate::features::editor::text::revalidate(&tv));
+        }
         if t.is_empty() && can && api::arr(&self.data.borrow(), "blocks").is_empty() {
             let tv = self.title_view.clone();
             glib::idle_add_local_once(move || {
