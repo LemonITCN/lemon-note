@@ -1,0 +1,42 @@
+{
+ "name": "删除表情与旁边输入",
+ "desc": "UTF-16 偏移：表情占 2 个单位。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "a😀b"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    3,
+    ""
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    3,
+    3,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "aXb"
+  ]
+ }
+}

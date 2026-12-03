@@ -140,7 +140,26 @@ func (s *Server) handleSpaceTree(w http.ResponseWriter, r *http.Request) error {
 		}
 		out = append(out, p)
 	}
-	return ok(w, map[string]any{"pages": out})
+	resp := map[string]any{"pages": out}
+	if q := r.URL.Query().Get("files"); q == "1" || q == "true" {
+		// 散落文件（desktop.md §6.6、§13.7）：仓库里不被正文引用的非笔记文件，挂在所在文件夹页下面
+		var fs []model.File
+		if err := s.Store.Select(r.Context(), &fs, "SELECT * FROM files WHERE space_id = ? AND loose = 1 AND deleted_at IS NULL", id); err != nil {
+			return err
+		}
+		files := []map[string]any{}
+		for _, f := range fs {
+			pid := model.Deref(f.PageID)
+			if pid != "" {
+				if p, ok := byID[pid]; !ok || p.TrashedAt != 0 {
+					continue
+				}
+			}
+			files = append(files, map[string]any{"id": f.ID, "name": f.Name, "page_id": pid, "size": f.Size, "mime": f.Mime, "created_at": f.CreatedAt})
+		}
+		resp["files"] = files
+	}
+	return ok(w, resp)
 }
 
 func (s *Server) handleSpaceTrash(w http.ResponseWriter, r *http.Request) error {

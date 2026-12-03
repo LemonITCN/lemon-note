@@ -16,6 +16,7 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/catalog"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/fracidx"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/ids"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/store"
 )
@@ -49,6 +50,7 @@ type BlockDoc struct {
 	Position string          `json:"position"`
 	Data     json.RawMessage `json:"data"`
 	Version  int64           `json:"version"`
+	Seq      int64           `json:"seq"` // 块的服务器序号（desktop.md §9.7），提交时作为 base_seq
 }
 
 // PageDoc 是页面加正文。
@@ -102,7 +104,7 @@ func (s *Service) Doc(ctx context.Context, id string) (*PageDoc, error) {
 	}
 	d := &PageDoc{Page: p, Flags: p.GetFlags(), Props: rawOr(p.Props, "{}"), Blocks: make([]BlockDoc, 0, len(bs))}
 	for _, b := range bs {
-		d.Blocks = append(d.Blocks, BlockDoc{ID: b.ID, Type: b.Type, Position: b.Position, Data: json.RawMessage(b.Data), Version: b.Version})
+		d.Blocks = append(d.Blocks, BlockDoc{ID: b.ID, Type: b.Type, Position: b.Position, Data: json.RawMessage(b.Data), Version: b.Version, Seq: b.Seq})
 	}
 	return d, nil
 }
@@ -304,6 +306,8 @@ type Patch struct {
 	Flags      *model.PageFlags `json:"flags"`
 	Props      json.RawMessage  `json:"props"`
 	IsTemplate *bool            `json:"is_template"`
+	// PropsPatch 只改动给出的页面属性（desktop.md §13.1）：值为 null 表示删除该属性。只用于普通页面。
+	PropsPatch map[string]json.RawMessage `json:"props_patch"`
 }
 
 // Update 修改元信息。
@@ -340,7 +344,27 @@ func (s *Service) UpdateTx(tx *store.Tx, actor, id string, patch Patch) (*model.
 		p.SetFlags(*patch.Flags)
 	}
 	if patch.Props != nil {
-		p.Props = string(patch.Props)
+		if p.DatabaseID == nil {
+			// 普通页面的属性：{键: {type, value}}，按类型规整
+			var m map[string]json.RawMessage
+			if err := json.Unmarshal(patch.Props, &m); err != nil {
+				return nil, errors.New("页面属性必须是 JSON 对象")
+			}
+			props, err := NormalizePageProps(m, nil)
+			if err != nil {
+				return nil, err
+			}
+			p.Props = lnmd.PropsJSON(props)
+		} else {
+			p.Props = string(patch.Props)
+		}
+	}
+	if len(patch.PropsPatch) > 0 && p.DatabaseID == nil {
+		props, err := NormalizePageProps(patch.PropsPatch, lnmd.ParseProps(p.Props))
+		if err != nil {
+			return nil, err
+		}
+		p.Props = lnmd.PropsJSON(props)
 	}
 	if patch.IsTemplate != nil {
 		p.IsTemplate = *patch.IsTemplate
@@ -351,6 +375,49 @@ func (s *Service) UpdateTx(tx *store.Tx, actor, id string, patch Patch) (*model.
 		return nil, err
 	}
 	return &p, nil
+}
+
+// NormalizePageProps 把提交的属性合并进 base（nil 表示从空开始）：值是 {type, value}，或直接给值（按键名与值推断类型）；null 删除。
+func NormalizePageProps(in map[string]json.RawMessage, base map[string]lnmd.Prop) (map[string]lnmd.Prop, error) {
+	out := map[string]lnmd.Prop{}
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, raw := range in {
+		k = strings.TrimSpace(k)
+		if k == "" || len([]rune(k)) > 100 {
+			return nil, errors.New("属性名为 1-100 个字")
+		}
+		if lnmd.ReservedFrontMatter[k] {
+			return nil, fmt.Errorf("「%s」是保留字段，不能当属性名", k)
+		}
+		if string(raw) == "null" {
+			delete(out, k)
+			continue
+		}
+		var p lnmd.Prop
+		if err := json.Unmarshal(raw, &p); err != nil || !lnmd.ValidPropType(p.Type) {
+			var v any
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.UseNumber()
+			if err := dec.Decode(&v); err != nil {
+				return nil, fmt.Errorf("属性「%s」的值不对", k)
+			}
+			if m, ok := v.(map[string]any); ok && m["type"] != nil {
+				return nil, fmt.Errorf("属性「%s」的类型不对", k)
+			}
+			p = lnmd.InferProp(k, v)
+		}
+		np, err := lnmd.NormalizeProp(p)
+		if err != nil {
+			return nil, fmt.Errorf("属性「%s」：%v", k, err)
+		}
+		out[k] = np
+	}
+	if len(out) > 200 {
+		return nil, errors.New("页面属性太多（最多 200 个）")
+	}
+	return out, nil
 }
 
 // ---------- 移动 ----------

@@ -1,0 +1,108 @@
+{
+ "name": "分栏里的空段落",
+ "desc": "",
+ "base": {
+  "type": "columns",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph"
+     }
+    ]
+   },
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "r"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    0,
+    0,
+    "l"
+   ]
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "columns",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "column",
+      "content": [
+       {
+        "type": "paragraph"
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "r"
+        ]
+       },
+       {
+        "type": "paragraph"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "columns",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "l"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "r"
+      ]
+     },
+     {
+      "type": "paragraph"
+     }
+    ]
+   }
+  ]
+ }
+}

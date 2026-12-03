@@ -1,0 +1,63 @@
+{
+ "name": "网页版按旧基准改属性",
+ "desc": "网页版没见过的属性不会被它清掉。",
+ "base": {
+  "type": "heading",
+  "attrs": {
+   "level": 1,
+   "id": "b1"
+  },
+  "content": [
+   "t"
+  ]
+ },
+ "steps": [
+  {
+   "r": "s",
+   "snap": "v1"
+  },
+  {
+   "r": "a",
+   "json": {
+    "type": "heading",
+    "attrs": {
+     "level": 1,
+     "color": "red",
+     "id": "b1"
+    },
+    "content": [
+     "t"
+    ]
+   }
+  },
+  {
+   "r": "a",
+   "push": true
+  },
+  {
+   "r": "s",
+   "json": {
+    "type": "heading",
+    "attrs": {
+     "level": 2,
+     "id": "b1"
+    },
+    "content": [
+     "t"
+    ]
+   },
+   "at": "v1"
+  }
+ ],
+ "expect": {
+  "type": "heading",
+  "attrs": {
+   "level": 2,
+   "color": "red",
+   "id": "b1"
+  },
+  "content": [
+   "t"
+  ]
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "name": "图表数据整体后写者胜",
+ "desc": "",
+ "base": {
+  "type": "chart",
+  "attrs": {
+   "data": {
+    "type": "bar",
+    "title": "x"
+   },
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "chart",
+    "attrs": {
+     "data": {
+      "type": "line",
+      "title": "x"
+     },
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "chart",
+    "attrs": {
+     "data": {
+      "type": "bar",
+      "title": "y"
+     },
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "chart",
+  "attrs": {
+   "data": {
+    "type": "bar",
+    "title": "y"
+   },
+   "id": "b1"
+  }
+ }
+}

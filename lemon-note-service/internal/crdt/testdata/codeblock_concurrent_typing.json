@@ -1,0 +1,44 @@
+{
+ "name": "代码块并发输入",
+ "desc": "",
+ "base": {
+  "type": "codeBlock",
+  "attrs": {
+   "language": "js",
+   "id": "b1"
+  },
+  "content": [
+   "line1\nline2"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    0,
+    0,
+    "A"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    11,
+    11,
+    "B"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "codeBlock",
+  "attrs": {
+   "language": "js",
+   "id": "b1"
+  },
+  "content": [
+   "Aline1\nline2B"
+  ]
+ }
+}
