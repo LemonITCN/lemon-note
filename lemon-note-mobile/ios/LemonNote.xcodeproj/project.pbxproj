@@ -1,0 +1,300 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		9ACC0A02097A72C2D35BD95F /* LemonNoteShared in Frameworks */ = {isa = PBXBuildFile; productRef = 9A36328208427245712DC331 /* LemonNoteShared */; };
+		1A707428874B46A5B7BD62C4 /* LemonNoteCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B3BEEFECDAAE77E9838C56D /* LemonNoteCore.xcframework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		897E9D72C59E24124EA32998 /* LemonNote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LemonNote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B55EAE0F95B2F6A948E9ADF6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		0B3BEEFECDAAE77E9838C56D /* LemonNoteCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = ../build/core/LemonNoteCore.xcframework; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		9E4AFD8FD0F87A447D37CE2A /* LemonNote */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LemonNote;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		59D241BE1815B2026A19078A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9ACC0A02097A72C2D35BD95F /* LemonNoteShared in Frameworks */,
+				1A707428874B46A5B7BD62C4 /* LemonNoteCore.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		6B028C29183DD6DF5B6658D6 = {
+			isa = PBXGroup;
+			children = (
+				9E4AFD8FD0F87A447D37CE2A /* LemonNote */,
+				41E1F06CE94A361199528B65 /* Support */,
+				C15005A1649DA12E8AD3E215 /* Frameworks */,
+				272F40A830016DD6D25950CD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		41E1F06CE94A361199528B65 /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				B55EAE0F95B2F6A948E9ADF6 /* Info.plist */,
+			);
+			path = Support;
+			sourceTree = "<group>";
+		};
+		C15005A1649DA12E8AD3E215 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				0B3BEEFECDAAE77E9838C56D /* LemonNoteCore.xcframework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		272F40A830016DD6D25950CD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				897E9D72C59E24124EA32998 /* LemonNote.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		184BF68A660D8CB1F8A456F3 /* LemonNote */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 728FF2A0873BB8783AADE376 /* Build configuration list for PBXNativeTarget "LemonNote" */;
+			buildPhases = (
+				E5062ACEDCF4B31C03018BA0 /* Sources */,
+				59D241BE1815B2026A19078A /* Frameworks */,
+				CCEA49D9DAC189D95E7087DE /* Resources */,
+				6C395422CFF76EAE77083C29 /* 复制文案 */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				9E4AFD8FD0F87A447D37CE2A /* LemonNote */,
+			);
+			name = LemonNote;
+			packageProductDependencies = (
+				9A36328208427245712DC331 /* LemonNoteShared */,
+			);
+			productName = LemonNote;
+			productReference = 897E9D72C59E24124EA32998 /* LemonNote.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		43ED03894B8A392425785427 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = 83B824398C1190A2B1F2EF71 /* Build configuration list for PBXProject "LemonNote" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				en,
+				Base,
+			);
+			mainGroup = 6B028C29183DD6DF5B6658D6;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				34E454C190BD1DC0702F9458 /* XCLocalSwiftPackageReference "Packages/LemonNoteShared" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 272F40A830016DD6D25950CD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				184BF68A660D8CB1F8A456F3 /* LemonNote */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		CCEA49D9DAC189D95E7087DE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		6C395422CFF76EAE77083C29 /* 复制文案 */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "复制文案";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${PROJECT_DIR}/../scripts/copy-strings.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E5062ACEDCF4B31C03018BA0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1FD6988C6414B0DC132184C6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		FA10606B8F4E1586677B14AC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		A40479B010C695D5E72EEADB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../build/core";
+				INFOPLIST_FILE = Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = "$(inherited) -lresolv";
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.note;
+				PRODUCT_NAME = LemonNote;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F9603478880627ACED9F19C5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				FRAMEWORK_SEARCH_PATHS = "$(inherited) $(PROJECT_DIR)/../build/core";
+				INFOPLIST_FILE = Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = "$(inherited) -lresolv";
+				PRODUCT_BUNDLE_IDENTIFIER = cn.lemonit.note;
+				PRODUCT_NAME = LemonNote;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		83B824398C1190A2B1F2EF71 /* Build configuration list for PBXProject "LemonNote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1FD6988C6414B0DC132184C6 /* Debug */,
+				FA10606B8F4E1586677B14AC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		728FF2A0873BB8783AADE376 /* Build configuration list for PBXNativeTarget "LemonNote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A40479B010C695D5E72EEADB /* Debug */,
+				F9603478880627ACED9F19C5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		34E454C190BD1DC0702F9458 /* XCLocalSwiftPackageReference "Packages/LemonNoteShared" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/LemonNoteShared;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		9A36328208427245712DC331 /* LemonNoteShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 34E454C190BD1DC0702F9458 /* XCLocalSwiftPackageReference "Packages/LemonNoteShared" */;
+			productName = LemonNoteShared;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 43ED03894B8A392425785427 /* Project object */;
+}

@@ -3,6 +3,7 @@ package mermaid
 import (
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/layout"
@@ -14,6 +15,13 @@ type umlClass struct {
 	annots    []string
 	attrs     []string
 	methods   []string
+	ns        string // 所在 namespace
+	classes   []string
+	style     map[string]string
+}
+
+type umlNote struct {
+	text, for_ string
 }
 
 type umlRel struct {
@@ -30,7 +38,7 @@ var (
 	relTokenLoose = `((?:<\||\*|<)?(?:--|\.\.)(?:\|>|\*|>)?)`
 	classRelRe    = regexp.MustCompile(`^(` + classIDPat + `)\s*(?:"([^"]*)"\s*)?\s` + relToken + `\s(?:\s*"([^"]*)")?\s*(` + classIDPat + `)\s*(?::\s*(.*))?$`)
 	classRelLoose = regexp.MustCompile(`^(` + classIDPat + `)\s*(?:"([^"]*)"\s*)?` + relTokenLoose + `\s*(?:"([^"]*)"\s*)?(` + classIDPat + `)\s*(?::\s*(.*))?$`)
-	classDeclRe   = regexp.MustCompile(`^class\s+(` + classIDPat + `)\s*(?:\[\s*"?([^"\]]*)"?\s*\])?\s*(?::::\s*\S+)?\s*(\{)?\s*(\})?$`)
+	classDeclRe   = regexp.MustCompile(`^class\s+(` + classIDPat + `)\s*(?:\[\s*"?([^"\]]*)"?\s*\])?\s*(?::::\s*([^\s{}]+))?\s*(\{)?\s*(\})?$`)
 	classMemberRe = regexp.MustCompile(`^(` + classIDPat + `)\s*:\s*(.+)$`)
 	classAnnotRe  = regexp.MustCompile(`^<<\s*([^>]+?)\s*>>\s*(` + classIDPat + `)$`)
 )
@@ -65,11 +73,21 @@ func classKey(id string) string {
 }
 
 type classModel struct {
-	dir     string
-	classes map[string]*umlClass
-	order   []string
-	rels    []umlRel
+	dir      string
+	classes  map[string]*umlClass
+	order    []string
+	rels     []umlRel
+	notes    []umlNote
+	ns       []string // namespace 名字（按出现顺序）
+	nsParent map[string]string
+	nsStack  []string
+	classDef map[string]map[string]string
 }
+
+var (
+	classNoteForRe = regexp.MustCompile(`^(?i:note)\s+for\s+(\S+)\s+"(.*)"$`)
+	classNoteRe    = regexp.MustCompile(`^(?i:note)\s+"(.*)"$`)
+)
 
 func (m *classModel) class(id string) *umlClass {
 	key := classKey(id)
@@ -80,13 +98,16 @@ func (m *classModel) class(id string) *umlClass {
 		return c
 	}
 	c := &umlClass{id: key, label: generic(id)}
+	if len(m.nsStack) > 0 {
+		c.ns = m.nsStack[len(m.nsStack)-1]
+	}
 	m.classes[key] = c
 	m.order = append(m.order, key)
 	return c
 }
 
 func renderClass(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
-	m := &classModel{dir: "TB", classes: map[string]*umlClass{}}
+	m := &classModel{dir: "TB", classes: map[string]*umlClass{}, nsParent: map[string]string{}, classDef: map[string]map[string]string{}}
 	var cur *umlClass
 	curNo := 0
 	depth := 0 // namespace 的嵌套层数
@@ -113,15 +134,69 @@ func renderClass(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
 		}
 		if strings.HasPrefix(s, "namespace ") && strings.HasSuffix(s, "{") {
 			depth++
+			name := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s[len("namespace "):]), "{"))
+			if _, ok := m.nsParent[name]; !ok {
+				parent := ""
+				if len(m.nsStack) > 0 {
+					parent = m.nsStack[len(m.nsStack)-1]
+				}
+				m.nsParent[name] = parent
+				m.ns = append(m.ns, name)
+			}
+			m.nsStack = append(m.nsStack, name)
 			continue
 		}
 		if s == "}" && depth > 0 {
 			depth--
+			m.nsStack = m.nsStack[:len(m.nsStack)-1]
+			continue
+		}
+		if mm := classNoteForRe.FindStringSubmatch(s); mm != nil {
+			m.class(mm[1])
+			m.notes = append(m.notes, umlNote{text: cleanLabel(mm[2]), for_: classKey(mm[1])})
+			continue
+		}
+		if mm := classNoteRe.FindStringSubmatch(s); mm != nil {
+			m.notes = append(m.notes, umlNote{text: cleanLabel(mm[1])})
+			continue
+		}
+		if rest, ok := hasKeyword(s, "classDef"); ok {
+			names, body, _ := strings.Cut(rest, " ")
+			for _, nm := range strings.Split(names, ",") {
+				m.classDef[strings.TrimSpace(nm)] = parseStyle(body)
+			}
+			continue
+		}
+		if rest, ok := hasKeyword(s, "style"); ok {
+			id, body, _ := strings.Cut(rest, " ")
+			cl := m.class(strings.TrimSpace(id))
+			if cl.style == nil {
+				cl.style = map[string]string{}
+			}
+			for k, v := range parseStyle(body) {
+				cl.style[k] = v
+			}
+			continue
+		}
+		if rest, ok := hasKeyword(s, "cssClass"); ok {
+			ids, name, _ := strings.Cut(rest, " ")
+			for _, id := range strings.Split(unquote(ids), ",") {
+				if id = strings.TrimSpace(id); id != "" {
+					cl := m.class(id)
+					cl.classes = append(cl.classes, strings.TrimSpace(name))
+				}
+			}
+			continue
+		}
+		if i := strings.Index(s, ":::"); i > 0 && !strings.ContainsAny(s[:i], " \t") {
+			// A:::样式类
+			cl := m.class(s[:i])
+			cl.classes = append(cl.classes, strings.TrimSpace(s[i+3:]))
 			continue
 		}
 		low := strings.ToLower(s)
 		skip := false
-		for _, kw := range []string{"note ", "note\t", "click ", "link ", "callback ", "cssclass ", "style ", "classdef ", "acctitle", "accdescr", "title "} {
+		for _, kw := range []string{"click ", "link ", "callback ", "acctitle", "accdescr", "title "} {
 			if strings.HasPrefix(low, kw) {
 				skip = true
 			}
@@ -134,7 +209,10 @@ func renderClass(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
 			if mm[2] != "" {
 				cl.label = cleanLabel(mm[2])
 			}
-			if mm[3] == "{" && mm[4] == "" {
+			if mm[3] != "" {
+				cl.classes = append(cl.classes, mm[3])
+			}
+			if mm[4] == "{" && mm[5] == "" {
 				cur = cl
 				curNo = l.no
 			}
@@ -176,6 +254,9 @@ func renderClass(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
 		if !strings.ContainsAny(s, " \t") {
 			m.class(s)
 			continue
+		}
+		if strings.HasPrefix(low, "note ") || strings.HasPrefix(low, "note\t") {
+			continue // 其他写法的注释：忽略
 		}
 		return nil, &Error{Line: l.no, Message: "无法识别：" + s}
 	}
@@ -257,7 +338,12 @@ func (m *classModel) render(c *ctx) *scene.Scene {
 	fmem := scene.Font{Size: classMemFS}
 	lh := mt.LineH(classMemFS)
 	boxes := map[string]*classBox{}
-	g := &layout.Graph{Dir: m.dir, NodeSep: 50, RankSep: 60}
+	g := &layout.Graph{Dir: m.dir, NodeSep: 50, RankSep: 60, ClusterPad: 14}
+	// namespace 画成带标题的框
+	for _, ns := range m.ns {
+		tw, tht := c.textBox(ns, scene.Font{Size: 13, Bold: true})
+		g.Clusters = append(g.Clusters, layout.Cluster{ID: nsID(ns), Parent: nsID(m.nsParent[ns]), LabelW: tw + 16, LabelH: tht + 8})
+	}
 	for _, id := range m.order {
 		cl := m.classes[id]
 		bx := &classBox{}
@@ -284,7 +370,19 @@ func (m *classModel) render(c *ctx) *scene.Scene {
 		bx.w = math.Max(w+2*classPad+4, 100)
 		bx.h = bx.headH + bx.attrH + bx.methH
 		boxes[id] = bx
-		g.Nodes = append(g.Nodes, layout.Node{ID: id, W: bx.w, H: bx.h})
+		g.Nodes = append(g.Nodes, layout.Node{ID: id, W: bx.w, H: bx.h, Cluster: nsID(cl.ns)})
+	}
+	// 注释：单独的节点，note for 的用虚线连到类
+	noteText := make([]string, len(m.notes))
+	for i, nt := range m.notes {
+		noteText[i] = c.wrapText(nt.text, scene.Font{Size: 13}, 220)
+		w, h := c.textBox(noteText[i], scene.Font{Size: 13})
+		id := "\x00note" + strconv.Itoa(i)
+		ns := ""
+		if nt.for_ != "" {
+			ns = m.classes[nt.for_].ns
+		}
+		g.Nodes = append(g.Nodes, layout.Node{ID: id, W: w + 20, H: h + 14, Cluster: nsID(ns)})
 	}
 	for _, r := range m.rels {
 		le := layout.Edge{From: r.a, To: r.b}
@@ -294,11 +392,49 @@ func (m *classModel) render(c *ctx) *scene.Scene {
 		}
 		g.Edges = append(g.Edges, le)
 	}
+	nRel := len(g.Edges)
+	for i, nt := range m.notes {
+		if nt.for_ != "" {
+			g.Edges = append(g.Edges, layout.Edge{From: "\x00note" + strconv.Itoa(i), To: nt.for_})
+		}
+	}
 	res := layout.Layout(g)
 	if compactSpacing(g, res) {
 		res = layout.Layout(g)
 	}
 	b := scene.New(0, 0, "")
+	// namespace 框（外层先画）
+	for _, ns := range m.ns {
+		rc, ok := res.Clusters[nsID(ns)]
+		if !ok {
+			continue
+		}
+		b.Add(&scene.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: rc.H, R: 4, Fill: d.ClusterFill, Stroke: d.ClusterStroke, SW: 1})
+		b.Add(&scene.Text{X: rc.X + 10, Y: rc.Y + 6, S: ns, Size: 13, Weight: 700, Color: d.ClusterText, Baseline: "top", MaxW: rc.W - 16})
+	}
+	// 注释与连到类的虚线
+	for i := range m.notes {
+		id := "\x00note" + strconv.Itoa(i)
+		rc, ok := res.Nodes[id]
+		if !ok {
+			continue
+		}
+		if m.notes[i].for_ != "" {
+			for k := nRel; k < len(g.Edges); k++ {
+				if g.Edges[k].From != id {
+					continue
+				}
+				rt := res.Edges[k]
+				rb := res.Nodes[g.Edges[k].To]
+				pts := clipRoute(rt.Points, &shape{kind: "rect", cx: rc.CX(), cy: rc.CY(), w: rc.W, h: rc.H}, &shape{kind: "rect", cx: rb.CX(), cy: rb.CY(), w: rb.W, h: rb.H})
+				if len(pts) >= 2 {
+					b.Add(&scene.Path{D: basis(pts), Stroke: d.Line, SW: 1, Dash: []float64{4, 3}})
+				}
+			}
+		}
+		b.Add(&scene.Path{D: notePath(rc.X, rc.Y, rc.W, rc.H), Fill: d.NoteFill, Stroke: d.NoteStroke, SW: 1})
+		b.Add(text(rc.X+10, rc.Y+7, noteText[i], 13, d.NoteText, "start", "top", false))
+	}
 	type lbl struct {
 		x, y float64
 		s    string
@@ -373,23 +509,43 @@ func (m *classModel) render(c *ctx) *scene.Scene {
 			continue
 		}
 		x0, y0 := rc.X, rc.Y
-		b.Add(&scene.Rect{X: x0, Y: y0, W: bx.w, H: bx.h, Fill: d.NodeFill, Stroke: d.NodeStroke, SW: 1.2})
+		st := style{fill: d.NodeFill, stroke: d.NodeStroke, color: d.NodeText, sw: 1.2}
+		if def, ok := m.classDef["default"]; ok {
+			st.apply(def)
+		}
+		for _, k := range cl.classes {
+			if def, ok := m.classDef[k]; ok {
+				st.apply(def)
+			}
+		}
+		if cl.style != nil {
+			st.apply(cl.style)
+		}
+		b.Add(&scene.Rect{X: x0, Y: y0, W: bx.w, H: bx.h, Fill: st.fill, Stroke: st.stroke, SW: math.Max(st.sw, 0.5), Dash: st.dash})
 		yy := y0 + classPad
 		for _, a := range cl.annots {
 			b.Add(text(x0+bx.w/2, yy, "«"+a+"»", 12, d.Muted, "middle", "top", false))
 			yy += mt.LineH(12)
 		}
-		b.Add(text(x0+bx.w/2, yy, cl.label, 14, d.NodeText, "middle", "top", true))
+		b.Add(text(x0+bx.w/2, yy, cl.label, 14, st.color, "middle", "top", true))
 		ys := y0 + bx.headH
-		b.Add(&scene.Line{X1: x0, Y1: ys, X2: x0 + bx.w, Y2: ys, Stroke: d.NodeStroke, SW: 1})
+		b.Add(&scene.Line{X1: x0, Y1: ys, X2: x0 + bx.w, Y2: ys, Stroke: st.stroke, SW: 1})
 		for k, s := range cl.attrs {
-			b.Add(text(x0+classPad, ys+6+float64(k)*lh, s, classMemFS, d.NodeText, "start", "top", false))
+			b.Add(text(x0+classPad, ys+6+float64(k)*lh, s, classMemFS, st.color, "start", "top", false))
 		}
 		ys += bx.attrH
-		b.Add(&scene.Line{X1: x0, Y1: ys, X2: x0 + bx.w, Y2: ys, Stroke: d.NodeStroke, SW: 1})
+		b.Add(&scene.Line{X1: x0, Y1: ys, X2: x0 + bx.w, Y2: ys, Stroke: st.stroke, SW: 1})
 		for k, s := range cl.methods {
-			b.Add(text(x0+classPad, ys+6+float64(k)*lh, s, classMemFS, d.NodeText, "start", "top", false))
+			b.Add(text(x0+classPad, ys+6+float64(k)*lh, s, classMemFS, st.color, "start", "top", false))
 		}
 	}
 	return c.finish(b.Items, res.W, res.H, b.Tips)
+}
+
+// nsID namespace 在布局里的子图 ID（空 = 不在 namespace 里）。
+func nsID(ns string) string {
+	if ns == "" {
+		return ""
+	}
+	return "\x00ns:" + ns
 }

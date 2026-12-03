@@ -28,19 +28,19 @@ type Highlighter func(lang, code string) any
 
 // Block 是块级元素。
 type Block struct {
-	T       string       // h p code mermaid ul ol quote table hr
-	Level   int          // h
-	Inl     []Inline     // h、p
-	Lang    string       // code
-	Text    string       // code
-	Tokens  any          // code（可无）
-	Code    string       // mermaid
-	Items   []Item       // ul、ol
-	Start   int          // ol
-	Blocks  []Block      // quote
-	Align   []string     // table：每列 l / c / r
-	Head    [][]Inline   // table：表头每格
-	Rows    [][][]Inline // table：每行每格
+	T      string       // h p code mermaid ul ol quote table hr
+	Level  int          // h
+	Inl    []Inline     // h、p
+	Lang   string       // code
+	Text   string       // code
+	Tokens any          // code（可无）
+	Code   string       // mermaid
+	Items  []Item       // ul、ol
+	Start  int          // ol
+	Blocks []Block      // quote
+	Align  []string     // table：每列 l / c / r
+	Head   [][]Inline   // table：表头每格
+	Rows   [][][]Inline // table：每行每格
 }
 
 // Item 是列表项；Checked 为 nil 表示不是任务项。

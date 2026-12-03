@@ -1,0 +1,23 @@
+stateDiagram-v2
+    direction LR
+    state 是否登录 <<choice>>
+    state 分叉 <<fork>>
+    state 汇合 <<join>>
+    [*] --> 是否登录
+    是否登录 --> 首页: 已登录
+    是否登录 --> 登录页: 未登录
+    登录页 --> 分叉
+    分叉 --> 拉取笔记
+    分叉 --> 拉取设置
+    拉取笔记 --> 汇合
+    拉取设置 --> 汇合
+    汇合 --> 首页
+    首页 --> [*]
+    note right of 登录页
+        支持扫码
+        与密码两种方式
+    end note
+    note left of 首页 : 默认打开最近的笔记
+    classDef warn fill:#fff7e6,stroke:#fa8c16,color:#ad4e00
+    class 登录页 warn
+    style 首页 fill:#e6fffb,stroke:#13c2c2,stroke-width:2px

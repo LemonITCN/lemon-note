@@ -12,6 +12,7 @@ import (
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/app"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/datadir"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/sync/client"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/vault"
 )
 
@@ -34,7 +35,8 @@ type engineSlot struct {
 	err      error
 	v        *vault.Vault
 	a        *app.App
-	connID   string // 引擎实时连接（进程内）的 id，填进 X-Lemon-Conn
+	syncer   *client.Syncer // 云端工作区、托管后的仓库的同步引擎
+	connID   string         // 引擎实时连接（进程内）的 id，填进 X-Lemon-Conn
 	unsub    func()
 	client   *http.Client
 	lastUsed atomic.Int64
@@ -92,7 +94,14 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 	}
 	s.state, s.err = engStarting, nil
 	c.emitWSState(it.ID, engStarting, nil)
+	var syncer *client.Syncer
 	v, err := vault.Open(ctx, vault.Options{Root: it.Path, CacheRoot: c.cacheDir, TakeOver: takeOver, Locale: c.effectiveLang(), Log: c.log,
+		NoWatch: c.isMobile(),
+		OnServices: func(v *vault.Vault) error {
+			sy, err := c.startHostedSync(ctx, it.ID, v)
+			syncer = sy
+			return err
+		},
 		OnExternal: func(pages, files []string) {
 			c.emit("ws.external_change", map[string]any{"ws": it.ID, "pages": nonNil(pages), "files": nonNil(files)})
 		},
@@ -106,8 +115,23 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 		c.emitWSState(it.ID, engError, err)
 		return nil, err
 	}
-	s.v, s.a = v, v.App
+	s.v, s.a, s.syncer = v, v.App, syncer
+	if svc := v.Services(); svc != nil && svc.Agent != nil {
+		vid := v.Info.VaultID
+		svc.Agent.LocalKey = func(pid string) string { return c.secrets.get("key", vid+"/"+pid) }
+	}
 	s.client = &http.Client{Transport: &inprocTransport{handler: v.Handler()}}
+	if syncer != nil && syncer.HostDone() != nil {
+		go func() {
+			select {
+			case <-syncer.HostDone():
+				if syncer.Status().Pending == 0 {
+					c.markHostDone(v)
+				}
+			case <-c.stop:
+			}
+		}()
+	}
 	c.attachEvents(s)
 	s.state = engReady
 	s.touch()
@@ -214,6 +238,11 @@ func (c *Core) closeEngine(ws string, reason string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	if s.syncer != nil {
+		// 在线时先尽量把外箱推完（最多 5 秒，§5.2）
+		_ = s.syncer.Close()
+		s.syncer = nil
+	}
 	if s.v != nil {
 		if err := s.v.Close(ctx); err != nil {
 			c.log.Warn("关闭仓库出错", "ws", ws, "err", err)
@@ -279,7 +308,8 @@ func (c *Core) idleLoop() {
 		}
 		c.engMu.Unlock()
 		for _, ws := range idle {
-			if c.tasks.busy(ws) || c.mcpEnabled(ws) || c.hasPending(ws) {
+			// 开了本机 MCP 的仓库照样空闲关闭：MCP 请求到来时再按需打开（§5.2）
+			if c.tasks.busy(ws) || c.hasPending(ws) {
 				continue
 			}
 			c.closeEngine(ws, "idle")

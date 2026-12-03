@@ -162,13 +162,20 @@ func (s shape) polygon() []pt {
 	case "flag":
 		k := s.h / 3
 		return []pt{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0 + k, s.cy}}
+	case "tri":
+		return []pt{{s.cx, y0}, {x1, y1}, {x0, y1}}
+	case "flipTri":
+		return []pt{{x0, y0}, {x1, y0}, {s.cx, y1}}
+	case "card":
+		k := math.Min(12, s.h/3)
+		return []pt{{x0 + k, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0 + k}}
 	}
 	return nil
 }
 
 func (s shape) contains(p pt) bool {
 	switch s.kind {
-	case "circle", "dcircle", "point", "end":
+	case "circle", "dcircle", "point", "end", "start", "stop":
 		return math.Hypot(p[0]-s.cx, p[1]-s.cy) <= s.w/2+0.01
 	}
 	return math.Abs(p[0]-s.cx) <= s.w/2+0.01 && math.Abs(p[1]-s.cy) <= s.h/2+0.01
@@ -181,7 +188,7 @@ func (s shape) boundary(p pt) pt {
 		return pt{s.cx, s.cy}
 	}
 	switch s.kind {
-	case "circle", "dcircle", "point", "end":
+	case "circle", "dcircle", "point", "end", "start", "stop":
 		r := s.w / 2
 		d := math.Hypot(dx, dy)
 		return pt{s.cx + dx/d*r, s.cy + dy/d*r}
@@ -585,4 +592,27 @@ func (c *ctx) finish(items []scene.Item, w, h float64, tips []scene.Tip) *scene.
 	g := &scene.Group{Items: items, TX: (sc.W - w) / 2, TY: top}
 	sc.Add(g)
 	return sc
+}
+
+// declutter 连线文字贴到曲线上后可能互相压住（两条来回的线文字挨得很近时）：压住的那几个退回布局给的位置
+// （布局保证文字之间不重叠）。pos 是贴线后的中心，orig 是布局给的中心，size 是文字框宽高。
+func declutter(pos, orig, size []pt) {
+	n := len(pos)
+	hit := func(i, j int) bool {
+		return math.Abs(pos[i][0]-pos[j][0]) < (size[i][0]+size[j][0])/2+2 && math.Abs(pos[i][1]-pos[j][1]) < (size[i][1]+size[j][1])/2+1
+	}
+	for round := 0; round < 3; round++ {
+		changed := false
+		for i := 0; i < n; i++ {
+			for j := i + 1; j < n; j++ {
+				if hit(i, j) && (pos[i] != orig[i] || pos[j] != orig[j]) {
+					pos[i], pos[j] = orig[i], orig[j]
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			return
+		}
+	}
 }

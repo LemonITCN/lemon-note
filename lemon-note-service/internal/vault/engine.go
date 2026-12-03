@@ -30,6 +30,16 @@ type Options struct {
 	OnExternal func(pages []string, files []string)
 	// OnConflict 读回时发现冲突（引擎有没写出的改动，同时文件被外部改了）
 	OnConflict func(pageID, path string)
+
+	// 以下给云端工作区的副本引擎用（§8.2 完整副本投影成文件夹）：
+	// MultiSpace 每个可见空间投影成仓库根下的一个文件夹
+	MultiSpace bool
+	// ReplicaUser 不为空时引擎是副本：本机身份是服务器上的这个用户，不新建本机所有者
+	ReplicaUser string
+	// DataDir 引擎数据目录（空 = <仓库>/.lemon/data）
+	DataDir string
+	// OnServices 服务组装好、开始读回之前调用（核心在这里启动同步引擎，保证之后的改动都进外箱）
+	OnServices func(v *Vault) error
 }
 
 // Vault 是一个打开着的仓库：引擎 + 投影器 + 读回器。
@@ -46,6 +56,7 @@ type Vault struct {
 	rd     *reader
 	closed bool
 	mu     sync.Mutex
+	vaultState
 }
 
 // ErrLocked 另一台机器正在使用这个仓库。
@@ -83,13 +94,24 @@ func Open(ctx context.Context, o Options) (*Vault, error) {
 	}
 	v := &Vault{Root: root, Info: info, Conflicts: conflicts, opts: o, log: o.Log.With("vault", filepath.Base(root))}
 	v.proj = newProjector(v)
+	dataDir := o.DataDir
+	if dataDir == "" {
+		dataDir = DataDir(root)
+	}
+	ownerID := info.OwnerID
+	if o.ReplicaUser != "" {
+		ownerID = o.ReplicaUser
+	} else if info.Settings.Remote != nil && info.Settings.Remote.UserID != "" {
+		ownerID = info.Settings.Remote.UserID
+	}
 	cfg := app.DesktopConfig{
-		DataDir:  DataDir(root),
+		DataDir:  dataDir,
+		Replica:  ownerID != info.OwnerID,
 		CacheDir: filepath.Join(o.CacheRoot, "engines", info.VaultID),
 		HostDir:  o.CacheRoot,
 		TakeOver: o.TakeOver,
 		Log:      v.log,
-		Owner:    app.DesktopOwner{UserID: info.OwnerID, SpaceID: info.SpaceID, Username: "me", DisplayName: info.OwnerName, Locale: o.Locale},
+		Owner:    app.DesktopOwner{UserID: ownerID, SpaceID: info.SpaceID, Username: "me", DisplayName: info.OwnerName, Locale: o.Locale},
 		Blobs:    func(s *app.Services) files.Store { return newAttachStore(v, s) },
 		Extra:    func(s *app.Services) error { return v.attach(s) },
 	}
@@ -98,6 +120,12 @@ func Open(ctx context.Context, o Options) (*Vault, error) {
 		return nil, err
 	}
 	v.App = a
+	if o.OnServices != nil {
+		if err := o.OnServices(v); err != nil {
+			_ = a.Stop(context.Background())
+			return nil, err
+		}
+	}
 	if err := v.start(ctx); err != nil {
 		_ = a.Stop(context.Background())
 		return nil, err

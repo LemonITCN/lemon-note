@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "柠檬笔记";
+"NSCameraUsageDescription" = "拍照后作为附件插入笔记。";
+"NSPhotoLibraryUsageDescription" = "从相册选择图片或视频插入笔记。";
+"NSPhotoLibraryAddUsageDescription" = "把笔记里的图片保存到相册。";
+"NSLocalNetworkUsageDescription" = "连接局域网里的 Lemon Note 服务器。";

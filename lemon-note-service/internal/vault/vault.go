@@ -74,9 +74,11 @@ type Tmpl struct {
 // Remote 是托管绑定（§8.4）。
 type Remote struct {
 	ServerWS   string  `json:"server_ws"`
+	UserID     string  `json:"user_id,omitempty"` // 服务器上的用户（托管后引擎的本机身份）
 	URL        string  `json:"url"`
 	SpaceID    string  `json:"space_id"`
 	RootPageID *string `json:"root_page_id"`
+	HostDone   bool    `json:"host_done,omitempty"` // 托管上传已完成（之后打开只启动同步）
 }
 
 // DefaultSettings 返回默认设置。

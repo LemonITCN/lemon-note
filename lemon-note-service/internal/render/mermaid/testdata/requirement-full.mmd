@@ -1,0 +1,28 @@
+requirementDiagram
+    requirement 同步需求 {
+    id: R1
+    text: 多端编辑要在 3 秒内同步
+    risk: medium
+    verifymethod: test
+    }
+    functionalRequirement 离线编辑 {
+    id: R1.1
+    text: 断网时可以继续编辑
+    risk: low
+    verifymethod: inspection
+    }
+    performanceRequirement 合并速度 {
+    id: R1.2
+    text: 万字文档合并小于 100 毫秒
+    risk: high
+    verifymethod: analysis
+    }
+    element CRDT引擎 {
+    type: 模块
+    docref: docs/desktop.md
+    }
+    同步需求 - contains -> 离线编辑
+    同步需求 - contains -> 合并速度
+    CRDT引擎 - satisfies -> 离线编辑
+    CRDT引擎 - satisfies -> 合并速度
+    合并速度 <- verifies - CRDT引擎

@@ -57,7 +57,7 @@ func Start(configJSON string, listener Listener) error {
 		return errors.New("核心已经在运行")
 	}
 	opts := desktop.Options{DataDir: cfg.DataDir, CacheDir: cfg.CacheDir, Lang: cfg.Lang, Hostname: cfg.Hostname, Mobile: true,
-		Methods: desktop.BuiltinEngineMethods()}
+		Methods: desktop.EngineMethods()}
 	e, err := desktop.StartEmbedded(opts, listener.OnMessage)
 	if err != nil {
 		return err

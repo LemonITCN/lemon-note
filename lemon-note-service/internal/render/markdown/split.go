@@ -28,7 +28,7 @@ func splitBlocks(src string) []segment {
 	}
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSuffix(lines[i], "\r")
-			if f := fenceOpenRe.FindStringSubmatch(line); f != nil {
+		if f := fenceOpenRe.FindStringSubmatch(line); f != nil {
 			fence := f[1]
 			lang := strings.ToLower(f[2])
 			closing := strings.Repeat(fence[:1], len(fence))

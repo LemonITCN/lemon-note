@@ -143,6 +143,17 @@ desktop.lock           单实例锁
   - 副本引擎里没有的页面（按需缓存模式未缓存）：核心先从服务器拉这个页面（§9.3），再交给副本引擎回答；离线又没缓存时回 `e.code = "not_cached"`。
 - 网页版的 `X-Lemon-Conn` 头（区分实时连接）由核心自动填，界面不用管。
 
+实现补充（模块 C）：
+
+- `api` 状态码 ≥ 400 时以 `e` 返回（`code` 是服务端错误码，`status` 是 HTTP 状态），成功时 `r = {status, body, headers}`（同 Lemi）。`files?` 参数不实现：上传一律用 `api.upload`（流式，本地仓库直接放进仓库）。
+- 核心另有的方法：`ws.take_over {ws}`（接管被占用的仓库）、`server.spaces {ws}`、`server.reconnect {ws}`、`server.trust {ws|url, fingerprint}`、`server.totp_setup` / `server.totp_confirm`（登录流程里管理员要求绑定两步验证时）；
+  `vault.conflicts {ws}` / `vault.resolve_conflict {ws, path, action: discard|take_theirs}`（同步盘冲突副本）、`vault.recovery {ws, days?}`（文件恢复列表）、`vault.secret.get` / `vault.secret.set {ws, api_key, local_only?}`（§7.6）；
+  `task.list {ws?}` / `task.cancel {task}`；`mcp.reset_token {ws}`；`edit.text {ws, page, block, leaf, from, to, text, marks?}`（细粒度输入直接走 CRDT ApplyText，§11）；
+  `page.open` / `page.close {ws, page}`（云端工作区订阅块直推与在线状态，经 `api` 读页面时也自动订阅）、`presence.send {ws, page, state}`；`core.trim_memory`、`sync.flush_all`（§19.2，桌面也可用）。
+- `ws.task` 事件：`{task, ws, kind: import|obsidian_to_vault|host, status: running|done|failed|canceled, progress, report?, error?}`；`report` 与服务端导入报告同结构。
+- `ws.event` 里另有 `{type: "tree", data: {pages}}`（页面树变化合并 100 ms）与 `{type: "vault.conflict", data: {page_id, path}}`（读回时发生冲突，界面在页面顶部提示）。
+- 同步引擎的事件（presence、crdt 等）以 `ws.event {ws, msg: {type, data}}` 转发；服务器连接状态推 `server.state {ws, state: online|offline|auth_required}`。
+
 ## 5. 工作区
 
 ### 5.1 `workspaces.json`
@@ -195,6 +206,8 @@ desktop.lock           单实例锁
 - 被排除的路径（§6.7 `excluded` 与固定排除 `.lemon`、`.obsidian`、`.git`、`.trash`、`.DS_Store`、`Thumbs.db`、`~$*`、`*.tmp`）不进页面树。
 - 页面在同级之间的顺序、图标、封面等只在 `.lemon/data` 里记录（不往文件里写排序信息）；外部新建的文件排在末尾。
 
+- 实现补充：新页面只有子页面、没有自己的内容（正文、图标、封面、属性）时写成文件夹页，不另建空的 `.md`（导入的文件夹、外部建的文件夹都是这样）；文件夹页一旦有了内容就写出 `X.md`。`X/X.md` 在没有同级 `X.md` 时认作文件夹笔记（记录类型 `note`，写回时保持这种布局）。附件文件夹（`attachment_subfolder` 同名的文件夹、`folder` 模式下的 `attachment_folder`）不建文件夹页。
+
 ### 6.2 页面文件
 
 ```markdown
@@ -233,6 +246,14 @@ updated: 2026-12-03T11:20:00+08:00
 - 外部链接、`mailto:` 原样保留。
 - 其余语法都是增强 Markdown（spec §6）原样：标注框 `<callout>`、折叠 `<details>`、分栏、公式、Mermaid、颜色、`<mention-user>`、`<mention-date>`、白板 `<whiteboard>`（白板内容存 `.lemon/data`，文件里只是占位）、`<synced-block>` 等。**不用 Obsidian 的 `> [!note]`、`==高亮==` 写法**（导入 Obsidian 库时转换，§7.8）。
 
+实现补充（模块 C，`internal/lnmd` 的仓库写法选项 + `internal/vault/links.go`）：
+
+- 行内提及 ⇄ `[[路径]]`（文件名就是标题时）或 `[[路径|标题]]`；页面链接标记 ⇄ 显示文字不等于标题且没有别的格式时写 `[[路径|显示文字]]`，否则写 `[显示文字](路径.md)`（读回时 Markdown 链接仍是链接标记，所以「文字等于标题的链接」与提及不会互相变）。`link_style = markdown` 时提及写成 `[标题](路径.md)`，读回时「链接文字等于页面标题且没有别的格式」认作提及。
+- 页面链接块 `[[路径]]{block=link}`；内嵌数据库 `![[数据库文件夹路径]]`；数据库也可以被 `[[数据库文件夹]]` 提及。文件夹页的提及写文件夹路径。
+- 图片：只有宽度时写 Obsidian 的 `![[附件|480]]`，有说明文字时 `![[附件|说明]]{width=480}`；找不到的嵌入图片记作 `lemon://unresolved/<原文>` 的图片，写回时还原成 `![[原文]]`。附件块、音视频的 `src` 写仓库内路径。
+- 写不进双链的目标（路径含 `[ ] |`）退回 Markdown 链接；不在仓库里的页面（没有文件）按服务端写法 `<mention-page id>` 输出，读回无损。
+- 读回分两遍（先建全部页面再写正文），同一次对账里新出现的页面之间的链接也能解析；标题锚点 `[[路径#标题]]` 指向的标题在同一轮稍后才写入时补写一次。
+
 ### 6.4 文件名、数据库与行
 
 #### 6.4.1 文件名
@@ -258,6 +279,8 @@ updated: 2026-12-03T11:20:00+08:00
 - 每行是同文件夹下一个 `.md`（文件名 = 标题属性），front matter 写属性值：文本 / 数字 / 复选框 / 网址 / 邮箱 / 电话写原值；单选、状态写选项名；多选写选项名数组；日期写 `2026-12-03` 或 `{start, end, time_zone}`；人员写用户名数组（本地仓库里只有「我」）；关联写目标行的 `[[路径]]` 数组；文件属性写附件路径数组；公式、汇总、创建时间等计算属性不写。行可以有自己的子页面（同级同名文件夹）。
 - 改 `_database.json` 或行文件都会读回；属性名改了以 `_database.json` 里的属性 id 对应。
 
+- 实现补充：另把 `[ ] # ^` 换成全角（`［ ］ ＃ ＾`），保证页面总能写成 `[[路径]]`；以 `.` 或 `~$` 开头的名字前面加 `_`。
+
 ### 6.5 附件
 
 | 设置 `attachment_location` | 含义 | Obsidian 对应 |
@@ -271,6 +294,8 @@ updated: 2026-12-03T11:20:00+08:00
 
 - 引擎的附件存储在仓库模式下换成「仓库附件适配器」：`files` 表照常记录元数据与 sha256，但文件内容就是仓库里那个文件，不再复制到 `.lemon/data/blobs`；按 sha256 → 仓库相对路径建索引。同一内容只存一份文件（第二次引用指向已有文件）。
 - 附件文件被外部删掉：引用它的块显示「文件缺失」；外部改了内容：重新算 sha256，更新元数据。
+
+- 实现补充：导入时明确给了位置的附件与散落文件照原位置放一份（即使同一内容已有文件）；同步引擎下载的附件按 `files` 表里的名字与所属页面放到附件位置，散落文件放回所在文件夹页的文件夹。
 
 ### 6.6 非笔记文件
 
@@ -324,6 +349,12 @@ updated: 2026-12-03T11:20:00+08:00
 - 每个写出的文件在引擎本机表 `vault_files(path, page_id, kind, sha256, size, mtime_ns, written_at)` 里记一笔，用来区分「我们写的」与「外部改的」。
 - 页面移进回收站：按 `delete_to` 处理文件。系统回收站：macOS 移进该卷的回收站（`~/.Trash` 或卷根 `.Trashes/<uid>`，重名加序号；核心不用 cgo，也不调用 Finder 自动化）、Windows 用 `SHFileOperationW`（`FOF_ALLOWUNDO`，经 `golang.org/x/sys/windows` 调用）、Linux 按 freedesktop 回收站规范写 `~/.local/share/Trash/{files,info}`。从回收站恢复页面时写回原路径（被占用则加「 (2)」）。
 
+实现补充（模块 C）：
+
+- 投影范围：本地仓库是仓库自己的个人空间 → 仓库根；托管后的仓库是目标空间（`target=page` 时是该页面下面）→ 仓库根；云端工作区的完整副本是每个可见空间 → 仓库根下以空间名命名的文件夹。范围外的页面不写文件。
+- 页面文件写出后在本机表 `vault_bases` 记下对应的各块内容，作读回的合并基准（§7.3）。
+- 编辑中每次写出时，距上一个版本超过 `file_recovery_minutes` 就存一版（reason = auto），每 10 分钟清理超过 `file_recovery_keep_days` 的自动版本（每页至少留 5 个）。
+
 ### 7.3 读回：文件 → 引擎
 
 - 文件监视：macOS FSEvents、Windows ReadDirectoryChangesW、Linux inotify（`github.com/fsnotify/fsnotify` 足够，macOS 下它用 kqueue，大仓库改用 FSEvents 的纯 Go 实现或按目录轮询兜底），事件合并 500 ms；另外每次引擎打开和每 10 分钟做一次全量对账（比较 mtime + size，变了再算 sha256），兜底同步盘这类不发事件的改动。
@@ -335,6 +366,14 @@ updated: 2026-12-03T11:20:00+08:00
   - `_database.json` 与行文件同理。
 - 冲突：引擎有尚未写出的改动，同一文件又被外部改了 → 以外部文件为准读回（读回前引擎版本存历史 reason=conflict），界面在该页面顶部提示「磁盘上的文件被其他程序修改，已载入；之前的内容在历史版本里」。
 - 同步盘的冲突副本（`笔记 (1).md`、`笔记-主机名.md`、`笔记.conflict.md` 等带重复 `lemon-id` 的文件）：不当新页面，列进「设置 → 仓库 → 同步盘冲突」，可逐个对比后合并或丢弃。
+
+实现补充（模块 C）：
+
+- macOS 不用 fsnotify（kqueue 每个文件占一个句柄，大仓库会耗尽），改为每 2 秒按 mtime + size 轮询对账；Linux / Windows 用 fsnotify，事件合并 500 ms。另外每 10 分钟全量对账。
+- 读回带合并基准：以 `vault_bases` 里这个文件上次写出时的块内容为基准，带 `base_data` 三方合并，外部编辑与同时到达的同步改动都保留；文件里删掉的块只有引擎里内容与基准相同时才删除；合并结果与文件不同时随后写回文件。没有基准（缓存目录丢了）时以当前内容为基准。
+- 冲突副本的判定：同一个 `lemon-id` 的另一个文件还在原处时，新文件记为冲突副本（不看文件名），列在 `vault.conflicts`；`take_theirs` 用副本内容覆盖原文件（原内容先存历史 reason=conflict）后读回，`discard` 按 `delete_to` 删除副本。
+- 删除宽限期 2 秒：文件消失后在下一轮对账（宽限期过后自动再跑一次）仍不见、也没有同 `lemon-id` 的新文件出现，页面才进引擎回收站；文件再出现时页面自动恢复。
+- 外部新建的文件带了未知的 `lemon-id` 时沿用这个 id 建页（换仓库、从别的仓库拷文件过来时链接不断）。
 
 ### 7.4 页面历史与文件恢复
 
@@ -351,12 +390,16 @@ updated: 2026-12-03T11:20:00+08:00
 - 智能体专用工具 `ui_open`、`render_check` 由核心转给界面（`ws.event` 里的 `agent.client_tool` 消息，界面执行后用 `api` 回报，同网页版）。`render_check` 由核心直接用公共引擎排版检查，不需要界面。
 - 云端工作区的智能体直连服务器（用服务器配置的模型，§4.3）。
 
+- 实现：`vault.secret.set {ws, api_key, local_only: 默认 true}`。只存本机时密钥存在客户端本机密钥库（键为 `<vault_id>/<供应商 id>`），仓库数据库里的密钥清空；`local_only: false` 时用仓库 `secret.key` 加密存进仓库（本机的那份删掉）。`vault.secret.get` 只回 `{has_key, local_only, enabled}`，从不返回密钥。界面在本地仓库里配置模型时用这一对方法，不用网页版的管理员接口。
+
 ### 7.7 本机 MCP
 
 - 客户端设置里按工作区开关「本机 MCP」（默认关）。开启后核心在 `127.0.0.1` 上监听一个固定端口（默认 47310，被占用时顺延，记在设置里），路径 `/v/<vault_id>/mcp`，由对应引擎的 MCP 处理器服务（同 spec §9.6，工具完全相同）。
 - 认证：每个仓库一个个人访问令牌（引擎原有 `api_tokens`，权限读写），界面显示一次并给出 Claude Code / Cursor / Codex 的配置片段（复制按钮）；可重置。不支持 OAuth（本机场景用令牌即可）。
 - 只监听回环地址；校验 `Host` 头是 `127.0.0.1:<端口>` 或 `localhost:<端口>`（防 DNS 重绑定）；拒绝带 `Origin` 的浏览器请求。
 - 云端工作区不开本机 MCP（直接用服务器的 MCP）。
+
+- 实现：所有开了 MCP 的仓库共用一个监听端口（实际端口写在客户端设置 `mcp_ports.listen`）；`mcp.set {ws, enabled}` 第一次开启时发令牌并在返回里给出明文（只此一次），`mcp.reset_token` 撤销旧令牌发新令牌，`mcp.status` 不含令牌；返回里带 `snippets.claude_code / cursor / codex` 三段配置。开了 MCP 的仓库照样空闲 5 分钟关闭引擎，请求到来时按需打开。
 
 ### 7.8 导入
 
@@ -372,6 +415,15 @@ updated: 2026-12-03T11:20:00+08:00
   - 非笔记文件（压缩包、Office、PDF 等）原样复制进新仓库对应位置，作为散落文件（§6.6）。
 - 导入完成后显示报告（页面数、数据库、附件、降级项列表），与服务端导入报告同结构。
 - 也可以把 Obsidian 库、Notion 导出包、Markdown 文件夹、CSV 导入到已打开的工作区的某个页面下（`import.start`，走引擎现有导入任务，本地路径直接读）。
+
+实现补充（模块 C，服务端网页导入同样生效）：
+
+- 属性区用 YAML 解析成页面属性（tags / aliases / 数字 / 复选框 / 日期 / 列表 / 文本）；`cssclasses` 丢弃（报告 `prop_dropped`）；`cover` / `banner` → 页面封面，`icon` → 图标；obsidian-importer 写的 `> [!notion-cover]` 封面标注框在已有封面时去掉。`notion-id` 等其他键照常作为属性保留。
+- 可折叠标注框 → 折叠块（`+` 默认展开、`-` 默认收起，标题放在折叠块标题上）里套标注框；没有对应样式的类型报告 `callout_type`。单独成段的 `%%…%%` → 页面讨论（报告 `comment_to_discussion`）。
+- 双链指向不存在的笔记或附件 → 未解析链接（报告 `link_unresolved` / `file_missing`）；指向库外 → 普通链接（`link_outside`）。文件名带点的笔记（「001.项目」）按笔记解析，扩展名不像真扩展名时不当附件。
+- `.base`：`X/X.base` 且文件夹 X 没有自己的笔记时文件夹本身变成数据库，否则在 .base 所在文件夹里新建；行从原位置移到数据库下；没有一个能识别的条件时同文件夹的笔记是行。报告 `base_converted`（detail 是行数）、`base_filter_unsupported`、`base_property_unsupported`、`base_view_unsupported`。
+- Obsidian 库里的 `.csv` 按散落文件原样导入（Notion 的数据库已由 obsidian-importer 转成 .base + 笔记；把数据表展开成成千上万个行文件不合适）。Markdown 文件夹与单独的 CSV 导入仍建数据库。
+- 没被笔记引用的非笔记文件全部导入为散落文件（报告 `loose_files`，detail 是数量），不再报告「未引用、未导入」。本机导入（`import.start` / `import.obsidian_to_vault`）不受服务器上传大小上限限制。
 
 ## 8. 服务器数据源
 
@@ -392,6 +444,11 @@ updated: 2026-12-03T11:20:00+08:00
 - 完整副本的文件夹同样可以被外部编辑器修改（§7.3 读回 → 进外箱 → 同步上去）。
 - 换模式：`full` → `ondemand` 时停止投影，文件夹保留（用户可删）；`ondemand` → `full` 时后台下载全部并投影。
 
+实现补充（模块 C）：
+
+- 副本引擎的数据目录一律在客户端 `replicas/<ws>/data`（不论缓存模式；与上表「完整副本在 `<folder>/.lemon/data`」不同），换缓存模式只是关引擎后按新模式重开，不搬数据、不丢外箱；完整副本选的文件夹里只有投影出来的文件。
+- 移动端（§19）的完整副本不投影成文件。
+
 ### 8.3 界面上的同步状态
 
 - 侧栏工作区名旁边一个状态点：已同步（不显示）/ 同步中（转圈）/ 离线（灰色云朵带斜线，悬停显示「离线，N 项改动待上传」）/ 出错（红点，点开看原因）。
@@ -403,6 +460,12 @@ updated: 2026-12-03T11:20:00+08:00
 - 落地（模块 B，`client.Host`）：①目标为新空间时经 `POST /api/spaces` 建空间；②在本地把全部页面与附件的 `space_id` 改成目标空间，target=page 时顶层页面的上级改成目标页面；③工作库设为副本角色，全部行按上级在前的顺序（页面按深度，再数据库、视图、块、评论、附件、历史、书签、用户级设置）放进外箱；④启动同步引擎照常推送（附件先查缺失再续传上传）。进度存 `sync_state.host`，中途退出后再调 `Host` 跳过前三步接着推；完成前本地照常可编辑。服务器覆盖新行的 `created_by` 为托管账号；仓库原来的本机用户「我」与空间行不上传，托管完成后核心要把引擎的本机身份换成服务器用户（`Syncer.User()`）。`client.Unhost` 去掉副本角色并清空同步状态、外箱与未能同步列表，内容保留。
 - 托管：本地仓库 → 选服务器工作区（没有就先添加）→ 选目标：新建共享空间（默认，名 = 仓库名）/ 已有空间根 / 某个页面下面 → 上传（§9.4，保留全部页面 id、块、数据库、评论、历史、附件）→ 完成后这个仓库就是该服务器工作区的「完整副本」（`vault.json.settings.remote` 记录绑定，工作区列表里合并成一个条目，仓库文件夹就是副本文件夹）。上传中途断开可续传；完成前本地照常可编辑。
 - 取消托管：解除绑定，仓库变回纯本地（内容保留到最后一次同步的状态加本机外箱）；服务器上的内容不删（提示用户可去服务器删除）。
+
+实现补充（模块 C）：
+
+- 托管后仓库在工作区列表里仍是一个「本地仓库」条目，带服务器绑定（`vault.json settings.remote`：`server_ws`、`url`、`space_id`、`root_page_id`、`user_id`、`host_done`），同步状态照常显示；同一服务器账号的工作区条目保留（浏览账号里其他空间用）。托管后仓库引擎的本机身份换成服务器用户。
+- 流程：`new_space` 时核心先在服务器上建空间；关仓库引擎 → 写绑定 → 重开（打开时调 `client.Host` 把全部内容放进外箱上传，进度 `ws.task`，完成后记 `host_done`，之后打开只 `client.Start`）。
+- 取消托管：关引擎 → 专门打开一次：`client.Unhost`、把目标空间里的页面挪回仓库自己的空间（`root_page_id` 下的顶层页面上级清空）、清掉绑定 → 关掉按普通仓库重开。文件布局全程不变。
 
 ## 9. 同步协议（服务端新增）
 
@@ -1010,6 +1073,8 @@ lemon-note/
 - 在线升级：照 Lemi §11.4（Ed25519 签名清单、后台下载、替换重启），签名私钥放仓库 Secrets，没配置时关闭在线升级。
 - 签名：macOS 有证书就签名公证，没有就临时签名；Windows 有证书就签。
 
+- 实现状态（模块 C）：在线升级在没有配置发布签名公钥的构建里关闭，`update.*` 回 `update_unavailable`（`extra.reason = "unsigned_build"`），`core.hello` 带 `update_enabled: false`；配置签名后再接 Lemi 的下载、验签与替换程序。
+
 ## 17. 自测与验收
 
 - Go：`go test ./...` 全绿；`internal/crdt` 随机并发测试；`internal/vault` 往返测试（引擎 → 文件 → 引擎无损，外部编辑读回、改名、移动、删除、冲突副本）；`internal/sync` 端到端测试（一个服务器 + 三个客户端副本，随机在线 / 离线编辑同一组页面，最终一致且无字丢失；权限收回、拒收、托管续传）；`internal/editcore` 测试向量；`internal/render` 金样例。
@@ -1069,3 +1134,68 @@ lemon-note/
 - iOS：xcodebuild 构建；本机暂无 iOS 模拟器运行时，先只做构建与单元测试（XCTest 的逻辑部分可在 macOS 目标上跑）；没有签名证书时产出未签名构建。
 - Android：Gradle 构建 APK / AAB；不开模拟器，只做编译与 JVM 单元测试，真机测试由用户插手机时进行。
 - CI：两端都进 `.github/workflows/build.yml`，产物随同一个 Release 发布（Android APK；iOS 有证书时才出 ipa）。
+
+### 19.5 iOS 实现约定（模块 J 定稿，Android 可参照）
+
+**工程与构建**
+
+- 代码：`lemon-note-mobile/ios/LemonNote/`（UIKit 界面）+ `lemon-note-mobile/ios/Packages/LemonNoteShared/`（SwiftPM 纯逻辑包：JSON、RPC 客户端、设计令牌、图标路径、Scene 绘制、分数索引、块文档与行内内容、块同步账本、撤销栈、Markdown 简易解析、模糊匹配、LRU；iOS 与 macOS 共用，`swift test` 在 Mac 上跑单元测试）。
+- 工程由 `lemon-note-mobile/scripts/gen-xcodeproj.py` 生成（不依赖 XcodeGen；用 Xcode 16 起的「文件系统同步文件夹」，增删源文件不用改工程）。`lemon-note-mobile/build/core/LemonNoteCore.xcframework`（`build-mobilecore.sh ios` 产出）存在时才链接，代码里 `#if canImport(LemonNoteCore)`，没有核心时界面照常编译、启动时提示。
+- 一键构建：`lemon-note-mobile/scripts/build-ios.sh [Debug|Release]`（缺核心先编核心 → 生成工程 → 共享包单元测试 → generic iOS 真机与模拟器 SDK 两次 xcodebuild；没有证书时 `CODE_SIGNING_ALLOWED=NO`，设了 `DEVELOPMENT_TEAM` 才签名）。
+- 文案：构建阶段把 `web.*`、`desktop.*`、`ios.*` 三层 JSON 复制进应用包 `strings/`，核心 `core.strings` 就绪前兜底；核心返回的表里缺 `ios.*` 键时用包里的补上。**需要核心把 `ios`、`android` 加进 `strings.go` 的 UIs，合并 `<ui>.<lang>.json`。**
+
+**核心启动配置与密钥（钥匙串）**
+
+- `Start` 的 configJSON 除 §19.2 的字段外还带：`ui: "ios"`、`temp_dir`、`secrets: {键: 值}`。核心忽略不认识的字段。
+- 设备令牌等密钥存 iOS 钥匙串（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`，后台刷新也能读，不随备份迁移）。约定：移动模式下核心**不写** `secrets/` 文件，密钥变化时发事件 `secrets.changed {key, value|null}`，界面写入 / 删除钥匙串；下次启动经 configJSON 的 `secrets` 交回核心。（**需要核心实现**，现在 secretStore 还是占位。）
+
+**新增 / 补充的 RPC（需要核心实现，iOS 已按此调用）**
+
+| 方法 / 事件 | 参数 / 内容 | 说明 |
+|---|---|---|
+| `ws.sub` / `ws.unsub` | `{ws, channel}` | 订阅实时频道（`page:<id>` 等，同网页版 realtime.subscribe），之后该页的 `blocks`、`presence`、`comments` 消息才会经 `ws.event` 推来；页面关闭时退订 |
+| `ws.send` | `{ws, msg: {type, data}}` | 经实时连接发消息：`presence`（§9.5）、`client_tool_result`（§7.6） |
+| `agent.watch` / `agent.unwatch` | `{ws, run_id, after, conversation_id?}` | 同 Lemi §4.6：登记后从 `after` 补发，之后实时推；事件经 `ws.event`，`msg.type = "run_event"`，`msg.data = {run_id, seq, type, data}`（内容同网页版 SSE 事件） |
+| `api.save` | `{ws, path, query?, to, name?}` → `{path}` | 把一个接口的二进制响应（导出 `/api/pages/{id}/export`）流式存到本机目录，返回文件路径；界面用系统分享面板保存 |
+| `server.login` | `{ws, username, password, device_name}` → `{stage}` | `stage`：`done` / `mfa`（或 Lemi 的 `totp`）/ `totp_setup` / `must_change_password` |
+| `server.mfa` / `server.totp_setup` / `server.totp_confirm` / `server.change_password` | `{ws, code}` / `{ws}` → `{secret, uri, qr}` / `{ws, code}` → `{recovery_codes, stage}` / `{ws, old, new}` → `{stage}` | 照 Lemi §6 |
+| `server.trust` | `{url, fingerprint}` | 添加前确认自签名证书（`ws.add_server` 回 `tls_untrusted` 时） |
+| `ws.add_server` | `{url, cache_mode, cache_limit_mb?}` → `{ws: Workspace}` | 移动端不传 `folder`；`full` 在移动端是「全部离线可用」，副本放数据目录、**不投影成 Markdown 文件** |
+| `ws.remove` | `{ws, force?}` | 有外箱时回 `pending_changes`（`extra.count`），界面二次确认后带 `force: true` |
+| `import.start` | 另带 `space_id` | 导入到当前空间（`parent_id` 为当前打开的页面，可空） |
+
+**编辑与同步（按 §9.7、§11、§15.1 对齐）**
+
+- 提交走块操作接口 `POST /api/pages/{id}/ops`：`put` 一律带合并基准 `base_data`（该块上次确认的内容，新块没有）以及 `base_seq` / `base_version`；不带基准会把别人刚合并进来的字当成删掉（副本引擎上只认 `base_data`）。普通打字由 UITextView 改叶子内容，150 ms 合并提交；结果里的 `data`（服务器合并后的内容）在本地没再改时替换进来，光标按文本差异映射。**提交在路上时本地又改了**：以「提交的内容」作已确认基准（不采用这次的 `data`），下一次 `put` 的 `base_data` 就是它，服务器把「提交 → 本地」的改动合到它那边的最新内容上。iOS 不发 `edit.text`（同一改动走两条路径会重复应用）。
+- 远端 `blocks` 消息：`seq` 不大于已确认的丢弃；本地有未提交改动的块不替换，立即提交，用服务器合并结果替换；输入法组字期间推迟。
+- 全部编辑命令按 §11.2 的命令名与参数调 `edit.apply`（`split`、`soft_break`、`backspace`（只在叶子开头发）、`indent`、`outdent`、`input`、`slash {key, range}`、`pick {kind, id?, date?, title?, range}`、`turn_into {type}`、`set_color`、`set_attrs {attrs}`（节点选区）、`toggle_task` / `toggle_open`（单元第一个叶子上的文本选区）、`duplicate`、`delete_blocks`、`move_up` / `move_down`、`move_to {target, side}`（窗口取源到目标整段）、`toggle_mark`、`set_mark`（批注 `comment`）、`set_link`、`clear_format`、`inline_math`、`paste`、`insert_block`、`table {op}`）；复制用 `edit.copy`（内部块放进剪贴板类型 `cn.lemonit.note.blocks`，粘贴时作 `paste.blocks`），撤销三方合并用 `edit.merge3`。请求带 `marks`（当前继续输入标记）与 `lang`；结果 `noop` 时不动，`marks` 用作光标处继续输入的格式。
+- 快捷输入：只有 `edit.config.input_triggers` 里的字符（空格、`* _ ~ \` $ -`、不换行空格）且本地判断「可能触发规则」时才把这个字符交给 `input`（核心负责插入并套规则），否则本地直接输入，打字不等往返。`/`、`@`、`[[` 由界面识别后打开选择器，选中后 `slash` / `pick`（`[[` 新页面用 `pick {kind: new_page}`，按副作用建好页面再 `pick {kind: page}`）。
+- 副作用按 §11.3 处理：`choose_file` / `upload`（选图片 / 文件上传后 `set_attrs` 写回 `src`）、`edit_node`（网址弹输入框，公式与代码类进源码编辑）、`open_slash`、`open_picker`、`create_page` / `create_database`（按 `then` 调 `insert_block` 或 `pick`）、`duplicate_page`、`move_to_page`（块操作接口追加到目标页面末尾，新 id）。
+- 核心回 `not_implemented` 时只有不涉及编辑语义的结构操作在界面本地完成：`set_attrs`、`toggle_task`、`toggle_open`、`delete_blocks`、`duplicate`、`insert_block`，以及 `move*`（只改顺序）；其余命令提示错误。删除评论线程后去掉正文里的批注标记由界面只去这一个线程的标记（不影响别的线程），作为普通编辑提交。
+- 撤销栈按 §11.6：一步记受影响块的前后内容、页面顺序与选区（连续输入 500 ms 合并），撤销时现在仍等于「之后」就直接换回，否则 `edit.merge3`，合不干净的块放弃撤销并轻提示；结果经块操作接口提交。
+
+**在线状态**：按 §15.1 的口径发送 `presence {page, state: {block, anchor, head, name, color}}`（偏移是块内序列偏移：每个文本块开头计 1、UTF-16 码元与行内节点各计 1、块内原子节点计 1，共享包 `DocModel.blockOffset` / `leafOffset` 换算），每 10 秒重发当心跳，离开页面发 `state: null`，收到陌生连接立即回发；也接受 `presence.list`。接收的消息需带 `conn`（或 `conn_id`）区分连接，30 秒无更新视为离开。
+
+**其他接口约定**：页面树 `GET /api/spaces/{id}/tree?files=1` 返回 `files`（散落文件，§13.7）；书签用 `/api/bookmarks`（老服务器退回 `/api/favorites`），侧栏按分组显示，块菜单可「添加到书签」；日记 `POST /api/daily {space, date?, direction?, tz}`（上一篇 / 下一篇以当前日记标题为日期）；模板 `GET /api/templates?space=`、插入 `POST /api/templates/apply {template, page, tz}`、新建 `{template, new_page, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；客户端设备 `GET/DELETE /api/me/devices`；未链接提及一键链接 `POST /api/links/{page}/link {page, block}`（服务器没有时按 §15.1 由界面改写块，iOS 暂未做这条退路）；白板缩略图 `render.whiteboard` 的 `viewport` 可写 `{fit: true, w, h}`（核心按内容自适应）；`whiteboard.edit` 用到的 `op`：`create {type, x, y, w, h | points | text}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, style}`、`set_text {id, text}`，返回 `{data, changed}`；`mindmap.edit` 可额外返回 `selected`（新建节点的 id）。
+
+**界面布局**
+
+- 手机：底部「首页 / 搜索 / 收件箱 / 新建」；页面树是左侧抽屉（左边缘右滑打开）；页面全屏，压栈最多保留 8 层（更早的释放）；智能体全屏弹出；右侧面板（大纲、反链、出链、标签、局部图谱、评论、页面信息）在手机上是底部弹出面板；分栏在手机与平板上都纵向排列；内嵌数据库视图高度上限 380 点、内部滚动；表格横向滚动；看板横滑，卡片长按「移到」另一组，也可拖动。
+- 平板：竖条（智能体、搜索、首页、侧栏开关、收件箱、设置）→ 智能体面板 → 侧栏 → 主区（页面内容宽 708）→ 右侧面板；支持硬件键盘（Cmd+K 搜索、Cmd+O 快速切换、Cmd+P 命令面板、Cmd+J 智能体、Cmd+\ 侧栏、Cmd+B/I/U、Tab / Shift+Tab、方向键跨块）。iPad 分屏变窄时自动换成手机布局。
+- 后台：进入后台 `beginBackgroundTask` 内先提交编辑器未提交的块，再调 `sync.flush_all`；`BGAppRefreshTask` 标识 `cn.lemonit.note.refresh`，最早 15 分钟后；没推完再排一次。内存警告：清位图与绘制缓存、调 `core.trim_memory`。
+- 资源计数（§14.8）在「设置 → 关于与诊断」：存活的页面、编辑器、块视图、文字叶子、原子视图、Scene 视图、位图缓存、事件订阅数与内存占用。
+### 19.6 Android 实现说明（模块 K 的决定）
+
+- **工程**：`lemon-note-mobile/android`（Gradle Wrapper 8.13、AGP 8.10、Kotlin 2.1.20、Compose BOM 2025.04.01，minSdk 26 / targetSdk 36，包名 `cn.lemonit.note`），依赖只有 AndroidX、Compose、WorkManager 与 kotlinx-coroutines；JSON 自带极简解析器（不用 org.json，便于 JVM 测试）。`lemon-note-mobile/scripts/build-android.sh [debug|release|bundle|test]` 先跑 `build-mobilecore.sh android` 把 aar 放进 `app/libs/`（不进仓库），再出 APK / AAB 到 `lemon-note-mobile/build/android/`；只打 arm64-v8a、armeabi-v7a。核心类经反射加载（`cn.lemonit.note.core.mobilecore.Mobilecore`），没有 aar 时照常编译，启动显示「核心未打包」。release 开 R8（保留 `cn.lemonit.note.core.mobilecore.**`、`go.**`）。发布签名读环境变量 `LEMON_NOTE_KEYSTORE`（PKCS12 文件）、`LEMON_NOTE_KEYSTORE_PASSWORD`、`LEMON_NOTE_KEY_ALIAS`（`scripts/make-signing-key.sh` 生成），没有时用调试签名。版本号 `0.1.<提交数>`，versionCode `1000 + 提交数`。
+- **Start 的 configJSON**：另加 `secrets_key`（base64 的 32 字节机密主钥）。主钥由 Android Keystore 里不可导出的 AES-256-GCM 密钥包裹后存在应用的 `noBackupFilesDir`，核心用它加密 `secrets/` 里的设备令牌（相当于 Windows 的 DPAPI）；换机、恢复备份都解不开，令牌失效后重新登录。`hostname` 取「厂商 型号」。数据目录 `filesDir/core`、缓存 `cacheDir/core`；云备份与设备迁移排除全部数据。
+- **界面需要核心提供、契约里没写全的方法**（与桌面端共用，签名照 Lemi）：`server.login {ws, username, password}` / `server.mfa {ws, code}` / `server.totp_setup {ws}` / `server.totp_confirm {ws, code}` / `server.change_password {ws, old, new}` / `server.logout {ws}` / `server.trust {url, fingerprint}`，返回 `{stage}`；`server.state` 事件带 `ws`；`ws.list` 的 Workspace 带 `server: {state, stage, user, username}`。`ws.subscribe` / `ws.unsubscribe {ws, channel}`（打开页面时订阅 `page:<id>`）、`ws.send {ws, type, data}`（发 `presence`、`client_tool_result`）。`agent.watch` / `agent.unwatch {ws, run_id, after, conversation_id?}`，运行事件经 `ws.event` 的 `{type: "run_event", data: {run_id, seq, type, data}}` 推来；没有时界面每 1.5 秒拉一次会话。
+- **文案**：`internal/desktop/strings/android.{zh-CN,en}.json`（键前缀 `android.`），其余直接用网页版词条。核心合并文案时需要把 `android` / `ios` 加进平台列表（目前只认 macos / windows / linux）；核心没接上前用打包进 assets 的同一份 JSON 兜底，图标同理（解析网页版 `icons.ts`）。JVM 测试检查源码用到的键在两个文件里齐全。
+- **编辑器**：每个文本叶子一个 `EditText`（AndroidView），按叶子展开成行（列表标记、折叠箭头、引用竖线、标注框底色；平板上分栏并排、手机竖排；表格是可横向滚动的网格）。输入回车 / 行首退格 / 行尾 Delete / Tab 走 `edit.apply`；软键盘的 `commitText("\n")` 与硬件键都拦截。快捷输入：只有输入的字符在 `input_triggers` 里且本地预判可能命中时，才以「按键前的块」调 `input`，结果有 `rule` 且这期间没有再输入才套用。`/`、`@`、`[[` 在本地按 `edit.trigger` 的规则识别，选中后调 `slash` / `pick`（带 `range`）。不发 `edit.text`（核心每个请求一个协程，细粒度输入的顺序无法保证），改为 150 ms 合并后 `put`，**每个 put 带 `base_data`（上次确认的块内容）与 `base_seq`**；结果带 `data` 时以它为已确认内容，与提交不同就原地换成它（光标按文字差异映射）。顶层块拖动排序在界面本地改顺序，位置由提交时的最长递增子序列重新分配。远端改动：本地没提交的块不替换，输入法组字期间推迟到组字结束。撤销栈界面持有，与 §11.6 一致（他人改过的块走 `edit.merge3`）。
+- **在线状态**：`presence` 的 `state` 为 `{block, leaf, anchor, head, name, color}`（多了 `leaf`：偏移是该文本叶子里的 UTF-16 偏移）；协作者光标画在 EditText 上，顶栏显示头像，点头像滚到对方所在块。
+- **重内容**：Scene 用 `android.graphics.Canvas` 画（含 `image`、`glyph`、`rule: evenodd`）。调用约定：`render.math {latex, display, size, color, theme}`；`render.whiteboard` 的 `viewport` 缩略图用 `{fit: true, w, h}`；`whiteboard.edit` 用到的 op：`create {type, x, y, w, h, points?, text?}`、`move {ids, dx, dy}`、`delete {ids}`、`duplicate {ids}`、`set_style {ids, strokeColor}`；`mindmap.edit` 用到 `add_child` / `add_sibling` / `delete` / `set_text` / `toggle_collapse`（args `{id, text?}`），`render.mindmap` 返回 `{scene, nodes}`。思维导图在核心没接上绘制时退回大纲编辑（本地改同一份 `{root}` 数据）。`graph.get` 没接上时直接调服务器 `GET /api/graph`，布局没注入（`laid_out: false`）时先排成圆。
+- **附件**：相册 / 文件用系统文件选择器（GetContent），相机用 TakePicture（FileProvider，不申请相机权限），先复制到 `cacheDir/core/upload/` 再 `api.upload`；预览：图片（双指缩放）、PDF（PdfRenderer 逐页按屏宽渲染）、音视频（系统 VideoView + MediaController）、文本；其余「用其他应用打开」（复制到 `cacheDir/core/share/` 经 FileProvider）。从别的应用分享文字 / 文件进来存成新页面。
+- **导出**用 `api`（`via: "server"`）取 `GET /api/pages/{id}/export`，按 `$base64` / `$text` 解码后用系统「保存到」写文件；导入用 `import.start {ws, kind, source_path, parent_id, space_id}`，源文件从文件选择器复制到缓存目录。
+- **内存**（§14.8、§19.3）：位图按显示尺寸解码，LRU 上限 32 MB，按页面登记，离开页面立即释放；Scene 缓存 24 张；`onTrimMemory`（Activity 与 Application）清位图与 Scene 缓存并调 `core.trim_memory`。「设置 → 关于 → 诊断」显示存活的页面视图、块视图、Scene、位图数量与核心日志。
+- **后台补传**：应用进入后台（`onStop`）排一次 WorkManager 任务（要求联网、指数退避），任务里必要时在后台拉起核心，调 `sync.flush_all {timeout_ms: 25000}`，没推完就重试。
+- **版式**：宽度 ≥ 840 dp 用桌面式三栏（竖条 52 + 智能体面板 380 + 侧栏 272 + 主区 + 右侧面板 320），否则手机版式（底部首页 / 搜索 / 收件箱 / 新建，左侧抽屉页面树）。菜单在手机与平板上一律是底部面板。平板接键盘时 Ctrl+O 快速切换、Ctrl+P / Ctrl+K 命令面板，文本里 Ctrl+B/I/U/E/Z/Y/D、Tab、Shift+Tab、方向键跨块。
+- **书签**按 §13.7.1 用 `/api/bookmarks` 与 `/api/bookmark-groups`（种类 page / block / search / graph），旧服务器退回 `/api/favorites`；日记 `POST /api/daily {space, date?, direction?, tz}`、设置 `GET|PUT /api/daily/settings`、`/api/templates/settings`。

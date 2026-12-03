@@ -1,0 +1,13 @@
+{
+  "name": "render-rough-ref",
+  "private": true,
+  "description": "白板手绘风参考数据：用 roughjs 原版与 perfect-freehand 原版按同样的参数生成命令，供 Go 移植（internal/render/rough、internal/render/whiteboard）逐点比对",
+  "type": "module",
+  "scripts": {
+    "gen": "node gen-ref.mjs"
+  },
+  "dependencies": {
+    "roughjs": "4.6.6",
+    "perfect-freehand": "1.2.0"
+  }
+}

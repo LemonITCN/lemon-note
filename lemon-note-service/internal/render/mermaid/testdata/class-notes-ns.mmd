@@ -1,0 +1,27 @@
+classDiagram
+    namespace 存储层 {
+        class Repository~T~ {
+            <<interface>>
+            +Find(id string) T
+            +Save(item T) error
+        }
+        class FileRepo
+    }
+    namespace 领域 {
+        class Note {
+            +String ID
+            +String Title
+            -List~Block~ blocks
+            +Render() string$
+        }
+        class Block
+    }
+    Repository~T~ <|.. FileRepo
+    Note "1" *-- "many" Block : 包含
+    FileRepo ..> Note : 读写
+    note for Note "笔记是块的集合\n块按顺序排列"
+    note "所有仓库都要线程安全"
+    class Block:::hot
+    classDef hot fill:#fff1f0,stroke:#cf1322,color:#a8071a
+    style FileRepo fill:#f6ffed,stroke:#389e0d,stroke-width:2px
+    click Note href "https://example.com"
