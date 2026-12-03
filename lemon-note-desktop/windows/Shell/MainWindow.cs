@@ -34,6 +34,7 @@ internal sealed class MainWindow : Window
     private bool maxHover, maxPressed;
     private bool sideVisible = true, agentVisible, rightVisible;
     private readonly List<IDisposable> subs = new();
+    private readonly Rail? rail;
     /// <summary>真正退出（托盘「退出」、命令「退出」）；否则关窗按设置可能只是隐藏到托盘</summary>
     public bool Quitting;
 
@@ -79,7 +80,7 @@ internal sealed class MainWindow : Window
         rightCol = new ColumnDefinition { Width = new GridLength(0) };
         body.ColumnDefinitions.Add(rightCol);
 
-        var rail = new Rail(this);
+        rail = new Rail(this);
         body.Children.Add(rail);
 
         agentHost.Child = Agent;
@@ -235,6 +236,7 @@ internal sealed class MainWindow : Window
         ui["agentOpen"] = on;
         UiState.Changed();
         if (on) Agent.Activate();
+        rail?.UpdateAgentLook();
     }
 
     public bool RightVisible => rightVisible;
