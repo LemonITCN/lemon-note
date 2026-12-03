@@ -50,13 +50,13 @@ type symInfo struct {
 }
 
 type fontData struct {
-	metrics map[string]map[rune]charMetrics // 字体名 → 码点 → 度量
-	symbols [2]map[string]symInfo           // 0 数学 1 文本
-	glyphRaw   []byte         // 解压后的字形表
-	glyphAt    map[string]int // "字体:十六进制码点" → 在 glyphRaw 里的位置
-	glyphCache sync.Map       // "字体:十六进制码点" → 已解析的轮廓（[]scene.Seg）
-	paths   map[string][]scene.Seg          // 已解析的静态 SVG 路径
-	advance map[string]map[rune]float64     // 字体文件的前进宽度与度量表不同的字形
+	metrics    map[string]map[rune]charMetrics // 字体名 → 码点 → 度量
+	symbols    [2]map[string]symInfo           // 0 数学 1 文本
+	glyphRaw   []byte                          // 解压后的字形表
+	glyphAt    map[string]int                  // "字体:十六进制码点" → 在 glyphRaw 里的位置
+	glyphCache sync.Map                        // "字体:十六进制码点" → 已解析的轮廓（[]scene.Seg）
+	paths      map[string][]scene.Seg          // 已解析的静态 SVG 路径
+	advance    map[string]map[rune]float64     // 字体文件的前进宽度与度量表不同的字形
 }
 
 var (
@@ -269,10 +269,10 @@ func supportedCodepoint(c rune) bool {
 
 var scriptRanges = [][2]rune{
 	{0x0100, 0x024f}, {0x0300, 0x036f}, // 拉丁扩展、组合附加符号
-	{0x0400, 0x04ff},                   // 西里尔
-	{0x0530, 0x058F},                   // 亚美尼亚
-	{0x0900, 0x109f},                   // 婆罗米系
-	{0x10A0, 0x10FF},                   // 格鲁吉亚
+	{0x0400, 0x04ff},                                     // 西里尔
+	{0x0530, 0x058F},                                     // 亚美尼亚
+	{0x0900, 0x109f},                                     // 婆罗米系
+	{0x10A0, 0x10FF},                                     // 格鲁吉亚
 	{0x3000, 0x30FF}, {0x4E00, 0x9FAF}, {0xFF00, 0xFF60}, // 中日
 	{0xAC00, 0xD7AF}, // 韩文
 }

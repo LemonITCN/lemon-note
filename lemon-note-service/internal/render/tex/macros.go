@@ -436,7 +436,7 @@ func init() {
 			e.expandOnce(true)
 			return toksResult([]token{t})
 		},
-		"\\@firstoftwo": func(e *expander) macroResult { return toksResult(e.consumeArgs(2)[0]) },
+		"\\@firstoftwo":  func(e *expander) macroResult { return toksResult(e.consumeArgs(2)[0]) },
 		"\\@secondoftwo": func(e *expander) macroResult { return toksResult(e.consumeArgs(2)[1]) },
 		"\\@ifnextchar": func(e *expander) macroResult {
 			args := e.consumeArgs(3)
