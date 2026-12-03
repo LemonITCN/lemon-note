@@ -167,7 +167,7 @@ object LemonCore {
     fun setTheme(theme: String, accent: String) {
         if (!isReady) return
         scope.launch {
-            runCatching { rpc.call("core.set_theme", mapOf("theme" to theme, "metrics" to fontMetrics())) }
+            runCatching { rpc.call("core.set_theme", mapOf("theme" to theme, "accent" to accent, "metrics" to fontMetrics())) }
             loadPalette(theme, accent)
         }
     }

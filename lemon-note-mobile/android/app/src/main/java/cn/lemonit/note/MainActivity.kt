@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         LemonCore.setTheme(AppState.effectiveTheme(), AppState.appearance.accent)
+        Renderer.clear()
     }
 
     override fun onStop() {

@@ -161,3 +161,22 @@ class SyntaxPaletteTest {
         assertNotNull(cn.lemonit.note.ui.theme.buildColors(true, "blue", emptyMap()).syntax["variable"])
     }
 }
+
+class RenderEnvTest {
+    /** 切换深浅色 / 强调色后，同一块内容的请求参数与缓存键必须不同（不复用旧主题的 Scene）。 */
+    @Test
+    fun themeAndAccentInKey() {
+        val r = cn.lemonit.note.render.Renderer
+        val base = mapOf("code" to "graph LR; A-->B")
+        val light = r.withEnv(base, "light", "blue")
+        val dark = r.withEnv(base, "dark", "blue")
+        val green = r.withEnv(base, "light", "green")
+        assertEquals("light", light["theme"])
+        assertEquals("blue", light["accent"])
+        assertTrue(r.keyOf("render.mermaid", light) != r.keyOf("render.mermaid", dark))
+        assertTrue(r.keyOf("render.mermaid", light) != r.keyOf("render.mermaid", green))
+        // 调用方显式给的主题优先（白板全屏页按界面当前深浅色传）
+        assertEquals("dark", r.withEnv(base + ("theme" to "dark"), "light", "blue")["theme"])
+        assertEquals(r.keyOf("render.math", r.withEnv(base, "dark", "blue")), r.keyOf("render.math", dark))
+    }
+}

@@ -64,10 +64,24 @@ object Renderer {
     fun clear() = cache.evictAll()
     fun liveCount() = cache.size()
 
-    fun cached(method: String, params: Map<String, Any?>): RenderResult? = cache.get(method + Json.canonical(params))
+    /**
+     * 每个重内容请求都显式带上当前生效的主题与强调色（不依赖核心记下的 SetEnv，避免切换深浅色后请求与缓存用旧主题），
+     * 调用方给了就以调用方为准。
+     */
+    fun withEnv(params: Map<String, Any?>, theme: String, accent: String): Map<String, Any?> {
+        val p = LinkedHashMap(params)
+        if (p["theme"] == null) p["theme"] = theme
+        if (p["accent"] == null) p["accent"] = accent
+        return p
+    }
+
+    /** 缓存键 = 方法 + 规范化参数（参数里已含主题与强调色，所以深浅色 / 强调色不同的结果互不混用）。 */
+    fun keyOf(method: String, params: Map<String, Any?>): String = method + Json.canonical(params)
+
+    fun cached(method: String, params: Map<String, Any?>): RenderResult? = cache.get(keyOf(method, params))
 
     suspend fun render(method: String, params: Map<String, Any?>): RenderResult {
-        val key = method + Json.canonical(params)
+        val key = keyOf(method, params)
         cache.get(key)?.let { return it }
         val r = try {
             val o = LemonCore.obj(method, params)
@@ -85,9 +99,17 @@ object Renderer {
     }
 }
 
-/** 主题名（绘制指令按主题出色）。 */
+/** 主题名（绘制指令按主题出色）：取界面当前实际显示的深浅色，不取核心记下的。 */
 @Composable
 fun themeName() = if (Ln.colors.dark) "dark" else "light"
+
+/** 当前生效的强调色。 */
+@Composable
+fun accentName() = cn.lemonit.note.data.AppState.appearance.accent
+
+/** 给重内容请求补上当前主题与强调色。 */
+@Composable
+fun renderParams(params: Map<String, Any?>): Map<String, Any?> = Renderer.withEnv(params, themeName(), accentName())
 
 /**
  * 画一张绘制指令：宽度撑满（超过逻辑宽度时按比例缩小），点击元素回调 act / id；悬停提示在手机上改为点按显示。
@@ -177,9 +199,11 @@ fun RenderedScene(
     onAct: ((JObj) -> Unit)? = null,
     fallback: @Composable (RenderResult.Error) -> Unit,
 ) {
-    val key = Json.canonical(params)
-    val result by produceState<RenderResult?>(Renderer.cached(method, params), method, key) {
-        value = Renderer.render(method, params)
+    // 主题、强调色进参数也进缓存键：切换深浅色后重组即按新主题请求，不会拿到旧主题的缓存
+    val p = renderParams(params)
+    val key = Json.canonical(p)
+    val result by produceState<RenderResult?>(Renderer.cached(method, p), method, key) {
+        value = Renderer.render(method, p)
     }
     when (val r = result) {
         null -> Box(modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) { Spinner(18.dp) }

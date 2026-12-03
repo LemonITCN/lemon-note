@@ -162,13 +162,16 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
         val w = maxWidth.value
         val h = maxHeight.value
         // 视口变化 → 重新请求 Scene（限频 60 fps，最新的优先）
-        LaunchedEffect(host.block, vx, vy, zoom, selected, c.dark) {
+        LaunchedEffect(host.block, vx, vy, zoom, selected, c.dark, cn.lemonit.note.data.AppState.appearance.accent) {
             val d = host.data ?: return@LaunchedEffect
             delay(16)
             try {
                 val r = LemonCore.obj(
                     "render.whiteboard",
-                    mapOf("data" to d, "theme" to if (c.dark) "dark" else "light", "viewport" to mapOf("x" to vx, "y" to vy, "zoom" to zoom, "w" to w, "h" to h), "selected" to selected),
+                    mapOf(
+                        "data" to d, "theme" to if (c.dark) "dark" else "light", "accent" to cn.lemonit.note.data.AppState.appearance.accent,
+                        "viewport" to mapOf("x" to vx, "y" to vy, "zoom" to zoom, "w" to w, "h" to h), "selected" to selected,
+                    ),
                 )
                 scene = Scene.parse((r["scene"] ?: r).asObj())
             } catch (e: RpcException) {
@@ -355,10 +358,10 @@ fun MindmapScreen(store: WorkspaceStore, pageId: String, blockId: String) {
     LaunchedEffect(Unit) { host.load() }
     val data = host.data.asObj()
     val layout = data.str("layout", "logical")
-    LaunchedEffect(host.block, selected, c.dark) {
+    LaunchedEffect(host.block, selected, c.dark, cn.lemonit.note.data.AppState.appearance.accent) {
         if (host.block == null) return@LaunchedEffect
         try {
-            val r = LemonCore.obj("render.mindmap", mapOf("data" to data, "layout" to layout, "theme" to themeName(c.dark), "selected" to selected))
+            val r = LemonCore.obj("render.mindmap", mapOf("data" to data, "layout" to layout, "theme" to themeName(c.dark), "accent" to cn.lemonit.note.data.AppState.appearance.accent, "selected" to selected))
             scene = Scene.parse(r.obj("scene"))
             nodes = r.arr("nodes").map { it.asObj() }
         } catch (e: RpcException) {
