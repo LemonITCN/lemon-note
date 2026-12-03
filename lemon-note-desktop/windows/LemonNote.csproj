@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Lemon Note（柠檬笔记）Windows 客户端界面（WPF，.NET Framework 4.8，Windows 10 1809 起，x64 与 ARM64 原生运行）。
+    界面全部用 C# 代码构建，不含需要编译的 XAML（控件模板在运行时由 XamlReader 解析），所以 macOS / Linux 上的 .NET SDK 也能编译检查。
+    全部业务逻辑在 Go 公共核心（同目录的 lemon-note-core.exe，docs/desktop.md）；界面经标准输入输出上的 NDJSON RPC 调用它。
+    第三方库只有 AvalonEdit（代码块编辑，MIT）。PDF 预览用系统自带的 Windows.Data.Pdf（WinRT，编译期引用元数据，运行时不带任何额外 DLL）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <LangVersion>12</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LemonNote</RootNamespace>
+    <AssemblyName>LemonNote</AssemblyName>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version Condition="'$(Version)' == ''">0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Lemon Note</Product>
+    <Company>LemonIT.CN</Company>
+    <Copyright>Copyright © 2026 LemonIT.CN · MIT License</Copyright>
+    <Description>Lemon Note 柠檬笔记</Description>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="Exists('Resources\LemonNote.ico')">
+    <ApplicationIcon>Resources\LemonNote.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all" />
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.1" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Resources\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 程序自带的文案（核心起不来时启动页用，核心缺键时兜底）：desktop 与 windows 两层，打包脚本同样拷进 Resources\strings -->
+    <None Include="..\..\lemon-note-service\internal\desktop\strings\desktop.*.json;..\..\lemon-note-service\internal\desktop\strings\windows.*.json" Link="Resources\strings\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="dist\**;bin\**;obj\**" />
+  </ItemGroup>
+</Project>
