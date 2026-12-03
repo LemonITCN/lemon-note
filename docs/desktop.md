@@ -176,6 +176,7 @@ desktop.lock           单实例锁
 
 - 当前工作区的引擎常驻。切走的工作区：没有外箱、没有进行中的任务、没开 MCP 时，**5 分钟后关闭引擎**（刷投影、写快照、关数据库、释放全部缓存）；再切回来时重新打开（目标 < 1 秒）。
 - 有外箱的云端工作区：引擎保持打开直到外箱清空；离线时不保持，下次联网由核心在后台短暂打开、推送后再关。
+  实现：引擎关闭时把剩下的外箱条数记进 `workspaces.json` 的 `outbox`；核心每 30 秒对这些（引擎没开的）工作区探测服务器（`GET /api/bootstrap`），能连上就在后台打开引擎、推送，推完且不是当前工作区就再关，否则更新剩余条数。托管后的仓库同样适用。
 - 开了本机 MCP 的仓库：MCP 请求到来时按需打开引擎，空闲 5 分钟关闭。
 - 核心退出前按顺序：停止接受请求 → 刷外箱（在线时最多等 5 秒）→ 刷投影 → 关引擎。
 
@@ -206,7 +207,7 @@ desktop.lock           单实例锁
 - 被排除的路径（§6.7 `excluded` 与固定排除 `.lemon`、`.obsidian`、`.git`、`.trash`、`.DS_Store`、`Thumbs.db`、`~$*`、`*.tmp`）不进页面树。
 - 页面在同级之间的顺序、图标、封面等只在 `.lemon/data` 里记录（不往文件里写排序信息）；外部新建的文件排在末尾。
 
-- 实现补充：新页面只有子页面、没有自己的内容（正文、图标、封面、属性）时写成文件夹页，不另建空的 `.md`（导入的文件夹、外部建的文件夹都是这样）；文件夹页一旦有了内容就写出 `X.md`。`X/X.md` 在没有同级 `X.md` 时认作文件夹笔记（记录类型 `note`，写回时保持这种布局）。附件文件夹（`attachment_subfolder` 同名的文件夹、`folder` 模式下的 `attachment_folder`）不建文件夹页。
+- 实现补充：「导入 Obsidian 库」转换时，只有子页面、没有自己内容（正文、图标、封面、属性）的新页面写成文件夹页，不另建空的 `.md`（保持库的文件夹布局）；平时在界面里新建的页面一律写 `.md`（lemon-id 要落在文件里）；外部新建的没有同名 .md 的文件夹读回成文件夹页；文件夹页一旦有了内容就写出 `X.md`。`X/X.md` 在没有同级 `X.md` 时认作文件夹笔记（记录类型 `note`，写回时保持这种布局）。附件文件夹（`attachment_subfolder` 同名的文件夹、`folder` 模式下的 `attachment_folder`）不建文件夹页。
 
 ### 6.2 页面文件
 
@@ -418,7 +419,7 @@ updated: 2026-12-03T11:20:00+08:00
 
 实现补充（模块 C，服务端网页导入同样生效）：
 
-- 属性区用 YAML 解析成页面属性（tags / aliases / 数字 / 复选框 / 日期 / 列表 / 文本）；`cssclasses` 丢弃（报告 `prop_dropped`）；`cover` / `banner` → 页面封面，`icon` → 图标；obsidian-importer 写的 `> [!notion-cover]` 封面标注框在已有封面时去掉。`notion-id` 等其他键照常作为属性保留。
+- 属性区用 YAML 解析成页面属性（tags / aliases / 数字 / 复选框 / 日期 / 列表 / 文本）；导入记账字段一律丢弃（报告 `prop_dropped`）：`cssclasses` / `cssclass`，以及迁移工具留下的来源记录 `notion-id`、`notion-url`、`notion-uuid`、`notion-created`、`notion-last-edited`、`evernote-guid`、`evernote-id`、`bear-id`、`roam-uid`、`logseq-id`（不分大小写，`_` 与 `-` 等价；名单在 `internal/importer/obsidian.go` 的 `droppedProps`）；`cover` / `banner` → 页面封面，`icon` → 图标；obsidian-importer 写的 `> [!notion-cover]` 封面标注框在已有封面时去掉。
 - 可折叠标注框 → 折叠块（`+` 默认展开、`-` 默认收起，标题放在折叠块标题上）里套标注框；没有对应样式的类型报告 `callout_type`。单独成段的 `%%…%%` → 页面讨论（报告 `comment_to_discussion`）。
 - 双链指向不存在的笔记或附件 → 未解析链接（报告 `link_unresolved` / `file_missing`）；指向库外 → 普通链接（`link_outside`）。文件名带点的笔记（「001.项目」）按笔记解析，扩展名不像真扩展名时不当附件。
 - `.base`：`X/X.base` 且文件夹 X 没有自己的笔记时文件夹本身变成数据库，否则在 .base 所在文件夹里新建；行从原位置移到数据库下；没有一个能识别的条件时同文件夹的笔记是行。报告 `base_converted`（detail 是行数）、`base_filter_unsupported`、`base_property_unsupported`、`base_view_unsupported`。
@@ -1128,6 +1129,15 @@ lemon-note/
 - 设计令牌同 §14.3（字号按平台习惯：手机正文 16、界面 15），颜色与图标同样来自核心；浅色 / 深色跟随系统。
 - 编辑语义同样走 `edit.apply`（§11），绘制同样照 Scene（§12，iOS 用 CoreGraphics，Android 用 Canvas）。
 - 内存：同 §14.8 的原则（虚拟化列表、离屏释放、位图按显示尺寸解码与 LRU 上限，手机上限 32 MB）。
+
+- 核心实现（模块 C，与 iOS 约定 §19.5 对应）：
+  - 文案：`ios`、`android` 与桌面三端一样合并 `<ui>.<lang>.json`、处理平台后缀键，生成器同样检查中英文键齐全。
+  - 密钥委托：`Start` 的 configJSON 认 `ui`、`temp_dir`、`secrets`（扁平键：`token:<ws>` 设备令牌、`device:<ws>` 设备令牌的服务器 id、`pin:<地址>` 证书指纹、`key:<仓库 id>/<供应商 id>` 模型密钥）；移动模式不写 `secrets/`，变化时发 `secrets.changed {key, value|null}`。
+  - `ws.sub` / `ws.unsub {ws, channel: "page:<id>"}` 等同 `page.open` / `page.close`；`ws.send {ws, msg}` 里 `presence` 等同 `presence.send`，其余（`client_tool_result` 等）交给本地引擎的实时处理器或服务器的实时连接；直连服务器的请求带同步引擎实时连接的 `X-Lemon-Conn`，服务器发来的 `client_tool`、`notifications` 以 `ws.event` 转给界面。
+  - `agent.watch {ws, run_id, after?}` / `agent.unwatch`：读 `/api/agent/runs/{id}/events`，事件以 `ws.event {msg: {type: "run_event", data: {run_id, seq, type, data, …}}}` 推送，结束时推 `data.type = "watch_end"`；运行不存在回 `not_found`。
+  - `api.save {ws, path, query?, to, name?}` → `{path, size}`；`server.login` 认 `device_name`（写进设备令牌名称），两步验证阶段名是 `totp`；`server.change_password {ws, old, new}`（服务器没有「必须改口令」阶段，这个方法用于主动改口令）。
+  - 在线状态消息来自服务器，已带 `conn`（服务器发出时附上连接 id）。
+  - 移动模式下 `server.*`、`ws.add_server`、`ws.remove`、`sync.*`、`import.start`（带 `space_id`）都是完整实现；`EngineMethods()` 含编辑语义全部方法，`core.icons` / `core.palette` 是核心内置方法。
 
 ### 19.4 构建与验证
 

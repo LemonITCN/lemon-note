@@ -100,8 +100,19 @@ func normYAMLValue(v any) any {
 	return fmt.Sprint(v)
 }
 
-// 丢弃的属性：cssclasses 只对 Obsidian 的样式有意义（§7.8）。
-var droppedProps = map[string]bool{"cssclasses": true, "cssclass": true}
+// droppedProps 导入时丢弃的「记账字段」（§7.8）：只对 Obsidian 的样式有意义，或是迁移工具留下的来源记录，
+// 对页面内容没有意义（cssclasses；obsidian-importer 从 Notion 迁移时写的 notion-id 等）。键不分大小写，下划线与减号等价。
+var droppedProps = map[string]bool{
+	"cssclasses": true, "cssclass": true,
+	"notion-id": true, "notion-url": true, "notion-uuid": true, "notion-created": true, "notion-last-edited": true,
+	"evernote-guid": true, "evernote-id": true, "bear-id": true, "roam-uid": true, "logseq-id": true,
+}
+
+// isDroppedProp 是不是导入记账字段。
+func isDroppedProp(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	return droppedProps[k] || droppedProps[strings.ReplaceAll(k, "_", "-")]
+}
 
 var fmDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 var fmDateTimeRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}`)
@@ -140,8 +151,8 @@ func (pl *vaultPlan) applyFrontmatter(n *pnode, fm []fmItem, file string) {
 		switch {
 		case k == "":
 			continue
-		case droppedProps[lk]:
-			pl.b.warn("prop_dropped", file, k, "属性「"+k+"」只对 Obsidian 的样式有意义，已丢弃")
+		case isDroppedProp(lk):
+			pl.b.warn("prop_dropped", file, k, "属性「"+k+"」是样式或迁移工具留下的记账字段，已丢弃")
 			continue
 		case lk == "cover" || lk == "banner":
 			if c := pl.coverRef(n, it.val, file); c != "" {
@@ -552,7 +563,7 @@ func (pl *vaultPlan) planBase(bp string, notes []*noteInfo) {
 	}
 	for _, ni := range rows {
 		for _, it := range ni.fm {
-			if _, ok := display[it.key]; !ok && !droppedProps[strings.ToLower(it.key)] && !isMembershipKey(it, path.Base(bp)) && !seen[it.key] && it.key != "notion-id" {
+			if _, ok := display[it.key]; !ok && !isDroppedProp(it.key) && !isMembershipKey(it, path.Base(bp)) && !seen[it.key] {
 				display[it.key] = ""
 				rest = append(rest, it.key)
 			}

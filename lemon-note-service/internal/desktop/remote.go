@@ -32,12 +32,13 @@ type remote struct {
 	tr     *http.Transport
 	client *http.Client
 
-	mu      sync.Mutex
-	jar     *cookiejar.Jar // 只在登录流程里用
-	csrf    string
-	stage   string // "" | totp | totp_setup
-	online  bool
-	lastErr string
+	mu         sync.Mutex
+	jar        *cookiejar.Jar // 只在登录流程里用
+	csrf       string
+	stage      string // "" | totp | totp_setup
+	deviceName string // 登录时界面给的设备名
+	online     bool
+	lastErr    string
 }
 
 // normalizeServerURL 服务器地址只能是 http(s)://主机[:端口]（可带路径前缀以外的都不行）；默认端口去掉。
@@ -386,9 +387,10 @@ func (c *Core) serverItem(ws string) (wsItem, *remote, error) {
 // server.login {ws, username, password} → {stage: "done"|"totp"|"totp_setup", user?}
 func (c *Core) mServerLogin(ctx context.Context, p json.RawMessage) (any, error) {
 	var in struct {
-		WS       string `json:"ws"`
-		Username string `json:"username"`
-		Password string `json:"password"`
+		WS         string `json:"ws"`
+		Username   string `json:"username"`
+		Password   string `json:"password"`
+		DeviceName string `json:"device_name"` // 设备令牌名称里的设备名（移动端传「某某的 iPhone」）
 	}
 	if err := bind(p, &in); err != nil {
 		return nil, err
@@ -399,7 +401,7 @@ func (c *Core) mServerLogin(ctx context.Context, p json.RawMessage) (any, error)
 	}
 	jar, _ := cookiejar.New(nil)
 	r.mu.Lock()
-	r.jar, r.csrf, r.stage = jar, "", ""
+	r.jar, r.csrf, r.stage, r.deviceName = jar, "", "", strings.TrimSpace(in.DeviceName)
 	r.mu.Unlock()
 	if _, err := r.probe(ctx); err != nil {
 		return nil, err
@@ -523,9 +525,15 @@ func (c *Core) mServerTOTPConfirm(ctx context.Context, p json.RawMessage) (any, 
 
 // finishLogin 会话已通过：换设备令牌、记下用户、注销会话、启动副本引擎与同步。
 func (c *Core) finishLogin(ctx context.Context, it wsItem, r *remote) (any, error) {
-	name := c.hostname() + " 上的 Lemon Note"
+	host := c.hostname()
+	r.mu.Lock()
+	if r.deviceName != "" {
+		host = r.deviceName
+	}
+	r.mu.Unlock()
+	name := host + " 上的 Lemon Note"
 	if c.effectiveLang() == "en" {
-		name = "Lemon Note on " + c.hostname()
+		name = "Lemon Note on " + host
 	}
 	var tok struct {
 		Token string `json:"token"`
@@ -661,4 +669,56 @@ func (c *Core) mServerReconnect(ctx context.Context, p json.RawMessage) (any, er
 		return nil, err
 	}
 	return map[string]any{}, nil
+}
+
+// server.change_password {ws, old, new} → {stage: "done"}：修改服务器账号的口令。
+// 服务器只允许会话修改口令：登录流程里直接用当前会话；已经换成设备令牌时先用旧口令登录一次（要两步验证时回 stage = totp，
+// 界面走 server.mfa 后再调一次本方法）。
+func (c *Core) mServerChangePassword(ctx context.Context, p json.RawMessage) (any, error) {
+	var in struct {
+		WS  string `json:"ws"`
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	if err := bind(p, &in); err != nil {
+		return nil, err
+	}
+	it, r, err := c.serverItem(in.WS)
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	hasSession := r.jar != nil && r.stage == ""
+	r.mu.Unlock()
+	if !hasSession {
+		jar, _ := cookiejar.New(nil)
+		r.mu.Lock()
+		r.jar, r.csrf = jar, ""
+		r.mu.Unlock()
+		var out struct {
+			CSRF        string `json:"csrf"`
+			MFARequired bool   `json:"mfa_required"`
+		}
+		if err := r.json(ctx, "POST", "/api/auth/login", map[string]string{"username": it.Username, "password": in.Old}, &out, true); err != nil {
+			return nil, err
+		}
+		r.mu.Lock()
+		r.csrf = out.CSRF
+		r.mu.Unlock()
+		if out.MFARequired {
+			r.setStage("totp")
+			return map[string]any{"stage": "totp"}, nil
+		}
+	}
+	if err := r.json(ctx, "POST", "/api/me/password", map[string]string{"old_password": in.Old, "new_password": in.New}, nil, true); err != nil {
+		return nil, err
+	}
+	// 只为改口令建的会话用完就注销（登录流程中的会话由 finishLogin 注销）
+	if !hasSession && r.token() != "" {
+		_ = r.json(ctx, "POST", "/api/auth/logout", nil, nil, true)
+		r.mu.Lock()
+		r.jar, r.csrf = nil, ""
+		r.mu.Unlock()
+	}
+	return map[string]any{"stage": "done"}, nil
 }

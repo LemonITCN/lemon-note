@@ -13,6 +13,7 @@ package mobilecore
 
 import (
 	"encoding/json"
+	"os"
 	"errors"
 	"strings"
 	"sync"
@@ -32,6 +33,11 @@ type Config struct {
 	CacheDir string `json:"cache_dir"` // 可选：iOS Caches/LemonNote，Android cacheDir（空则放在数据目录下的 cache/）
 	Lang     string `json:"lang"`      // zh-CN | en
 	Hostname string `json:"hostname"`  // 设备令牌名称里的设备名（例如「张三的 iPhone」）
+	UI       string `json:"ui"`        // ios | android（core.hello 也会报）
+	TempDir  string `json:"temp_dir"`  // 宿主的临时目录（导出、下载的中间文件）
+	// Secrets 宿主从钥匙串 / Keystore 读出的密钥（扁平键，见 desktop.Options.Secrets）；核心不写 secrets/ 文件，
+	// 密钥变化时发 secrets.changed {key, value|null} 事件，宿主写回（§19.5）
+	Secrets map[string]string `json:"secrets"`
 }
 
 var (
@@ -56,8 +62,11 @@ func Start(configJSON string, listener Listener) error {
 	if cur != nil {
 		return errors.New("核心已经在运行")
 	}
+	if cfg.TempDir != "" {
+		_ = os.Setenv("TMPDIR", cfg.TempDir)
+	}
 	opts := desktop.Options{DataDir: cfg.DataDir, CacheDir: cfg.CacheDir, Lang: cfg.Lang, Hostname: cfg.Hostname, Mobile: true,
-		Methods: desktop.EngineMethods()}
+		Methods: desktop.EngineMethods(), Secrets: cfg.Secrets}
 	e, err := desktop.StartEmbedded(opts, listener.OnMessage)
 	if err != nil {
 		return err

@@ -50,11 +50,16 @@ type Options struct {
 	Hostname string
 	// IdleClose 切走的工作区多久没用就关闭引擎（§5.2，默认 5 分钟；测试用）
 	IdleClose time.Duration
+	// OutboxInterval 探测「离线时关掉的、还有外箱的工作区」能否联网的间隔（默认 30 秒；测试用）
+	OutboxInterval time.Duration
 	// Update 在线升级（§16，同 Lemi §11.4）
 	Update UpdateOptions
 	// Mobile 移动端（§19.2）：只连服务器，关闭本地仓库、文件监视、投影、本机 MCP、在线升级。
 	// core.hello 的 ui 为 ios / android 时也会进入移动模式。
 	Mobile bool
+	// Secrets 移动端宿主从钥匙串 / Keystore 读出的密钥（扁平键：token:<ws>、device:<ws>、pin:<地址>、key:<仓库>/<供应商>）。
+	// Mobile 为真时密钥只放内存、不写 secrets/ 文件，变化时发 secrets.changed {key, value|null}（§19.5）。
+	Secrets map[string]string
 }
 
 // Core 是一个运行中的核心。
@@ -128,6 +133,9 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.IdleClose <= 0 {
 		opts.IdleClose = 5 * time.Minute
 	}
+	if opts.OutboxInterval <= 0 {
+		opts.OutboxInterval = 30 * time.Second
+	}
 	c := &Core{opts: opts, dataDir: dir, cacheDir: cache, calls: map[int64]*call{}, shutdownCh: make(chan struct{}),
 		engines: map[string]*engineSlot{}, remotes: map[string]*remote{}, lang: normalizeLang(opts.Lang), stop: make(chan struct{})}
 	c.log, c.logRing, c.logCloser = setupLog(filepath.Join(dir, logsDirName), os.Getenv("LEMON_NOTE_LOG_LEVEL"), opts.Stderr)
@@ -157,7 +165,15 @@ func Run(ctx context.Context, opts Options) error {
 	if c.ws, err = loadWorkspaces(filepath.Join(dir, workspacesFileName)); err != nil {
 		c.log.Warn("读取工作区列表失败", "err", err)
 	}
-	if c.secrets, err = openSecrets(filepath.Join(dir, secretsDirName)); err != nil {
+	if opts.Mobile {
+		c.secrets = openSecretsMemory(opts.Secrets, func(key, value string) {
+			var v any = value
+			if value == "" {
+				v = nil
+			}
+			c.emit("secrets.changed", map[string]any{"key": key, "value": v})
+		})
+	} else if c.secrets, err = openSecrets(filepath.Join(dir, secretsDirName)); err != nil {
 		c.log.Warn("打开本机密钥库失败", "err", err)
 	}
 	c.tasks = newTaskList(c)
@@ -175,8 +191,9 @@ func Run(ctx context.Context, opts Options) error {
 	defer c.reqCancel()
 
 	go c.followLogs(ctx)
-	c.bg.Add(1)
+	c.bg.Add(2)
 	go c.idleLoop()
+	go c.outboxLoop()
 	c.startRemotes()
 	if !opts.Mobile {
 		c.startMCP()
