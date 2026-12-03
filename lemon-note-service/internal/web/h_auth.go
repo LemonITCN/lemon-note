@@ -77,6 +77,9 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) error {
 		} else {
 			out["mfa_pending"] = true
 		}
+	} else if a != nil && a.Token == nil && s.LocalOwner != nil {
+		out["user"] = viewUser(a.User)
+		out["desktop"] = true
 	}
 	return ok(w, out)
 }

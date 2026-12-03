@@ -33,6 +33,7 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/importer"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/mcpserver"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/oauth"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/pages"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/persist"
@@ -90,6 +91,10 @@ type App struct {
 	jobsWG     sync.WaitGroup
 	// OnStateChange 状态变化回调（带界面版用）
 	OnStateChange func(Status)
+
+	// 桌面模式（desktop.go）
+	desktop *DesktopConfig
+	owner   atomic.Pointer[model.User]
 }
 
 // Services 是运行中的全部服务。
