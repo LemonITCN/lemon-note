@@ -169,6 +169,8 @@ internal sealed class WhiteboardWindow : Window
             overlay.Focus();
         };
         SourceInitialized += (_, _) => Theme.ApplyWindowFrame(this);
+        // 全屏编辑窗口也要跟着切换主题重画（原来只有页面里的白板块跟）
+        Theme.Changed.Watch(this, () => { Theme.ApplyWindowFrame(this); RequestRender(); });
         Closed += OnClosed;
     }
 
@@ -822,6 +824,7 @@ internal sealed class WhiteboardWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         Save();
+        Theme.Changed.Unwatch(this);
         renderCts?.Cancel();
         renderTimer?.Cancel();
         overlay.MouseLeftButtonDown -= OnDown;

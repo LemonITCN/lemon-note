@@ -116,8 +116,8 @@ internal abstract class SourceBlockView : VisualBlockBase
     protected async Task RenderNow(string src)
     {
         if (Disposed) return;
-        var args = Args(src);
-        var key = Method + Json.Canonical(args) + Theme.ThemeName + Ctx.Width;
+        var args = Render.Stamp(Args(src));
+        var key = RenderTheme.Key(Method, args, Ctx.Width.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (key == lastKey && Preview.Scene != null) return;
         lastKey = key;
         cts?.Cancel();
@@ -305,7 +305,8 @@ internal static class InlineMath
     {
         var c = color is SolidColorBrush sb ? sb.Color : Theme.Text;
         var hex = MathBlockView.Colors2Hex(c);
-        var key = latex + "|" + fontSize + "|" + hex + "|" + Theme.ThemeName;
+        var mathArgs = Render.Stamp(Json.O("latex", latex, "display", false, "size", fontSize, "color", hex));
+        var key = RenderTheme.Key("render.math", mathArgs);
         var view = new SceneView { Interactive = false, VerticalAlignment = VerticalAlignment.Center };
         var host = new Border { Child = view, Padding = new Thickness(1, 0, 1, 0) };
         var hit = Cache.FirstOrDefault(x => x.Key == key);
@@ -319,7 +320,7 @@ internal static class InlineMath
         var weak = new WeakReference<Border>(host);
         Ui.Run(async () =>
         {
-            var r = await Render.Call("render.math", Json.O("latex", latex, "display", false, "size", fontSize, "color", hex, "theme", Theme.ThemeName));
+            var r = await Render.Call("render.math", mathArgs);
             if (!weak.TryGetTarget(out var h)) return;
             if (r.Scene != null)
             {

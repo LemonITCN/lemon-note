@@ -22,6 +22,8 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
     private Dictionary<string, int> index = new(StringComparer.Ordinal);
     private Dictionary<int, HashSet<int>> adj = new();
     private double ox, oy, zoom = 1;
+    /// <summary>换主题重新取节点颜色时保持当前视图（不重新适配窗口）</summary>
+    private bool keepView;
     private int hover = -1, dragNode = -1;
     private Point down, last;
     private bool panning, moved;
@@ -40,7 +42,12 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
         this.pageId = pageId;
         ClipToBounds = true;
         Focusable = true;
-        Theme.Changed.Watch(this, InvalidateVisual);
+        Theme.Changed.Watch(this, () =>
+        {
+            if (!IsLoaded || nodes.Count == 0) { InvalidateVisual(); return; }
+            keepView = true;
+            Ui.Run(Load);
+        });
         Loaded += (_, _) => Ui.Run(Load);
     }
 
@@ -55,7 +62,8 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
             var args = Json.O("ws", ws, "scope", scope, "depth", Depth, "filters", Filters, "size", Json.O("w", Math.Max(300, ActualWidth), "h", Math.Max(300, ActualHeight)));
             if (scope == "local") args["page_id"] = pageId;
             if (pinned.Count > 0) args["pinned"] = pinned;
-            var r = await Core.Obj("graph.get", args, my.Token);
+            // 节点颜色由核心按主题与强调色给（§12.9），所以请求带上当前值，切换主题时重新取
+            var r = await Core.Obj("graph.get", Render.Stamp(args), my.Token);
             if (my.IsCancellationRequested) return;
             var list = r.ArrOrEmpty("nodes").Objs().Select(n => (n.Str("id"), n.Str("title"), n.Str("kind", "page"), new Point(n.Num("x"), n.Num("y")), Math.Max(2, n.Num("r", 4)), Colors2.Parse(n.Str("color"), Theme.Text3), n.Has("label_zoom") ? n.Num("label_zoom") : 0.7)).ToList();
             nodes = list;
@@ -70,7 +78,8 @@ internal sealed class GraphCanvas : FrameworkElement, IDisposable
                 sa.Add(b);
                 sb.Add(a);
             }
-            if (pinned.Count == 0) FitView(r.Obj("bounds"));
+            if (pinned.Count == 0 && !keepView) FitView(r.Obj("bounds"));
+            keepView = false;
             Status = L.T("win.graph.count", "nodes", nodes.Count, "edges", edges.Count);
             StatusChanged?.Invoke();
             InvalidateVisual();
