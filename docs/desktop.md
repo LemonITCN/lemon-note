@@ -811,63 +811,159 @@ Selection（偏移一律 UTF-16）：
 
 ## 12. 公共引擎（核心）
 
-### 12.1 来源
+### 12.1 来源与包结构
 
-把 Lemi 的 `lemi-service/internal/render` 中可复用部分复制到 `lemon-note-service/internal/render`（`scene`、`theme`、`chart`、`mermaid`、`layout`、`icons` 的基础设施、`markdown` 里能用的部分、`golden` 测试工具），改包路径，删掉数据库相关（erd、explain、grid、lang、report）。绘制指令格式（Scene）与 Lemi §8.4 **完全相同**，三端的 Scene 绘制代码也直接从 lemi-desktop 三端复制。
+把 Lemi 的 `lemi-service/internal/render` 中可复用部分复制到 `lemon-note-service/internal/render`（`scene`、`theme`、`chart`、`mermaid`、`layout`、`icons` 的基础设施、`markdown` 里能用的部分、`golden` 测试工具），改包路径，删掉数据库相关（erd、explain、grid、lang、report）。绘制指令格式（Scene）与 Lemi §8.4 **完全相同**（元素类型字段是 `t`，路径 `d` 是命令数组），三端的 Scene 绘制代码也直接从 lemi-desktop 三端复制，再加上 §12.4 的扩展。
+
+| 包 | 内容 |
+|---|---|
+| `render`（入口） | `Methods()` 方法表、`SetEnv(theme, metrics)`、`SetAccent(accent)`、`Theme(name, accent)`、结果缓存、错误 |
+| `render/scene` | 绘制指令类型、JSON 编解码、SVG 导出、命中测试、文字度量 |
+| `render/theme` | 设计令牌（§14.3）、代码着色配色、图表与图的配色 |
+| `render/chart` | ECharts option 子集（Lemi §8.5 原样） |
+| `render/mermaid`、`render/layout` | Mermaid 全部图类型、分层布局 |
+| `render/graphviz` | DOT 解析与五种引擎 |
+| `render/tex` | 公式排版（契约原写 `internal/render/math`，为免与标准库 `math` 重名改叫 `tex`） |
+| `render/whiteboard`、`render/rough` | Excalidraw 白板渲染 / 命中 / 编辑，roughjs 手绘算法移植 |
+| `render/mindmap` | 思维导图布局、渲染与编辑 |
+| `render/graph`、`render/graphlink` | 图谱布局（纯函数）；`graphlink` 在包初始化时把它接到 `linkindex.Layout`（服务端 `internal/app` 已空导入，`/api/graph` 返回 `laid_out: true`） |
+| `render/code` | 代码着色 |
+| `render/markdown` | 智能体回复的 Markdown → 原生渲染块（口径同网页版 `lib/markdown.ts`：breaks、linkify、允许 `lemon:` 与站内链接） |
+| `render/raster` | Scene → 位图（PNG）：图标位图、调试导出、金样人工检查 |
+| `render/icons` | 图标集（生成器读 `lemon-note-console/src/components/icons/icons.ts`，`go generate`） |
+| `render/golden` | 金样测试工具（`go test ./internal/render/... -update` 重新生成） |
+
+接线（模块 C）：`render.Methods()` 的键就是 RPC 方法名，值处理 params 返回结果（按 JSON 编码作为 `r`）；`core.hello` / `core.set_theme` 时调 `render.SetEnv(theme, metrics)`，外观里换强调色时调 `render.SetAccent`。错误是 `*render.Error{Code, Message, Extra}`：`bad_request`（参数不对）、`render_failed`（渲染代码意外，`extra.stack` 带前 4 KB 调用栈，核心不崩溃）、`canceled`。所有方法都是纯计算，可以并发调用。
 
 ### 12.2 文案、图标、颜色
 
 - 文案：`internal/desktop/strings/{desktop,macos,windows,linux}.{zh-CN,en}.json`，做法同 Lemi §8.1（公共键放 desktop，平台专属放各自文件，生成器检查键齐全）。网页版已有的界面文案（`lemon-note-console/src/i18n`）是用词基准：同一个概念三端与网页版用同一个词。
-- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。
-- 颜色：`core.palette {theme, accent}` 返回 §14.3 的全部令牌（浅 / 深两套 × 7 种强调色）。
+- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。`render.Methods()` 里的 `core.icons` 目前只含网页版 icons.ts 的图标，Lucide 子集与文件类型图标由模块 C 补进生成器的输入。
+- 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
+  - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
+  - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
+  - 代码着色 `syntax.keyword|string|number|comment|function|type|operator|punct`（§12.6），`syntax.comment_italic: true`；图表 `chart.series` 等与 Lemi 同名的语义键（`accent`、`text_secondary`、`bg_alt`、`selection`…），从 lemi-desktop 复制来的代码直接可用。
 
 ### 12.3 方法清单
 
+缺省值：`theme` 不给时用 `SetEnv` 记下的；`accent` 同理。返回里的 `scene` 都是 §12.4 的绘制指令，`scene.bg` 为空（透明，界面画在自己的底色上），`w`/`h` 是自然大小（界面放不下时自己整体缩放）。
+
 | 方法 | 参数 | 返回 |
 |---|---|---|
-| `render.mermaid` | `{code, theme, width?}` | Scene（流程图、时序图、类图、状态图、ER、甘特、饼图、旅程、思维导图、时间线、象限、git 图；Lemi 已有的直接用，缺的补齐；无法渲染时返回 `{error: {line, message}}`） |
-| `render.graphviz` | `{code, engine: dot\|neato\|circo\|twopi\|fdp, theme}` | Scene（dot 语言解析 + 分层布局复用 mermaid 的布局器；其余引擎用力导向 / 环形 / 放射布局） |
-| `render.math` | `{latex, display: bool, size, color, theme}` | Scene（§12.5） |
-| `render.chart` | `{data（spec §8.4）, ws?, theme, width, height}` | Scene；数据源是数据库时核心先经引擎 `/api/charts/query` 取数 |
-| `render.mindmap` | `{data, layout: "logical"\|"mind"\|"org"\|"tree", theme, selected?, collapsed?}` | `{scene, nodes: [{id, x, y, w, h, editable_text_rect}], links}`：界面按节点框做命中、原生文本框改字；增删拖拽调用 `mindmap.edit` |
-| `mindmap.edit` | `{data, op: add_child\|add_sibling\|delete\|move\|set_text\|set_style\|toggle_collapse\|set_note, args}` | `{data}` |
-| `render.whiteboard` | `{data, theme, viewport: {x, y, zoom, w, h}, selected?: [id], editing?: id}` | Scene（§12.7） |
-| `whiteboard.edit` / `whiteboard.hit` | §12.7 | |
-| `render.graph` | 见 §12.9 | |
-| `render.icon_bitmap` | `{name, size, color, scale}` | PNG（托盘、Dock 菜单等只能用位图的地方） |
-| `code.tokens` | `{lang, text}` | `{tokens}`（§12.6） |
-| `md.parse` / `md.render` | | §4.2 |
+| `render.mermaid` | `{code, theme?, width?（= max_width）}` | `{scene, w, h, error?: {line, message}}`。流程图、时序图、类图、状态图、ER、甘特、饼图、旅程、思维导图、时间线、象限、git 图，另有 xy 图、桑基图、块图、需求图；C4、kanban、architecture 等返回「不支持的图类型」。语法错误时 scene 画出错误信息 |
+| `render.graphviz` | `{code, engine?: dot\|neato\|fdp\|circo\|twopi, theme?, width?}` | `{scene, w, h, error?: {line, message}}`；图里的 `layout=` 属性优先于 engine |
+| `render.math` | `{latex, display, size?（1 em 的像素，缺省 16）, color?, theme?}` | `{scene, w, h, baseline, width, height, depth, left, error?: {pos, message}}`（§12.5） |
+| `render.chart` | `{data（spec §8.4 块数据）, option?, theme?, width?, height?, state?, camera?}` | `{scene}`。数据来源是数据库时核心先经引擎 `POST /api/charts/query`（带 data）取到 `option` 再传进来；没传 option 时回 `bad_request`。静态来源用 `data.source.option`，`data.title` 按网页版 ChartView 的写法补成居中标题。也接受 Lemi 的 `chart` 对象。缺省 640 × 320；`state` / `camera` 同 Lemi §8.5 |
+| `render.chart_svg` | 同上 | `{svg}`（导出用，带主题底色） |
+| `render.mindmap` | `{data, layout?: logical\|mind\|org\|tree, theme?, selected?: id \| [id], collapsed?: [id]}` | `{scene, nodes, links, layout}`（§12.8） |
+| `mindmap.edit` | `{data, op, args}` | `{data, selected?}`（§12.8） |
+| `render.whiteboard` | `{data, theme?, viewport?: {x, y, zoom, w, h}, selected?: [id], editing?: id}` | `{scene, w, h}`（§12.7） |
+| `whiteboard.hit` | `{data, x, y, tolerance?, selected?, zoom?, include_locked?}` | `{id, handle?}`（§12.7） |
+| `whiteboard.edit` | `{data, op, args}` | `{data, changed: [id]}`（§12.7） |
+| `render.graph` | `{nodes: [{id, r?}], edges: [{a, b}], pinned?: {id: [x, y]}, prev?: {id: [x, y]}, iterations?}` | `{nodes: [{id, x, y, r}], bounds: [minX, minY, maxX, maxY]}`（§12.9，纯布局） |
+| `render.icon_bitmap` | `{name, size（逻辑像素）, color?, scale?}` | `{png: base64, w, h}`（像素）：托盘、Dock 菜单等只能用位图的地方 |
+| `render.scene_svg` | `{scene}` | `{svg}` |
+| `render.scene_png` | `{scene, scale?, bg?}` | `{png: base64, w, h}`：调试导出（文字用核心所在机器的系统字体，只求大致像） |
+| `render.markdown` | `{text, tokens?: true}` | `{blocks}`：智能体回复的原生渲染（块结构同 Lemi §8.7，去掉了 Lemi 的 `lemi` 引用块；代码块带 `code.tokens` 的着色；单个换行就是 `br`） |
+| `code.tokens` | `{lang, text}` | `{tokens: [[开始, 长度, 类别]], lang}`（§12.6；`lang` 是网页版认的规范名，不认识为空串） |
+| `core.icons` / `core.palette` | §12.2 | |
+| `selftest.samples` | `{}` | 每类重内容的代表性输入（charts、mermaid、markdown、math、graphviz、mindmap、whiteboard），`--selftest` 与各端「渲染样例」用 |
+| `md.parse` / `md.render` | | §4.2（模块 C / I） |
 
-- 所有 `render.*` 结果按输入哈希缓存在核心（LRU 64 MB）与客户端缓存目录 `render/`（LRU 256 MB）；界面收到 Scene 后自己也只保留可见区域的（§14.8）。
+- 缓存：`render.*`（除 `scene_svg` / `scene_png`）与 `code.tokens` 的结果按「方法名 + 原始参数 + 生效的主题、强调色、字体度量」的 SHA-256 缓存编码好的 JSON，LRU 总量 64 MB、单条超过 8 MB 不缓存；出错不缓存；`SetEnv` 换了字体度量时整体清空。客户端缓存目录 `render/`（LRU 256 MB）由核心另做；界面收到 Scene 后只保留可见区域的（§14.8）。
 
 ### 12.4 绘制指令扩展
 
-在 Lemi Scene 的基础上增加：`{"k":"path", "d":"SVG 路径", "fill", "stroke", "sw", "dash", "rough": {seed, roughness}}`（白板手绘风：核心已把路径抖动好，界面照画，`rough` 只是标记）；`{"k":"image", "src":"file:<附件 id>" | "data:…", x, y, w, h, "clip"?}`；`{"k":"glyph", "font": "math", "cp": 码点, x, y, size}`（公式字形，§12.5）。三端都要支持这三种。
+在 Lemi Scene（§8.4）的基础上增加下列字段与元素类型。**写法与 Lemi 一致**：元素类型在 `t` 字段（契约早先写的 `k` 作废），路径 `d` 是命令数组 `[["M",x,y],["L",x,y],["Q",x1,y1,x,y],["C",x1,y1,x2,y2,x,y],["Z"]]`（不是 SVG 路径字符串，三端不需要 SVG 解析器）；数值两位小数；缺省值省略。三端都要支持：
+
+| 位置 | 字段 | 含义 |
+|---|---|---|
+| `path` | `rule?: "evenodd"` | 填充规则，缺省 nonzero（**WPF 的 PathGeometry 默认 EvenOdd，要显式设 Nonzero**） |
+| `path` | `rough?: {seed, roughness}` | 白板手绘风标记：核心已把路径抖动好，界面照常画，只是标记（可用于调试或导出时识别） |
+| `text` | `italic?: true`、`deco?: "underline"\|"line-through"`、`lh?`（行高，逻辑像素） | 斜体、装饰线、显式行高（多行时每行占 lh，基线规则同 Lemi，只是行高换成 lh）。`font` 新增取值 `hand`（白板手写体；界面没有 Excalifont / Virgil 时用无衬线体） |
+| `group` | `clip_r?` | 裁剪矩形的圆角 |
+| 新元素 `image` | `{t:"image", src, x, y, w, h, crop?: [x, y, w, h], clip?: [x, y, w, h], r?, opacity?, rot?, flip_x?, flip_y?}` | 把图片缩放画进 (x, y, w, h)。`src`：`file:<附件 id>`（界面经 `api.download` 取到本机路径后解码）、`data:image/…;base64,…`、`https://…`（按需加载，加载前画浅灰占位）。`crop` 是原图上的取景框（原图像素）；`r` 圆角；`rot` 绕图片中心旋转（度，顺时针）、`flip_x` / `flip_y` 绕中心翻转（先翻转后旋转）；`clip` 与 `r` 在图片自身（旋转前）的坐标里。按显示尺寸解码（§14.8） |
+| 新元素 `glyph` | `{t:"glyph", g, x, y, size, fill}` | 公式字形：画场景级字形表 `scene.glyphs[g]`，先缩放 size/1000、再平移到 (x, y)（基线左端），用 fill 非零环绕填充 |
+| 场景 | `glyphs?: {名字: 路径命令}` | 本场景用到的字形轮廓，单位千分之一 em，原点在基线左端，y 向下；名字形如 `Main-Regular:61`。界面按场景缓存成系统路径，同一字形多次出现只建一次 |
+
+命中测试：`image` 按矩形，`glyph` 按基线上 0.8 em、下 0.2 em 的方框。
 
 ### 12.5 公式
 
-- 核心实现 TeX 数学排版子集（`internal/render/math`）：KaTeX 支持的常用命令——上下标、分式 `\frac` `\dfrac` `\tfrac`、根号、`\sum` `\int` `\prod` `\lim` 等大型运算符与上下限、括号自动伸缩 `\left` `\right`、矩阵与 `cases` `aligned` `array`、希腊字母与常用符号、`\text` `\mathrm` `\mathbf` `\mathbb` `\mathcal`、重音 `\hat` `\bar` `\vec` `\dot`、`\overline` `\underbrace` 等、颜色 `\color`。不认识的命令以红色原文显示，不报错。
-- 字体：内嵌开源数学字体（Latin Modern Math 或 STIX Two Math，OFL 许可）的字形轮廓到核心（`go:embed`，只取用到的字形子集），Scene 里直接输出路径（`k: path`），三端不需要装字体。正文字母用 TeX 斜体轮廓，中文 `\text{}` 用系统字体（输出 `k: text`）。
-- 测试：与 KaTeX 渲染结果对比尺寸（允许 5% 误差）的金样例 ≥ 100 条。
+- `render/tex` 是 KaTeX 0.16.47（与网页版同版本）排版算法的 Go 移植：解析（含宏展开 `\def` `\newcommand` 等）→ 排版树 → 按 katex.css 的规则摆放成 Scene。覆盖：KaTeX 认得的 976 个命令里只缺 `\includegraphics`（保持红色）；38 个环境里只缺 `CD`（交换图，报「没有这个环境」）。不认识的命令只把该命令画成红色原文，其余照常排；真正的语法错误（括号不配对等）返回 `error: {pos, message}`，同时整条原文用危险色画出来。
+- 字体：**改用 KaTeX 自带字体**（SIL OFL 1.1，契约原写 Latin Modern Math / STIX Two Math）：与网页版 KaTeX 同一套字形与度量，尺寸对齐最准。生成器 `tex/gen.go`（`//go:build ignore`）从 KaTeX 发行包抽出度量表（`zdata.go`）与度量表里出现的全部字形轮廓（`glyphs.bin`，压缩后约 240 KB，`go:embed`，首次用到时解压一次）。字形按 §12.4 的 `glyph` 元素 + 场景字形表输出；分数线等用 `rect`，根号、伸缩括号、宽重音等用 `path`（KaTeX 的 SVG 几何）。KaTeX 字体里没有的字符（`\text{中文}` 等）输出 `text`（无衬线体，宽度按界面字体度量）。许可证见 `tex/OFL.txt`、`tex/LICENSE-KaTeX.txt`。
+- 返回：`w`/`h` 是场景大小（KaTeX 盒子与实际墨迹的并集，积分号、斜体伸出盒子的部分不会被裁），`baseline` 是基线到场景上边的距离（行内公式按它与正文基线对齐），`width`/`height`/`depth` 是 KaTeX 盒子（像素），`left` 是盒子左边在场景里的横坐标。`size` 是 1 em 的像素数：网页版 KaTeX 的 `.katex` 字号是正文的 1.21 倍，界面要与网页版一样大就传 正文字号 × 1.21。
+- `\tag` 编号：核心不知道容器宽度，编号排在公式右边隔 2 em，包成 `id: "tag"` 的 group；界面要贴容器右边时单独平移这个 group。环境外的 `\\` 排成多行（块级居中、行内左对齐）。
+- 保护：输入上限 100 KB、分组嵌套 120 层、宏展开 2 万次、单条 2 秒超时。性能：普通公式约 0.1 ms。
+- 测试：与 KaTeX 对比宽、高、深（参考数据由 `scripts/render-math-ref` 用 node 跑 katex 生成，提交在 `tex/testdata/katex_ref.json`；高、深直接取 KaTeX，宽按 katex.css 规则模拟）的 364 条全部在 5% 内；25 条 SVG 金样。
 
 ### 12.6 代码着色
 
-- 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别映射到 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，颜色在调色板里（与网页版 hljs 配色一致）。偏移是 UTF-16。语言名别名表与网页版 lowlight 一致。
+- `render/code` 用 `github.com/alecthomas/chroma/v2` 的词法器（纯 Go），类别 8 类：`keyword`、`string`、`number`、`comment`、`function`、`type`、`operator`、`punct`，偏移与长度都是 UTF-16 码元，只返回着色的片段（按位置排列、相邻同类合并、不含首尾空白）。颜色在调色板 `syntax.*`。
+- 归类以网页版 hljs 配色为准：hljs 的 keyword / literal / type 同色 → `keyword`；title / function / section / 标签名 → `function`；built_in / variable 与类名、类型关键字 → `type`；string、属性名、JSON / YAML 的键、diff 新增行 → `string`；number 与预处理（hljs meta）→ `number`；comment → `comment`。
+- 语言名：先按网页版 lowlight common 集合（37 种）的名字与别名表认（例如 `js` `ts` `golang` `c#` `yml` `toml` `html` `svg`），认出来的就是网页版会着色的语言；网页版不认识的名字再交给 chroma 自己的表（原生端多着色一些语言，例如 dockerfile，网页版显示为纯文本）；`text` / `plaintext` 与不认识的不着色。超过 512 KB 的代码不着色。
 
 ### 12.7 白板
 
-- 数据就是 spec §8.3 的 Excalidraw 数据。核心负责：渲染（矩形、椭圆、菱形、箭头含绑定与弯折、线、自由绘制、文字、图片、框架；手绘风 roughjs 算法移植到 Go，种子取元素 `seed`，三端结果一致）、命中测试 `whiteboard.hit {data, x, y, tolerance}` → `{id, handle?}`、编辑 `whiteboard.edit {data, op, args}`（新建元素、移动、缩放、旋转、改样式、改文字、连线绑定、对齐分布、层级、编组、删除、复制）→ `{data, changed: [id]}`。
+- 数据就是 spec §8.3 的 Excalidraw 数据，核心负责渲染、命中、编辑；roughjs 4.6.6 生成器（含它依赖的 path-data-parser、points-on-curve、points-on-path、hachure-fill）与 perfect-freehand 移植到 Go（`render/rough`、`whiteboard/freehand.go`），种子取元素 `seed`，与原版逐点一致（三角函数用 fdlibm 移植，避开平台差异），三端结果一致。
+- 渲染：rectangle、diamond、ellipse（含圆角）、arrow（直线 / 曲线 / 折线 elbowed，全部箭头样式）、line（含闭合填充）、freedraw、text（含容器内文字与连线标签）、image（`files[fileId].dataURL`；`lemon://file/<id>` 转成 `file:<id>`；crop、翻转、旋转）、frame / magicframe（名字标签、圆角裁剪子元素）、embeddable / iframe（占位框加网址）；描边样式、粗细、roughness、opacity、angle、填充 hachure / cross-hatch / solid / zigzag / dots 等，参数照 Excalidraw 的 generateRoughOptions。深色主题按 Excalidraw 的画布滤镜 invert(93%) hue-rotate(180deg) 换算颜色（图片不换）。`viewport` 给了时场景为 w × h，只输出与视口相交的元素（坐标已换算到屏幕）；不给时画全部（缩略图），场景 = 内容外框 + 16 边距。`selected` 画选中框、8 个缩放点与旋转点（线 / 箭头画各点），多选另画虚线公共框；`editing` 的文字不画（界面在那里放原生文本框，指向容器时容器里的文字也不画）。
+- `whiteboard.hit {data, x, y, tolerance?, selected?, zoom?, include_locked?}`（画布坐标）→ `{id, handle?}`：先查选中元素的控制点（`n s e w ne nw se sw rotation`，线的 `start` `end` `point:<i>`），再按 z 序从上往下查元素；`tolerance` 缺省 10/zoom；锁定的元素缺省不命中；容器里的文字、连线标签命中时返回容器 / 连线的 id；编组由界面按 groupIds 扩选。
+- `whiteboard.edit {data, op, args}` → `{data, changed}`（坐标为画布坐标，角度为弧度；ids 里给绑定文字等于给它的容器）：
+
+| op | args |
+|---|---|
+| `add` | `{type, x, y, w\|width, h\|height, points?, text?, containerId?, fileId?, elbowed?, pressures?, simulatePressure?, id?, 样式字段}`，文字自动算宽高 |
+| `move` | `{ids, dx, dy}`，绑定文字、框架里的元素、连线端点跟着动 |
+| `resize` | `{id, handle, x, y, keepRatio?}`（把控制点拖到 (x, y)）或 `{id, x, y, w, h}`；多个 ids 时按公共外框等比缩放 |
+| `rotate` | `{ids, angle, cx?, cy?, absolute?}` |
+| `style` | `{ids, strokeColor, backgroundColor, fillStyle, strokeWidth, strokeStyle, roughness, opacity, roundness("round"\|"sharp"\|null), fontSize, fontFamily, textAlign, verticalAlign, lineHeight, startArrowhead, endArrowhead, arrowType(sharp\|round\|elbow), link, locked, name, angle, frameId, groupIds}` |
+| `text` | `{id, text}`：容器或连线没有文字时新建，空文字删除文字元素 |
+| `bind` | `{id, start?, end?}`（元素 id 或 null），端点吸到图形边上留 5 |
+| `align` | `{ids, align: left\|center\|right\|top\|middle\|bottom}` |
+| `distribute` | `{ids, direction: horizontal\|vertical}` |
+| `order` | `{ids, order: front\|back\|forward\|backward}` |
+| `group` / `ungroup` | `{ids}` |
+| `delete` | `{ids, hard?}`：缺省软删除（isDeleted），容器连带文字、框架连带其中元素，连线解绑 |
+| `duplicate` | `{ids, dx?, dy?}`（缺省偏移 10） |
+
+  每次改动 version + 1、versionNonce 换新、updated 记毫秒；appState、files 与元素里不认识的字段原样保留；有分数索引 `index` 时保持递增（`internal/fracidx`）。
 - 界面负责：画布平移缩放（视口变化只重新请求 Scene，限频 60 fps，核心按视口裁剪）、工具栏（与 Excalidraw 同样的工具集合与快捷键：V 选择、R 矩形、D 菱形、O 椭圆、A 箭头、L 线、P 画笔、T 文字、I 图片、E 橡皮）、拖动时的临时外框用原生绘制即时跟手，松手再提交 `whiteboard.edit`。
-- 白板块在页面里显示为缩略图（Scene），点击进入全屏编辑。
+- 白板块在页面里显示为缩略图（不带 viewport 的 Scene），点击进入全屏编辑。
+- 与 Excalidraw 已知差异：连线标签下垫画布底色（Excalidraw 用遮罩挖掉线段）；编辑时文字按度量估宽（网页版加载时会按真实字体重算）；dots 填充用元素种子（原版每次随机）；绑定吸附不做焦点计算，肘形箭头只走简单三段直角线；没画链接小图标、协作者选中色、绑定高亮。
 
 ### 12.8 思维导图
 
-- 布局与渲染在核心（逻辑结构图、思维导图（左右分布）、组织结构图、目录树四种，与网页版 simple-mind-map 的四种布局对应），界面负责命中、原生文本框改字、键盘操作（Tab 子节点、回车同级、Delete 删除、方向键移动选中、空格编辑、拖动改父节点）。
+- `render/mindmap`：布局与渲染在核心，四种布局与网页版 simple-mind-map 对应：`logical` = logicalStructure（向右展开）、`mind` = mindMap（根的孩子前一半在右、后一半在左）、`org` = organizationStructure（向下展开）、`tree` = catalogOrganization（目录组织图：二级横排、更深的竖排缩进）；`layout` 参数也认 simple-mind-map 的名字，不给时取数据里的 layout。尺寸、间距、配色取 simple-mind-map 的 default 主题（深色取网页版 MindmapView.vue 覆盖的那组颜色），连线是带 5 像素圆角的折线；文字超过 500 自动折行。节点 `style` 里的 simple-mind-map 字段生效：fillColor、color、borderColor、borderWidth、borderRadius、borderDasharray、fontSize、fontWeight、fontStyle、textDecoration、lineColor、lineWidth、lineDasharray；有备注的节点带备注图标与悬停提示。
+- `render.mindmap` 返回 `{scene, nodes: [{id, x, y, w, h, editable_text_rect: [x, y, w, h], depth, parent, children, side?, toggle?: [x, y, w, h]}], links: [{from, to}], layout}`：界面按节点框命中、在 editable_text_rect 放原生文本框改字；`toggle` 是展开 / 折叠按钮的位置（有孩子的节点才有；折叠时场景里画出带子孙数的圆钮并挂 `toggle_node` 动作，展开时由界面悬停才画）；`selected` 的节点画强调色选中框；`collapsed` 是界面临时折叠的 id（与数据里的 `collapsed` 合并）。场景里 `__links` group 是全部连线，每个节点一个 `id` = 节点 id 的 group。
+- 没有 id 的节点（例如 Markdown 解析出来的）按位置给路径 id `p:0/1/2`（从根数第几个孩子），`mindmap.edit` 同样认；任何一次编辑后所有节点都补上真 id（26 位 ULID）。
+- `mindmap.edit {data, op, args}` → `{data, selected?}`（selected 是编辑后建议选中的节点）：
+
+| op | args |
+|---|---|
+| `add_child` | `{id, text?, index?}`（缺省末尾，父节点自动展开） |
+| `add_sibling` | `{id, text?, before?}`（根不能加兄弟） |
+| `add_parent` | `{id, text?}` |
+| `delete` | `{ids}` 或 `{id}`（根不能删；selected 依次取后一个兄弟、前一个兄弟、父节点） |
+| `move` | `{id, parent, index?}`（不能挪进自己的子树） |
+| `set_text` | `{id, text}` |
+| `set_style` | `{ids, style: {键: 值\|null}}`（null 删除该键） |
+| `toggle_collapse` | `{id, collapsed?}`（缺省取反） |
+| `set_note` | `{id, note}`（空串删除） |
+| `set_layout` | `{layout}`（写回 simple-mind-map 的名字） |
+
+- 界面负责命中、原生文本框改字、键盘操作（Tab 子节点、回车同级、Delete 删除、方向键移动选中、空格编辑、拖动改父节点）。
 
 ### 12.9 图谱
 
-- `graph.get {ws, scope, page_id?, depth?, filters: {tags?, folders?, show_orphans, show_attachments, show_tags, show_unresolved}, size: {w, h}}` → `{nodes: [{id, title, kind: page|tag|file|unresolved, x, y, r, color}], edges: [{a, b}], bounds}`：核心从链接索引（§13.2）取图，力导向布局（Barnes–Hut，节点超过 2000 时先粗化），给出最终坐标与节点大小（按连接数）。
+- 布局纯函数 `render/graph.Layout(nodes, edges, options)`：d3-force 口径的力导向（连线弹簧距离 40 + 两端半径、Barnes–Hut 多体斥力 θ = 0.9、向心力、碰撞），结果确定（同样输入同样坐标）。节点超过 2000 时先按边匹配两两合并粗化，排好粗图再逐级展开细化（5000 节点约 1.4 秒）。`pinned` 的节点不动、其余围绕它们排；`prev` 给上次位置时增量重排（只小步调整，不整体平移）。没有固定节点与初值时重心在原点。节点半径缺省 4 + 2√度数（与 linkindex 一致）。
+- 服务端 `/api/graph`：`render/graphlink` 包初始化时设置 `linkindex.Layout`（`internal/app` 空导入），网页版、核心、服务端用同一个布局结果。
+- `graph.get {ws, scope, page_id?, depth?, filters: {tags?, folders?, show_orphans, show_attachments, show_tags, show_unresolved}, size: {w, h}, pinned?}` → `{nodes: [{id, title, kind: page|tag|file|unresolved, x, y, r, color}], edges: [{a, b}], bounds}`：核心（模块 C）从链接索引（§13.2）取图后调 `graph.Layout`；节点颜色由核心按 kind 取调色板。坐标是布局空间的原始坐标（不按 size 缩放，`bounds` 给外框，界面自己适配视口），这样 `pinned` 带回来的坐标前后一致。
 - 界面原生绘制、平移缩放、悬停高亮邻居、点击打开页面、拖动节点（本地移动，松手后 `graph.get` 带 `pinned: {id: [x, y]}` 重新布局）。全库图谱是一个标签页，局部图谱在右侧面板。
+
+### 12.10 测试与金样
+
+- `go test ./internal/render/...`：金样（`-update` 重新生成，数值允许 ±0.02）——图表 47（含 3 个深色）、Mermaid 77（含 14 个深色）、Graphviz 37（含 5 个深色）、公式 25 + 364 条 KaTeX 尺寸对比、白板 24（含深色）+ roughjs 64 条逐点比对 + perfect-freehand 7 条、思维导图 12（含 3 个深色）、图谱布局 10、代码着色 14 种语言、图标 1、Markdown 5；入口的方法表、调色板全部令牌、缓存、错误、并发测试。
+- 位图：`render/raster` 把 Scene 画成 PNG（纯 Go），是三端原生绘制的参考实现（坐标、线宽、圆角、虚线、文字基线口径一致，不追求与各平台像素一致）。
 
 ## 13. Obsidian 功能（本地仓库、云端工作区、网页版都有）
 
@@ -1062,7 +1158,7 @@ lemon-note/
     internal/sync/                        服务端同步接口 + 客户端同步引擎（client 子包）
     internal/editcore/                    编辑语义
     internal/linkindex/                   链接、标签索引、图谱数据
-    internal/render/                      公共引擎（自 Lemi 复制并扩展：math、graphviz、whiteboard、mindmap、graph、code）
+    internal/render/                      公共引擎（自 Lemi 复制并扩展：tex（公式）、graphviz、whiteboard、rough、mindmap、graph、code、raster）
   lemon-note-desktop/
     macos/  windows/  linux/  scripts/    三端界面与打包脚本（结构同 lemi-desktop）
   .github/workflows/build.yml             增加三端客户端构建与打包
