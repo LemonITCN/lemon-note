@@ -10,7 +10,7 @@ func TestMomentFormat(t *testing.T) {
 	for layout, want := range map[string]string{
 		"YYYY-MM-DD":           "2026-12-03",
 		"YYYY年M月D日 dddd":       "2026年12月3日 星期四",
-		"[第]W[周] ddd HH:mm":     "第49周 周四 09:05",
+		"[第]W[周] ddd HH:mm":    "第49周 周四 09:05",
 		"YY/MMM/Do A h:mm:ss":  "26/12月/3日 上午 9:05:07",
 		"[Week] ww, Q[Q] DDDD": "Week 49, 4Q 337",
 	} {
