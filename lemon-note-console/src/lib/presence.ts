@@ -53,6 +53,11 @@ export class PagePresence {
   constructor(readonly pageId: string, me: { id: string; name: string }) {
     this.last = { block: '', anchor: 0, head: 0, color: colorFor(me.id), name: me.name }
     this.offs.push(realtime.on('presence', (d: any) => this.onMessage(d)))
+    // 服务器在我第一次发某页面的在线状态时回一份「已经在这个页面上的人」
+    this.offs.push(realtime.on('presence.list', (d: any) => {
+      if (!d || (d.page ?? d.page_id) !== this.pageId) return
+      for (const p of d.peers || []) this.onMessage({ ...p, page: this.pageId }, true)
+    }))
     this.offs.push(realtime.on('open', () => this.sendNow()))
     this.offs.push(realtime.on('close', () => { this.peers.clear(); this.emit() }))
     this.beat = window.setInterval(() => this.sendNow(), HEARTBEAT)
@@ -80,7 +85,7 @@ export class PagePresence {
     realtime.send('presence', { page: this.pageId, state: this.last })
   }
 
-  private onMessage(d: any) {
+  private onMessage(d: any, fromList = false) {
     if (!d || (d.page ?? d.page_id) !== this.pageId) return
     const conn = d.conn ?? d.conn_id ?? ''
     if (!conn) return
@@ -91,10 +96,13 @@ export class PagePresence {
     }
     const old = this.peers.get(conn)
     const moved = !old?.state || old.state.block !== state.block || old.state.head !== state.head || old.state.anchor !== state.anchor
-    const user = d.user ?? d.user_id ?? ''
-    this.peers.set(conn, { conn, user, name: state.name || d.name || '', color: state.color || colorFor(user || conn), state, at: Date.now(), movedAt: moved ? Date.now() : (old?.movedAt ?? Date.now()) })
+    // user 可能是 id 字符串，也可能是 {id, name, …}
+    const u = d.user ?? d.user_id ?? ''
+    const user = typeof u === 'string' ? u : u?.id || ''
+    const uname = typeof u === 'object' && u ? u.name || u.username || '' : ''
+    this.peers.set(conn, { conn, user, name: state.name || uname || d.name || '', color: state.color || colorFor(user || conn), state, at: Date.now(), movedAt: moved ? Date.now() : (old?.movedAt ?? Date.now()) })
     // 新来的人还不知道我在：马上回一次，不用等心跳
-    if (!old) window.setTimeout(() => this.sendNow(), 50 + Math.random() * 200)
+    if (!old && !fromList) window.setTimeout(() => this.sendNow(), 50 + Math.random() * 200)
     this.emit()
   }
 

@@ -221,7 +221,7 @@ export interface LooseFile { id: string; page_id: string; name: string; size: nu
 // ---------- 设备令牌 ----------
 export interface DeviceToken { id: string; name: string; created_at: number; last_used_at?: number; expires_at?: number; prefix?: string }
 export async function listDevices(): Promise<DeviceToken[]> {
-  const r = await api.get('/api/me/tokens')
-  return (r.tokens || []).filter((x: any) => x.kind === 'device')
+  const r = await api.get('/api/me/devices')
+  return r.devices || []
 }
-export async function revokeDevice(id: string) { return api.del(`/api/me/tokens/${id}`) }
+export async function revokeDevice(id: string) { return api.del(`/api/me/devices/${id}`) }
