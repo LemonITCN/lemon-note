@@ -33,7 +33,7 @@ async function revokeGrant(g: any) {
   try { await api.del(`/api/me/oauth-grants/${encodeURIComponent(g.client_id)}`); await loadGrants() } catch (e) { toast.error(errorText(e)) }
 }
 
-async function load() { try { list.value = (await api.get('/api/me/tokens')).tokens } catch {} }
+async function load() { try { list.value = ((await api.get('/api/me/tokens')).tokens || []).filter((x: any) => x.kind !== 'device') } catch {} }
 onMounted(() => { load(); loadGrants() })
 
 async function create() {

@@ -12,6 +12,7 @@ import { useToast } from '@/stores/toast'
 import { errorText } from '@/i18n'
 import { dragState, REF_MIME } from '@/lib/dnd'
 import { confirmDialog } from '@/lib/confirm'
+import LooseFileRow from './LooseFileRow.vue'
 
 const props = defineProps<{ page: PageMeta; depth: number; canEdit: boolean }>()
 const ws = useWorkspace()
@@ -22,12 +23,13 @@ const { t } = useI18n()
 const open = computed(() => ws.expanded.has(props.page.id))
 const kids = computed(() => (open.value ? ws.children(props.page.space_id, props.page.id) : []))
 const hasKids = computed(() => ws.hasChildren(props.page.id))
+const files = computed(() => (open.value ? ws.looseFiles.get(props.page.id) || [] : []))
 const active = computed(() => route.params.id === props.page.id)
 const dropPos = ref<'' | 'before' | 'inside' | 'after'>('')
 const menuOpen = ref(false)
 
 const menu = computed(() => [
-  { label: ws.isFavorite(props.page.id) ? t('page.unfavorite') : t('page.favorite'), icon: 'star', run: () => ws.setFavorite(props.page.id, !ws.isFavorite(props.page.id)) },
+  { label: ws.isFavorite(props.page.id) ? t('page.unfavorite') : t('page.favorite'), icon: ws.isFavorite(props.page.id) ? 'star-off' : 'star', run: () => ws.setFavorite(props.page.id, !ws.isFavorite(props.page.id)).catch((e) => toast.error(errorText(e))) },
   { label: t('page.copyLink'), icon: 'link', run: () => { navigator.clipboard?.writeText(`${location.origin}/p/${props.page.id}`); toast.success(t('common.copied')) } },
   ...(props.canEdit ? [
     { label: t('page.duplicate'), icon: 'duplicate', run: async () => { try { const m = await ws.duplicatePage(props.page.id); router.push(`/p/${m.id}`) } catch (e) { toast.error(errorText(e)) } } },
@@ -109,7 +111,8 @@ async function onDrop(e: DragEvent) {
     </div>
     <template v-if="open">
       <TreeNode v-for="c in kids" :key="c.id" :page="c" :depth="depth + 1" :can-edit="canEdit" />
-      <div v-if="!kids.length" class="no-kids" :style="{ paddingLeft: 26 + (depth + 1) * 14 + 'px' }">{{ $t('common.none') }}</div>
+      <LooseFileRow v-for="f in files" :key="f.id" :file="f" :depth="depth + 1" />
+      <div v-if="!kids.length && !files.length" class="no-kids" :style="{ paddingLeft: 26 + (depth + 1) * 14 + 'px' }">{{ $t('common.none') }}</div>
     </template>
   </div>
 </template>

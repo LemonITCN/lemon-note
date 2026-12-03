@@ -1,0 +1,71 @@
+{
+ "name": "列表项里的第二个空段落",
+ "desc": "",
+ "base": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "a"
+      ]
+     },
+     {
+      "type": "paragraph"
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    1,
+    0,
+    0,
+    "x"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    1,
+    1,
+    "b"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "ab"
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       "x"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

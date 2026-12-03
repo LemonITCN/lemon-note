@@ -1,0 +1,75 @@
+{
+ "name": "网页版按旧基准在段末回车",
+ "desc": "服务器上已有别人接在段末的字，新空段落排在这些字之后。",
+ "base": {
+  "type": "callout",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "a"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "s",
+   "snap": "v1"
+  },
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    1,
+    "b"
+   ]
+  },
+  {
+   "r": "a",
+   "push": true
+  },
+  {
+   "r": "s",
+   "json": {
+    "type": "callout",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "a"
+      ]
+     },
+     {
+      "type": "paragraph"
+     }
+    ]
+   },
+   "at": "v1"
+  }
+ ],
+ "expect": {
+  "type": "callout",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "ab"
+    ]
+   },
+   {
+    "type": "paragraph"
+   }
+  ]
+ }
+}

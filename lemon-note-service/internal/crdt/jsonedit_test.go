@@ -197,7 +197,7 @@ var colors = []string{"red", "blue", "gray_background", "green"}
 // mutateJSON 对整块 JSON 做一次随机结构或格式编辑；返回 false 表示这次没找到可做的编辑。
 func mutateJSON(rng *rand.Rand, root jn) bool {
 	leaves := collect(root)
-	switch rng.Intn(14) {
+	switch rng.Intn(17) {
 	case 0, 1, 2: // 格式
 		var cand []leafRef
 		for _, l := range leaves {
@@ -497,6 +497,33 @@ func mutateJSON(rng *rand.Rand, root jn) bool {
 		}
 		items = append(items[:at:at], append([]rItem{{node: nd}}, items[at:]...)...)
 		collapse(l.node, items)
+		return true
+	case 14, 15: // 在任意块上下文的任意位置插入无属性空段落
+		var cand []jn
+		for _, nr := range allNodes(root) {
+			switch typeOf(nr.node) {
+			case "callout", "column", "toggleBody", "blockquote", "tableCell", "tableHeader", "listItem", "taskItem", "syncedBlock":
+				cand = append(cand, nr.node)
+			}
+		}
+		if len(cand) == 0 {
+			return false
+		}
+		n := cand[rng.Intn(len(cand))]
+		c := kids(n)
+		at := rng.Intn(len(c) + 1)
+		if (typeOf(n) == "listItem" || typeOf(n) == "taskItem") && at == 0 {
+			at = 1
+		}
+		setKids(n, insertAt(c, at, jn{"type": "paragraph"}))
+		return true
+	case 16: // 清空一个文本叶子
+		if len(leaves) == 0 {
+			return false
+		}
+		l := leaves[rng.Intn(len(leaves))]
+		delete(l.node, "content")
+		delete(l.node, "attrs")
 		return true
 	default: // 文本属性（公式 / Mermaid）
 		for _, nr := range allNodes(root) {

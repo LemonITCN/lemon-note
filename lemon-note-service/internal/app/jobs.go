@@ -36,6 +36,13 @@ func init() {
 		_, err := s.Sync.GCTombstones(ctx, lnsync.TombstoneRetainDays*24*time.Hour)
 		return err
 	}})
+	RegisterJob(Job{Name: "compact-block-crdt", Interval: 7 * 24 * time.Hour, Run: func(ctx context.Context, s *Services) error {
+		if s.Sync == nil {
+			return nil
+		}
+		_, err := s.Sync.CompactBlocks(ctx, lnsync.TombstoneRetainDays*24*time.Hour)
+		return err
+	}})
 	RegisterJob(Job{Name: "prune-history", Interval: 12 * time.Hour, Run: func(ctx context.Context, s *Services) error {
 		days := s.Settings.System(ctx).HistoryRetainDays
 		return pruneHistory(ctx, s, time.Duration(days)*24*time.Hour)

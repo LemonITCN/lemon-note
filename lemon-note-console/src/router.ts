@@ -16,6 +16,9 @@ export const router = createRouter({
       children: [
         { path: '', name: 'home', component: () => import('./views/HomeView.vue') },
         { path: 'p/:id', name: 'page', component: () => import('./views/PageRoute.vue'), props: true },
+        { path: 'graph', name: 'graph', component: () => import('./views/GraphView.vue') },
+        { path: 'tags', name: 'tags', component: () => import('./views/TagView.vue') },
+        { path: 'tag/:tag(.*)', name: 'tag', component: () => import('./views/TagView.vue'), props: true },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },

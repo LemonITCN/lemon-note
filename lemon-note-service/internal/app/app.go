@@ -26,11 +26,13 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/comments"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/config"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/crypt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/daily"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/dbs"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/exporter"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/files"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/ids"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/importer"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/linkindex"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/mcpserver"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
@@ -119,6 +121,8 @@ type Services struct {
 	Backup   *engine.Engine
 	Importer *importer.Service
 	Sync     *lnsync.Service
+	Links    *linkindex.Index
+	Daily    *daily.Service
 	Web      *web.Server
 }
 
@@ -329,6 +333,13 @@ func (a *App) buildServices(ctx context.Context, inst *persist.Instance) (*Servi
 		return nil, fmt.Errorf("创建同步服务失败: %w", err)
 	}
 	svc.Web.AddMount(svc.Sync.Mount)
+	if svc.Links, err = linkindex.Open(ctx, st, cat, a.Log); err != nil {
+		return nil, fmt.Errorf("打开链接索引失败: %w", err)
+	}
+	svc.Web.AddMount(svc.Links.Mount)
+	svc.Tools.Links = svc.Links
+	svc.Daily = daily.New(st, cat, svc.Pages, set)
+	svc.Web.AddMount(svc.Daily.Mount)
 	svc.Web.MCP = mcpserver.Handler(svc.Tools, svc.Web.BearerAuth, func(r *http.Request) string { return a.publicBase(r) + "/.well-known/oauth-protected-resource" })
 	for _, e := range extensions {
 		if err := e(a, svc); err != nil {
@@ -357,6 +368,9 @@ func (s *Services) Close(ctx context.Context) error {
 	}
 	if s.Sync != nil {
 		s.Sync.Close()
+	}
+	if s.Links != nil {
+		s.Links.Close()
 	}
 	if s.Search != nil {
 		s.Search.Close()
@@ -409,6 +423,9 @@ func (a *App) Stop(ctx context.Context) error {
 		}
 		if svc.Sync != nil {
 			svc.Sync.Close()
+		}
+		if svc.Links != nil {
+			svc.Links.Close()
 		}
 		for _, fn := range stopHooks {
 			fn(svc)

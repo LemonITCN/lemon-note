@@ -1,0 +1,100 @@
+{
+ "name": "单元格里的空段落",
+ "desc": "",
+ "base": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       },
+       {
+        "type": "paragraph"
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph"
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    1,
+    0,
+    0,
+    "x"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    2,
+    0,
+    0,
+    "y"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "table",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "tableRow",
+    "content": [
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "a"
+        ]
+       },
+       {
+        "type": "paragraph",
+        "content": [
+         "x"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "tableCell",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "y"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -40,7 +40,14 @@ type tCont struct {
 	leaves []*tLeaf // 子孙叶子（文档顺序）
 	depth  int
 	key    eid
-	fresh  bool // 新建的容器
+	fresh  bool   // 新建的容器
+	kids   []tKid // 直接子节点（按顺序）
+}
+
+// tKid 是容器的一个直接子节点：叶子或容器。
+type tKid struct {
+	leaf *tLeaf
+	cont *tCont
 }
 
 type target struct {
@@ -51,12 +58,21 @@ type target struct {
 	rootLeaf  bool
 	leaves    []*tLeaf
 	conts     []*tCont // 先序
+	rootKids  []tKid   // 根是容器时的直接子节点
+}
+
+func (t *target) addKid(parent *tCont, k tKid) {
+	if parent == nil {
+		t.rootKids = append(t.rootKids, k)
+	} else {
+		parent.kids = append(parent.kids, k)
+	}
 }
 
 func flattenPM(n *pmNode) *target {
 	t := &target{rootType: n.Type}
 	ck := classify(n)
-	if ck == ckLeaf {
+	if ck == ckLeaf && !containerTypes[n.Type] { // 根是中间容器类型时（如空的引用型同步块）一律当容器根
 		t.rootLeaf = true
 		lf := t.leafOf(n, nil)
 		lf.isRoot = true
@@ -102,6 +118,7 @@ func (t *target) children(content []*pmNode, parent *tCont) {
 				ct.depth = parent.depth + 1
 			}
 			t.conts = append(t.conts, ct)
+			t.addKid(parent, tKid{cont: ct})
 			t.children(c.Content, ct)
 		}
 	}
@@ -140,6 +157,7 @@ func (t *target) leafOf(n *pmNode, parent *tCont) *tLeaf {
 		lf.toks = codeToks(n.Content, lf.toks)
 	}
 	t.leaves = append(t.leaves, lf)
+	t.addKid(parent, tKid{leaf: lf})
 	for p := parent; p != nil; p = p.parent {
 		p.leaves = append(p.leaves, lf)
 	}

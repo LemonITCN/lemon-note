@@ -73,7 +73,8 @@ func (s *Service) ApplyOps(ctx context.Context, actor, origin, pageID string, op
 // ApplyOpsTx 在事务里应用块操作。autoVersion 为真时按间隔自动存历史版本。
 func (s *Service) ApplyOpsTx(tx *store.Tx, actor, pageID string, ops []BlockOp, autoVersion bool) (*ApplyResult, error) {
 	var p model.Page
-	if err := tx.Get(&p, "SELECT * FROM pages WHERE id = ?", pageID); err != nil {
+	// 加行锁（MySQL / PostgreSQL）：同一页面的并发提交排队，块的合并总是基于最新状态
+	if err := tx.Get(&p, "SELECT * FROM pages WHERE id = ?"+tx.ForUpdate(), pageID); err != nil {
 		return nil, ErrNotFound
 	}
 	if p.GetFlags().Locked {
@@ -83,7 +84,7 @@ func (s *Service) ApplyOpsTx(tx *store.Tx, actor, pageID string, ops []BlockOp, 
 		return nil, errors.New("页面在回收站里，恢复后才能编辑")
 	}
 	var existing []model.Block
-	if err := tx.Select(&existing, "SELECT * FROM blocks WHERE page_id = ?", pageID); err != nil {
+	if err := tx.Select(&existing, "SELECT * FROM blocks WHERE page_id = ?"+tx.ForUpdate(), pageID); err != nil {
 		return nil, err
 	}
 	byID := make(map[string]model.Block, len(existing))
