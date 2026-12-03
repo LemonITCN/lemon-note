@@ -1,0 +1,13 @@
+digraph hash {
+  rankdir=LR
+  node [shape=record, height=.1]
+  table [label="<f0> |<f1> |<f2> |<f3> |<f4> ", height=2.5]
+  n1 [label="{<n> k1 | 甲 | <p> }"]
+  n2 [label="{<n> k2 | 乙 | <p> }"]
+  n3 [label="{<n> k3 | 丙 | <p> }"]
+  mr [shape=Mrecord, label="{Mrecord|{左|右}}", style=filled, fillcolor="#e6f4ff"]
+  table:f0 -> n1:n
+  table:f2 -> n2:n
+  n2:p -> n3:n
+  table:f4 -> mr
+}

@@ -1,0 +1,7 @@
+digraph {
+  layout=fdp
+  a -> b -> c -> a
+  d -> e
+  f
+  subgraph cluster_x { label="组"; style=filled; fillcolor="#f0f0f0"; g -> h; i }
+}

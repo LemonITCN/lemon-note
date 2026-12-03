@@ -1,0 +1,12 @@
+digraph 流程 {
+  label="审批流程示意";
+  labelloc=t;
+  node [shape=box, style="rounded,filled", fillcolor="#fff7e6", color="#d48806"];
+  开始 [shape=circle, fillcolor="#d9f7be", color="#389e0d"];
+  结束 [shape=doublecircle, fillcolor="#ffd8bf", color="#d4380d"];
+  开始 -> 提交申请 -> 部门经理审批;
+  部门经理审批 -> 财务审核 [label="金额大于一万元"];
+  部门经理审批 -> 结束 [label="驳回", color=red, fontcolor=red];
+  财务审核 -> 总经理签字 -> 结束;
+  财务审核 -> 提交申请 [label="退回修改", style=dashed];
+}
