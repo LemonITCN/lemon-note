@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	gosync "sync"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/web"
@@ -144,9 +145,11 @@ func (s *Service) handlePutBlob(w http.ResponseWriter, r *http.Request) error {
 	if total > maxSize {
 		return &web.APIError{Status: 413, Code: "too_large", Message: fmt.Sprintf("附件不能超过 %d MB", maxSize>>20)}
 	}
-	s.uploadMu.Lock()
-	defer s.uploadMu.Unlock()
 	part := s.partPath(a.User.ID, sha)
+	// 同一个半截文件同一时间只让一个请求写；不同附件并发上传互不等待
+	mu := s.partLock(part)
+	mu.Lock()
+	defer mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(part), 0o700); err != nil {
 		return err
 	}
@@ -205,4 +208,10 @@ func (s *Service) handlePutBlob(w http.ResponseWriter, r *http.Request) error {
 		return &web.APIError{Status: 400, Code: "sha_mismatch", Message: "内容与哈希不一致，请重新上传"}
 	}
 	return web.OK(w, map[string]any{"ok": true, "complete": true})
+}
+
+// partLock 每个半截文件一把锁（用完不回收：数量与同时上传过的附件数相同，量很小）。
+func (s *Service) partLock(part string) *gosync.Mutex {
+	v, _ := s.uploadLocks.LoadOrStore(part, &gosync.Mutex{})
+	return v.(*gosync.Mutex)
 }

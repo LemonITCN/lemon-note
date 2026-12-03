@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/store"
@@ -32,6 +33,9 @@ type HostProgress struct {
 	Done  int    `json:"done"`
 	Total int    `json:"total"`
 	Phase string `json:"phase"`
+	// Bytes / BytesTotal 附件内容已上传与要上传的字节数（大附件上传期间外箱条数不动，靠它看出在前进）
+	Bytes      int64 `json:"bytes"`
+	BytesTotal int64 `json:"bytes_total"`
 }
 
 // 托管时按上级在前的顺序推送的表
@@ -224,6 +228,9 @@ func (s *Syncer) watchHost(hs hostState) {
 			}
 		}
 	})
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	var lastSent HostProgress
 	for {
 		var n int
 		_ = s.st.QueryRow(context.Background(), "SELECT count(*) FROM sync_dirty").Scan(&n)
@@ -231,14 +238,19 @@ func (s *Syncer) watchHost(hs hostState) {
 		if n == 0 {
 			hs.Phase = "done"
 			_, _ = s.st.Write(context.Background(), s.User().ID, func(tx *store.Tx) error { return putState(tx, keyHost, hs) })
-			s.emit("host.progress", HostProgress{Done: hs.Total, Total: hs.Total, Phase: "done"})
+			s.emit("host.progress", HostProgress{Done: hs.Total, Total: hs.Total, Phase: "done", Bytes: s.upDone.Load(), BytesTotal: s.upTotal.Load()})
 			return
 		}
-		s.emit("host.progress", HostProgress{Done: done, Total: hs.Total, Phase: "uploading"})
+		cur := HostProgress{Done: done, Total: hs.Total, Phase: "uploading", Bytes: s.upDone.Load(), BytesTotal: s.upTotal.Load()}
+		if cur != lastSent {
+			s.emit("host.progress", cur)
+			lastSent = cur
+		}
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-ch:
+		case <-tick.C: // 附件上传期间外箱条数不变：每秒报一次已传字节数
 		}
 	}
 }

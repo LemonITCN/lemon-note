@@ -314,3 +314,16 @@ func StartCore(t testing.TB, opts desktop.Options) (*Client, func() error) {
 	})
 	return c, wait
 }
+
+// EventsAfter 返回 seq 之后收到的全部事件（按收到的先后）。
+func (c *Client) EventsAfter(seq int) []Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []Event
+	for _, e := range c.events {
+		if e.Seq > seq {
+			out = append(out, e)
+		}
+	}
+	return out
+}
