@@ -24,7 +24,7 @@ export interface SyncHooks {
 }
 
 interface OpResult { id: string; version: number; seq?: number; data?: any; conflict?: boolean; deleted?: boolean }
-interface PutOp { op: 'put'; id: string; type: string; data: any; position: string; base_version: number; base_seq: number; _json: string }
+interface PutOp { op: 'put'; id: string; type: string; data: any; position: string; base_version: number; base_seq: number; base_data?: any; _json: string }
 interface DelOp { op: 'del'; id: string; base_version: number; base_seq: number }
 
 export const REMOTE_META = 'lnRemote'
@@ -122,7 +122,8 @@ export class BlockSync {
       const k = this.known.get(id)
       if (k && k.json === cj && k.position === positions[i]) return
       if (this.stashed.has(id)) { this.pending = true; return } // 等合并结果换进来再提交，免得把别人的字当成删除
-      ops.push({ op: 'put', id, type: n.type.name, data: json, position: positions[i], base_version: k?.version || 0, base_seq: k?.seq || 0, _json: cj })
+      // 块还没有 CRDT（seq 为 0）时一并带上基准内容，服务器据此做三方合并
+      ops.push({ op: 'put', id, type: n.type.name, data: json, position: positions[i], base_version: k?.version || 0, base_seq: k?.seq || 0, ...(k && !k.seq ? { base_data: k.data } : {}), _json: cj })
     })
     for (const [id, k] of this.known) if (!present.has(id)) ops.push({ op: 'del', id, base_version: k.version, base_seq: k.seq })
     return ops
@@ -182,10 +183,10 @@ export class BlockSync {
       if (r.conflict) structural = true
       const merged = r.data ?? op.data
       const mj = r.data ? canonical(r.data) : op._json
-      this.known.set(r.id, { version: r.version, seq: r.seq ?? r.version, position: op.position, json: mj, data: merged })
+      this.known.set(r.id, { version: r.version, seq: r.seq ?? 0, position: op.position, json: mj, data: merged })
       // 同一块更早的远端改动已包含在服务器结果里
       const d = this.deferred.get(r.id)
-      if (d && d.op !== 'del' && (d.seq ?? 0) <= (r.seq ?? r.version)) this.deferred.delete(r.id)
+      if (d && d.op !== 'del' && (d.seq ?? 0) <= (r.seq ?? 0)) this.deferred.delete(r.id)
       if (d && d.op === 'del' && r.conflict) this.deferred.delete(r.id) // 别人删了、这里的提交又把它恢复了
       if (mj !== op._json) this.stashed.set(r.id, { sent: op.data, sentJson: op._json, merged })
     }
@@ -292,7 +293,7 @@ export class BlockSync {
         if (at) tr = tr.delete(at.pos, at.pos + at.node.nodeSize)
         tr = tr.insert(this.insertPoint(tr.doc, op.id, position), node)
       }
-      this.known.set(op.id, { version: op.version || 1, seq: op.seq ?? op.version ?? 1, position, json: canonical(op.data), data: op.data })
+      this.known.set(op.id, { version: op.version || 1, seq: op.seq ?? 0, position, json: canonical(op.data), data: op.data })
       changed = true
     }
     if (changed && placeholder) {
@@ -342,5 +343,5 @@ export class BlockSync {
 }
 
 function seqOf(b: BlockDoc): number {
-  return b.seq ?? b.version ?? 0
+  return b.seq ?? 0
 }
