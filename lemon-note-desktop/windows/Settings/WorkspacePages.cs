@@ -108,43 +108,57 @@ internal static class WorkspacePages
 
     // ================= 日记与模板（§13.6） =================
 
+    /// <summary>
+    /// 日记与模板设置（§15.1 最终口径，本地仓库与服务器同一套接口）：GET|PUT /api/daily/settings?space= {parent_id, format, template_id, open_on_start}、
+    /// GET|PUT /api/templates/settings?space= {parent_id, date_format, time_format}；响应包在 settings 里。上级页面与模板用页面选择器选，空表示空间根 / 不用模板。
+    /// </summary>
     public static FrameworkElement Daily(string ws, SettingsScope sc) => Loading(async () =>
     {
-        var w = LemonNote.Workspaces.Get(ws);
         var store = LemonNote.Workspaces.Store(ws);
-        JObj daily, templates;
-        Func<JObj, JObj, Task> save;
-        if (w?.IsVault == true && !w.Hosted)
+        var space = store.CurrentSpaceId;
+        var q = Json.O("space", space);
+        var dr = await Api.Get(ws, "/api/daily/settings", q);
+        var tr = await Api.Get(ws, "/api/templates/settings", q);
+        var daily = dr.Obj("settings") ?? dr;
+        var templates = tr.Obj("settings") ?? tr;
+        void SaveDaily() => Ui.Run(async () =>
         {
-            var r = await Core.Obj("vault.settings.get", Json.O("ws", ws));
-            var s = r.Obj("settings") ?? r;
-            daily = s.ObjOrEmpty("daily");
-            templates = s.ObjOrEmpty("templates");
-            save = async (d, t) => await Core.Call("vault.settings.set", Json.O("ws", ws, "daily", d, "templates", t));
-        }
-        else
-        {
-            var r = await Api.Get(ws, $"/api/spaces/{store.CurrentSpaceId}/settings");
-            daily = r.ObjOrEmpty("daily");
-            templates = r.ObjOrEmpty("templates");
-            save = async (d, t) => await Api.Put(ws, $"/api/spaces/{store.CurrentSpaceId}/settings", Json.O("daily", d, "templates", t));
-        }
-        void Save() => Ui.Run(async () =>
-        {
-            try { await save(daily, templates); }
+            try { await Api.Put(ws, "/api/daily/settings?space=" + Uri.EscapeDataString(space), daily); }
             catch (Exception e) { Toast.Error(e); }
         });
-        FrameworkElement Text(JObj o, string key, string def, string ph = "") => SK.Text(o.Str(key, def), v => { o[key] = v; Save(); }, ph, 240);
+        void SaveTemplates() => Ui.Run(async () =>
+        {
+            try { await Api.Put(ws, "/api/templates/settings?space=" + Uri.EscapeDataString(space), templates); }
+            catch (Exception e) { Toast.Error(e); }
+        });
+        FrameworkElement PageChoice(JObj o, string key, string emptyText, Action save)
+        {
+            var label = K.Text("", 13.5);
+            void Show()
+            {
+                var id = o.Str(key);
+                label.Text = id.Length == 0 ? emptyText : store.Page(id)?.DisplayTitle ?? id;
+            }
+            Show();
+            return K.Row(8, label, K.Link(L.T("win.dlg.change"), () =>
+            {
+                if (PagePicker.Pick(ws, L.T("win.dlg.change"), true) is not { } id) return;
+                o[key] = id;
+                Show();
+                save();
+            }));
+        }
+        FrameworkElement Text(JObj o, string key, string def, Action save) => SK.Text(o.Str(key, def), v => { o[key] = v; save(); }, def, 240);
         return K.Col(0,
             SK.Section(L.T("win.daily.title"), L.T("win.daily.tip"),
-                SK.Row(L.T("win.daily.folder"), Text(daily, "folder", "", L.T("win.daily.folderPh")), L.T("win.daily.folderTip")),
-                SK.Row(L.T("win.daily.format"), Text(daily, "format", "YYYY-MM-DD"), L.T("win.daily.formatTip")),
-                SK.Row(L.T("win.daily.template"), Text(daily, "template", "", L.T("win.daily.templatePh"))),
-                SK.Row(L.T("win.daily.openOnStart"), SK.Switch(daily.Bool("open_on_start"), v => { daily["open_on_start"] = v; Save(); }))),
+                SK.Row(L.T("win.daily.folder"), PageChoice(daily, "parent_id", L.T("io.spaceRoot"), SaveDaily), L.T("win.daily.folderTip")),
+                SK.Row(L.T("win.daily.format"), Text(daily, "format", "YYYY-MM-DD", SaveDaily), L.T("win.daily.formatTip")),
+                SK.Row(L.T("win.daily.template"), PageChoice(daily, "template_id", L.T("common.none"), SaveDaily)),
+                SK.Row(L.T("win.daily.openOnStart"), SK.Switch(daily.Bool("open_on_start"), v => { daily["open_on_start"] = v; SaveDaily(); }))),
             SK.Section(L.T("win.template.title"), L.T("win.template.tip"),
-                SK.Row(L.T("win.template.folder"), Text(templates, "folder", "", L.T("win.daily.folderPh"))),
-                SK.Row(L.T("win.template.dateFormat"), Text(templates, "date_format", "YYYY-MM-DD")),
-                SK.Row(L.T("win.template.timeFormat"), Text(templates, "time_format", "HH:mm"))));
+                SK.Row(L.T("win.template.folder"), PageChoice(templates, "parent_id", L.T("common.none"), SaveTemplates)),
+                SK.Row(L.T("win.template.dateFormat"), Text(templates, "date_format", "YYYY-MM-DD", SaveTemplates)),
+                SK.Row(L.T("win.template.timeFormat"), Text(templates, "time_format", "HH:mm", SaveTemplates))));
     });
 
     // ================= 智能体指令 =================

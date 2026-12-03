@@ -619,8 +619,7 @@ internal static class Popups
     {
         try
         {
-            await Api.Post(e.Ws, "/api/favorites", Json.O("kind", "block", "target", Json.O("page", e.PageId, "block", v.Id), "title", Leaves.ReadableText(v.Node)));
-            await Workspaces.Store(e.Ws).LoadSide();
+            await Workspaces.Store(e.Ws).AddBookmark("block", e.PageId, v.Id, title: Leaves.ReadableText(v.Node));
             Toast.Success(L.T("win.bookmark.added"));
         }
         catch (Exception ex) { Toast.Error(ex); }

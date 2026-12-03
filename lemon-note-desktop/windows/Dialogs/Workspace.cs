@@ -584,7 +584,7 @@ internal static class SearchDialog
     }
 }
 
-/// <summary>书签（§13.4、§15.1 /api/favorites）：分组改名删除、书签项菜单（打开、移到分组、移除）</summary>
+/// <summary>书签（§13.4、§15.1 /api/bookmarks 与 /api/bookmark-groups，旧服务器 /api/favorites）：分组改名删除、书签项菜单（打开、移到分组、移除）</summary>
 internal static class Bookmarks
 {
     public static async Task RenameGroup(WsStore s, JObj group)
@@ -593,7 +593,7 @@ internal static class Bookmarks
         if (name == null) return;
         try
         {
-            await Api.Patch(s.Ws, $"/api/favorites/groups/{group.Str("id")}", Json.O("name", name));
+            await Api.Patch(s.Ws, s.BookmarkGroupPath(group.Str("id")), Json.O("name", name));
             await s.LoadSide();
         }
         catch (Exception e) { Toast.Error(e); }
@@ -604,7 +604,7 @@ internal static class Bookmarks
         if (!Dialogs.Confirm(L.T("common.delete"), L.T("win.bookmark.deleteGroup", "name", group.Str("name")), L.T("common.delete"), true)) return;
         try
         {
-            await Api.Delete(s.Ws, $"/api/favorites/groups/{group.Str("id")}");
+            await Api.Delete(s.Ws, s.BookmarkGroupPath(group.Str("id")));
             await s.LoadSide();
         }
         catch (Exception e) { Toast.Error(e); }
@@ -616,8 +616,8 @@ internal static class Bookmarks
         if (name == null) return;
         try
         {
-            var r = await Api.Post(s.Ws, "/api/favorites/groups", Json.O("name", name));
-            if (moveItem != null && r.Obj("group")?.Str("id") is { Length: > 0 } gid) await Api.Patch(s.Ws, $"/api/favorites/{moveItem.Str("id")}", Json.O("group_id", gid));
+            var r = await Api.Post(s.Ws, s.BookmarkGroupPath(), Json.O("name", name));
+            if (moveItem != null && r.Obj("group")?.Str("id") is { Length: > 0 } gid) await Api.Patch(s.Ws, s.BookmarkPath(moveItem.Str("id")), Json.O("group_id", gid));
             await s.LoadSide();
         }
         catch (Exception e) { Toast.Error(e); }
@@ -639,14 +639,14 @@ internal static class Bookmarks
             {
                 var n = Dialogs.Prompt(L.T("common.rename"), "", item.Str("title"));
                 if (n == null) return;
-                try { await Api.Patch(s.Ws, $"/api/favorites/{id}", Json.O("title", n)); await s.LoadSide(); }
+                try { await Api.Patch(s.Ws, s.BookmarkPath(id), Json.O("title", n)); await s.LoadSide(); }
                 catch (Exception e) { Toast.Error(e); }
             }), "edit"),
             new(L.T("win.bookmark.moveTo"), null, "folder", Sub: moves),
             MenuSpec.Sep,
             new(L.T("win.bookmark.remove"), () => Ui.Run(async () =>
             {
-                try { await Api.Delete(s.Ws, $"/api/favorites/{id}"); await s.LoadSide(); }
+                try { await Api.Delete(s.Ws, s.BookmarkPath(id)); await s.LoadSide(); }
                 catch (Exception e) { Toast.Error(e); }
             }), "trash", Danger: true),
         };
@@ -656,7 +656,7 @@ internal static class Bookmarks
     {
         try
         {
-            await Api.Patch(s.Ws, $"/api/favorites/{id}", Json.O("group_id", group));
+            await Api.Patch(s.Ws, s.BookmarkPath(id), Json.O("group_id", group));
             await s.LoadSide();
         }
         catch (Exception e) { Toast.Error(e); }

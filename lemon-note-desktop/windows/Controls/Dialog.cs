@@ -241,7 +241,7 @@ internal static class Errors
             if (!string.IsNullOrEmpty(ce.Message) && ce.Message != ce.Code) return ce.Message;
             return L.Has(key) ? L.T(key) : ce.Code;
         }
-        if (e is TimeoutException) return L.T("errors.timeout");
+        if (e is TimeoutException) return L.T("desktop.error.timeout");
         return e.Message;
     }
 

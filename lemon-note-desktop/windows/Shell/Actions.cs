@@ -90,7 +90,7 @@ internal static class PageActions
     }
 }
 
-/// <summary>日记（§13.6）：打开今天的日记、上一篇 / 下一篇；启动时可自动打开。核心接口 POST /api/daily {space, date?}（不存在则按模板建）</summary>
+/// <summary>日记（§13.6）：打开今天的日记、上一篇 / 下一篇；启动时可自动打开。接口 POST /api/daily {space, date?, direction?, tz}（不存在则按模板建，tz 用 IANA 名）</summary>
 internal static class Daily
 {
     public static Task OpenToday() => Open(DateTime.Today);
@@ -102,7 +102,7 @@ internal static class Daily
         if (store == null || !store.LoggedIn) return;
         try
         {
-            var body = Json.O("space", store.CurrentSpaceId, "date", date.ToString("yyyy-MM-dd"), "tz", TimeZoneInfo.Local.Id);
+            var body = Json.O("space", store.CurrentSpaceId, "date", date.ToString("yyyy-MM-dd"), "tz", TimeZones.LocalIana());
             if (direction.Length > 0) body["direction"] = direction;
             var r = await Api.Post(ws, "/api/daily", body);
             var page = r.Obj("page") ?? r.Obj("meta") ?? r;
@@ -127,17 +127,17 @@ internal static class Daily
         await Open(d, delta < 0 ? "prev" : "next");
     }
 
-    /// <summary>仓库设置 daily.open_on_start（§6.7）开着时，启动后打开今天的日记</summary>
+    /// <summary>日记设置 open_on_start 开着时，启动后打开今天的日记（GET /api/daily/settings?space=，§15.1）</summary>
     public static async Task OpenOnStartIfConfigured()
     {
-        if (Workspaces.Active?.IsVault != true || Settings.StartupOpen == "daily") return;
+        var store = Workspaces.ActiveStore;
+        if (store == null || !store.LoggedIn || Settings.StartupOpen == "daily") return;
         try
         {
-            var vs = await Core.Obj("vault.settings.get", Json.O("ws", Workspaces.ActiveId));
-            var s = vs.Obj("settings") ?? vs;
-            if (s.Obj("daily")?.Bool("open_on_start") == true) await OpenToday();
+            var r = await Api.Get(Workspaces.ActiveId, "/api/daily/settings", Json.O("space", store.CurrentSpaceId));
+            if ((r.Obj("settings") ?? r).Bool("open_on_start")) await OpenToday();
         }
-        catch { }
+        catch (Exception e) { Log.Info("读日记设置失败：" + e.Message); }
     }
 }
 
@@ -173,7 +173,7 @@ internal static class Templates
         try
         {
             if (page.Editor != null) await page.Editor.Flush();
-            await Api.Post(page.Ws, "/api/templates/apply", Json.O("page", page.PageId, "template", t.Str("id"), "mode", "append", "tz", TimeZoneInfo.Local.Id));
+            await Api.Post(page.Ws, "/api/templates/apply", Json.O("page", page.PageId, "template", t.Str("id"), "mode", "append", "tz", TimeZones.LocalIana()));
             page.Reload();
         }
         catch (Exception e) { Toast.Error(e); }
@@ -189,7 +189,7 @@ internal static class Templates
             string id;
             try
             {
-                var r = await Api.Post(store.Ws, "/api/templates/apply", Json.O("template", t.Str("id"), "new_page", Json.O("space_id", store.CurrentSpaceId, "parent_id", "", "title", ""), "tz", TimeZoneInfo.Local.Id));
+                var r = await Api.Post(store.Ws, "/api/templates/apply", Json.O("template", t.Str("id"), "new_page", Json.O("space_id", store.CurrentSpaceId, "parent_id", "", "title", ""), "tz", TimeZones.LocalIana()));
                 id = r.Obj("page")?.Str("id") ?? r.Str("page_id");
                 if (id.Length == 0) throw new CoreError("http_404", "");
                 await store.LoadTree(store.CurrentSpaceId, true);

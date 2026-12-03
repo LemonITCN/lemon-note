@@ -262,7 +262,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         {
             var r = await Api.Post(Ws, $"/api/pages/{PageId}/ops", Json.O("ops", BlockLedger.Wire(ops)));
             var merged = ledger.Acknowledge(ops, r.ArrOrEmpty("results"), out var conflict);
-            if (conflict) Toast.Info(L.T("page.conflict"));
+            if (conflict) Toast.Info(L.T("page.structConflict"));
             foreach (var m in merged) ApplyServerBlock(m);
             SetSaveState("saved");
         }

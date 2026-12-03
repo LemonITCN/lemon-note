@@ -377,7 +377,7 @@ internal sealed class MainWindow : Window
         if (Core.State is Core.Phase.Exited or Core.Phase.Failed)
         {
             banner.Child = K.Box(K.Row(10, K.Icon("warning", 16, TK.Danger), K.Grow(K.Text(L.T("win.core.exitedBanner"), 13.5, TK.Text, wrap: true)),
-                K.Button(L.T("client.core.restart"), () => Ui.Run(AppHost.RestartCore), "refresh")), TK.DangerSoft, 0, null, new Thickness(16, 8, 16, 8));
+                K.Button(L.T("desktop.core.restart"), () => Ui.Run(AppHost.RestartCore), "refresh")), TK.DangerSoft, 0, null, new Thickness(16, 8, 16, 8));
             banner.Visibility = Visibility.Visible;
         }
         else banner.Visibility = Visibility.Collapsed;

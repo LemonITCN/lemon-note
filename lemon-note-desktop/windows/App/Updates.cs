@@ -136,8 +136,8 @@ internal static class Updates
     public static void AfterStart()
     {
         var hello = Core.Hello;
-        if (hello.Obj("updated") is { } up) Toast.Success(L.T("client.update.updated", "version", up.Str("to")));
-        if (hello.Obj("update_error") is { } ue) Toast.Error(L.T("client.update.install_failed", "error", ue.Str("message")));
+        if (hello.Obj("updated") is { } up) Toast.Success(L.T("win.update.updated", "version", up.Str("to")));
+        if (hello.Obj("update_error") is { } ue) Toast.Error(L.T("win.update.installFailed", "error", ue.Str("message")));
         if (Settings.Data.Bool("check_update", true)) Ui.Run(() => Check(false));
     }
 }

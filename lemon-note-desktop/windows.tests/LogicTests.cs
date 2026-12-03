@@ -340,3 +340,16 @@ public class ResourceCounterTests
         Assert.Equal(1, ResourceCounter.Underflows);
     }
 }
+
+public class TimeZoneTests
+{
+    [Xunit.Fact]
+    public void WindowsIdsMapToIana()
+    {
+        Xunit.Assert.Equal("Asia/Shanghai", LemonNote.TimeZones.ToIana("China Standard Time", System.TimeSpan.FromHours(8)));
+        Xunit.Assert.Equal("Etc/GMT-5", LemonNote.TimeZones.ToIana("Unknown Zone", System.TimeSpan.FromHours(5)));
+        Xunit.Assert.Equal("Etc/GMT+3", LemonNote.TimeZones.ToIana("Unknown Zone", System.TimeSpan.FromHours(-3)));
+        Xunit.Assert.Equal("", LemonNote.TimeZones.ToIana("Unknown Zone", new System.TimeSpan(5, 30, 0)));
+        Xunit.Assert.Equal("Europe/Berlin", LemonNote.TimeZones.ToIana("Europe/Berlin", System.TimeSpan.Zero));
+    }
+}

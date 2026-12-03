@@ -205,7 +205,7 @@ internal static class AppHost
         var ok = await Core.RestartAsync(L.Lang, Theme.Dark);
         if (!ok)
         {
-            Toast.Error(Core.Problem ?? L.T("win.core.exited"));
+            Toast.Error(Core.Problem ?? L.T("desktop.core.exited"));
             return;
         }
         await AfterHello();
@@ -346,17 +346,17 @@ internal sealed class BootWindow : Window
         var box = K.Box(K.Scroll(text), TK.CodeBg, 6, null, new Thickness(10));
         box.MaxHeight = 240;
         body.Child = K.Col(14,
-            K.Row(10, K.Icon("error", 20, TK.Danger), K.Title(L.T("client.core.start_failed"), 16)),
+            K.Row(10, K.Icon("error", 20, TK.Danger), K.Title(L.T("win.core.startFailed"), 16)),
             box,
             K.Row(8, K.Button(L.T("win.boot.copy"), () => Clipboard2.SetText(details)), K.Spacer(),
                 K.Button(L.T("win.boot.quit"), () => AppHost.App.Shutdown()),
-                K.Primary(L.T("client.core.restart"), AppHost.Retry)));
+                K.Primary(L.T("desktop.core.restart"), AppHost.Retry)));
         Activate();
     }
 
     public void ShowStarting()
     {
         body.Child = K.Col(14, K.Row(12, new Image { Source = AppIcon.Image, Width = 40, Height = 40 },
-            K.Col(2, K.Title(L.IsZh ? "柠檬笔记" : "Lemon Note", 18), K.Muted(L.T("client.core.starting")))));
+            K.Col(2, K.Title(L.IsZh ? "柠檬笔记" : "Lemon Note", 18), K.Muted(L.T("win.core.starting")))));
     }
 }

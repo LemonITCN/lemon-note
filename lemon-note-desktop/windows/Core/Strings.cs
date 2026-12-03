@@ -45,7 +45,7 @@ internal static class L
 
     /// <summary>
     /// 程序自带的 desktop / windows.&lt;lang&gt;.json（编译与打包时从 lemon-note-service/internal/desktop/strings 拷到 Resources\strings）：
-    /// 核心起不来时（例如找不到 lemon-note-core.exe，§8.1.1 client.core.not_found_path）启动失败页的文案从这里读；英文缺的键退回中文。
+    /// 核心起不来时（例如找不到 lemon-note-core.exe，win.boot.notFound）启动失败页的文案从这里读；英文缺的键退回中文。
     /// </summary>
     private static Dictionary<string, string> Bundled()
     {
@@ -116,14 +116,12 @@ internal static class L
         var zh = IsZh;
         return key switch
         {
-            "client.core.start_failed" => zh ? "本机内核启动失败" : "Lemon Note core failed to start",
-            "client.core.exited" => zh ? "核心已退出" : "Lemon Note core has exited",
-            "client.core.restart" => zh ? "重新启动" : "Restart",
-            "client.core.starting" => zh ? "正在启动…" : "Starting…",
+            "win.core.startFailed" => zh ? "柠檬笔记的核心没有启动成功" : "Lemon Note core failed to start",
+            "desktop.core.exited" => zh ? "核心已退出" : "Lemon Note core has exited",
+            "desktop.core.restart" => zh ? "重新启动" : "Restart",
+            "win.core.starting" => zh ? "正在启动…" : "Starting…",
             "win.boot.quit" => zh ? "退出" : "Quit",
             "win.boot.notFound" => zh ? "找不到柠檬笔记的后台程序：{path}。请重新安装。" : "Lemon Note core not found: {path}. Please reinstall Lemon Note.",
-            "win.core.exited" => zh ? "核心已退出" : "Lemon Note core has exited",
-            "client.core.not_found_path" => zh ? "找不到柠檬笔记的后台程序：{path}。请重新安装。" : "Lemon Note core not found: {path}. Please reinstall Lemon Note.",
             "win.boot.locked" => zh ? "数据目录正被另一个柠檬笔记使用" : "The data directory is in use by another Lemon Note",
             "win.boot.details" => zh ? "详细信息" : "Details",
             "win.boot.copy" => zh ? "复制" : "Copy",

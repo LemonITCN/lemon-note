@@ -324,13 +324,12 @@ internal sealed class GraphTab : Border, ITabView
             {
                 try
                 {
-                    await Api.Post(t.Ws, "/api/favorites", Json.O("kind", "graph", "target", Json.O("query", Json.Stringify(canvas.Filters)), "title", L.T("win.graph.title")));
-                    await Workspaces.Store(t.Ws).LoadSide();
+                    await Workspaces.Store(t.Ws).AddBookmark("graph", query: Json.Stringify(canvas.Filters), title: L.T("win.graph.title"));
                     Toast.Success(L.T("win.bookmark.added"));
                 }
                 catch (Exception e) { Toast.Error(e); }
             }), 16, 28),
-            K.IconButton("refresh", L.T("common.refresh"), () => Ui.Run(canvas.Load), 16, 28));
+            K.IconButton("refresh", L.T("win.refresh"), () => Ui.Run(canvas.Load), 16, 28));
         bar.Height = 44;
         bar.Margin = new Thickness(14, 0, 10, 0);
         var g = new Grid();

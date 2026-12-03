@@ -273,7 +273,7 @@ internal sealed class Sidebar : Border
     {
         var kind = item.Str("kind", "page");
         var target = item.Obj("target") ?? new JObj();
-        var pageId = target.Str("page", target.Str("page_id", item.Str("page_id", item.Str("target"))));
+        var pageId = WsStore.BookmarkPage(item);
         string icon, title;
         Action open;
         switch (kind)
@@ -282,7 +282,9 @@ internal sealed class Sidebar : Border
             case "heading":
                 icon = "h2";
                 title = item.Str("title", target.Str("title"));
-                open = () => main.Workbench.OpenPage(s.Ws, pageId, Keyboard.Modifiers.HasFlag(ModifierKeys.Control), target.Str("block", target.Str("block_id")));
+                if (title.Length == 0) title = s.Page(pageId)?.DisplayTitle ?? item.Obj("meta")?.Str("title") ?? "";
+                var blockId = WsStore.BookmarkBlock(item);
+                open = () => main.Workbench.OpenPage(s.Ws, pageId, Keyboard.Modifiers.HasFlag(ModifierKeys.Control), blockId);
                 break;
             case "search":
                 icon = "search";
@@ -295,7 +297,7 @@ internal sealed class Sidebar : Border
                 open = () => main.Workbench.Open(new TabState { Kind = "graph", Target = Json.Stringify(Json.O("query", target.Str("query"))), Title = title }, true);
                 break;
             default:
-                var p = s.Page(pageId) ?? (item.Obj("page") is { } po ? PageMeta.From(po) : null);
+                var p = s.Page(pageId) ?? (item.Obj("meta") is { } pm ? PageMeta.From(pm) : item.Obj("page") is { } po ? PageMeta.From(po) : null);
                 if (p != null) return PageLink(p, depth, item);
                 icon = "page";
                 title = item.Str("title", L.T("common.untitled"));

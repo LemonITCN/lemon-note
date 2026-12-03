@@ -203,7 +203,7 @@ internal static class Core
     {
         var r = rpc;
         if (r == null || State is Phase.Exited or Phase.Failed or Phase.Stopped && method != "core.shutdown")
-            throw new CoreError("core_not_ready", L.T("win.core.exited"));
+            throw new CoreError("core_not_ready", L.T("desktop.core.exited"));
         try { return await r.Call(method, p, ct); }
         catch (CoreError e) when (e.Code == "not_implemented" || e.Code == "bad_request" && e.Message.Contains("unknown method"))
         {

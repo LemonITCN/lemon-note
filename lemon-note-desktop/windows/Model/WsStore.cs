@@ -167,11 +167,17 @@ internal sealed class WsStore : IDisposable
 
     public async Task LoadSide()
     {
-        var f = Api.Get(Ws, "/api/favorites");
         var s = Api.Get(Ws, "/api/shared-with-me");
         try
         {
-            var fr = await f;
+            JObj fr;
+            try { fr = await Api.Get(Ws, BookmarkPath()); }
+            catch (CoreError e) when (!LegacyBookmarks && (e.Status == 404 || e.Code is "not_found" or "http_404"))
+            {
+                // 旧服务器没有 /api/bookmarks：退回 /api/favorites
+                LegacyBookmarks = true;
+                fr = await Api.Get(Ws, BookmarkPath());
+            }
             Favorites = fr.ArrOrEmpty("pages").Objs().Select(PageMeta.From).ToList();
             BookmarkItems = fr.ArrOrEmpty("items").Objs().ToList();
             BookmarkGroups = fr.ArrOrEmpty("groups").Objs().ToList();
@@ -317,13 +323,54 @@ internal sealed class WsStore : IDisposable
         return PageMeta.From(meta);
     }
 
-    public bool IsFavorite(string id) => Favorites.Any(f => f.Id == id) || BookmarkItems.Any(b => b.Str("kind", "page") == "page" && (b.Str("page_id") == id || b.Obj("target")?.Str("page") == id || b.Obj("target")?.Str("page_id") == id));
+    // ================= 书签（§13.4；§15.1 最终口径 /api/bookmarks 与 /api/bookmark-groups，旧服务器 /api/favorites） =================
+
+    /// <summary>服务器只有旧的 /api/favorites 接口（第一次取书签时 404 后置真）</summary>
+    public bool LegacyBookmarks;
+    public string BookmarkPath(string id = "") => (LegacyBookmarks ? "/api/favorites" : "/api/bookmarks") + (id.Length > 0 ? "/" + id : "");
+    public string BookmarkGroupPath(string id = "") => (LegacyBookmarks ? "/api/favorites/groups" : "/api/bookmark-groups") + (id.Length > 0 ? "/" + id : "");
+
+    /// <summary>书签目标里的页面 id（新格式 page_id，旧格式 page）</summary>
+    public static string BookmarkPage(JObj item)
+    {
+        var t = item.Obj("target");
+        return t?.Str("page_id", t.Str("page")) is { Length: > 0 } p ? p : item.Str("page_id");
+    }
+
+    public static string BookmarkBlock(JObj item)
+    {
+        var t = item.Obj("target");
+        return t?.Str("block_id", t.Str("block")) ?? "";
+    }
+
+    private JObj? PageBookmark(string pageId) => BookmarkItems.FirstOrDefault(b => b.Str("kind", "page") == "page" && BookmarkPage(b) == pageId);
+
+    public bool IsFavorite(string id) => Favorites.Any(f => f.Id == id) || PageBookmark(id) != null;
+
+    /// <summary>加书签：kind = page / block / search / graph；页面与块按服务器格式写 page_id / block_id（旧服务器 page / block）</summary>
+    public async Task AddBookmark(string kind, string pageId = "", string blockId = "", string query = "", string title = "", string groupId = "")
+    {
+        var target = new JObj();
+        if (pageId.Length > 0) target[LegacyBookmarks ? "page" : "page_id"] = pageId;
+        if (blockId.Length > 0) target[LegacyBookmarks ? "block" : "block_id"] = blockId;
+        if (query.Length > 0) target["query"] = query;
+        if (title.Length > 0 && !LegacyBookmarks) target["title"] = title;
+        var body = Json.O("kind", kind, "target", target);
+        if (title.Length > 0) body["title"] = title;
+        if (groupId.Length > 0) body["group_id"] = groupId;
+        await Api.Post(Ws, BookmarkPath(), body);
+        await LoadSide();
+    }
 
     public async Task SetFavorite(string id, bool on)
     {
-        if (on) await Api.Put(Ws, $"/api/favorites/{id}");
-        else await Api.Delete(Ws, $"/api/favorites/{id}");
-        await LoadSide();
+        if (on) await AddBookmark("page", id);
+        else
+        {
+            // 新接口按书签 id 删；旧数据里页面书签的 id 也可以是页面 id
+            await Api.Delete(Ws, BookmarkPath(PageBookmark(id)?.Str("id") is { Length: > 0 } bid ? bid : id));
+            await LoadSide();
+        }
     }
 
     public string SpaceRole(string spaceId) => Spaces.FirstOrDefault(s => s.Space.Str("id") == spaceId).Role ?? "";
@@ -421,6 +468,7 @@ internal sealed class WsStore : IDisposable
                 });
                 break;
             case "favorites":
+            case "bookmarks":
                 Ui.Run(LoadSide);
                 break;
             case "notifications":
