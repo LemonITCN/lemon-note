@@ -14,6 +14,7 @@ type batch struct {
 	dels   []*elem
 	fmts   []*fmtOp
 	writes []ownedWrite
+	mine   map[*elem]bool // 本批新建的元素
 }
 
 type ownedWrite struct {
@@ -42,6 +43,10 @@ func (b *batch) insertAfter(origin *elem, e *elem) {
 	}
 	d.insertAfterIndex(idx, e)
 	b.elems = append(b.elems, e)
+	if b.mine == nil {
+		b.mine = map[*elem]bool{}
+	}
+	b.mine[e] = true
 }
 
 func (b *batch) del(e *elem) {
@@ -249,7 +254,7 @@ func (d *Doc) applyTarget(b *batch, cut uint64, t *target) {
 					origin, baseOrigin = tk.leaf.mk, tk.leaf.mk
 					lf.mk = tk.leaf.mk
 					inhValid = false
-				} else if needRealize(lf, tk.leaf, inserted[lf]) {
+				} else if needRealize(t, lf, tk.leaf, inserted[lf]) {
 					mk := &elem{kind: kMk}
 					b.insertAfter(origin, mk)
 					lf.mk = mk
@@ -282,6 +287,9 @@ func (d *Doc) applyTarget(b *batch, cut uint64, t *target) {
 			ntk := nt[op.j]
 			lf := ntk.leaf
 			if ntk.tok < 0 {
+				if cut != cutAll {
+					origin = d.advanceOrigin(b, origin, cut)
+				}
 				mk := &elem{kind: kMk}
 				b.insertAfter(origin, mk)
 				lf.mk = mk
@@ -321,23 +329,72 @@ func (d *Doc) applyTarget(b *batch, cut uint64, t *target) {
 
 func (n ntok) item() int { return n.tok }
 
-// needRealize 判断补出来的叶子标记是否需要变成真实元素：根叶子不需要；其余叶子在内容、类型、属性、
-// 结构型数据或所在容器链与补出来时不同时才落地（避免多个副本各自落地出重复的空段落）。
-func needRealize(lf *tLeaf, base *vleaf, hasInserted bool) bool {
+// advanceOrigin 用于按旧基准提交（三方合并）时插入新叶子标记：跳过来源后面基准时刻看不到的
+// 非标记元素（别人在基准之后接在这个叶子末尾输入的字、墓碑），让新叶子从这些字之后开始，
+// 而不是把它们划进新叶子。遇到标记或基准可见的元素就停。
+func (d *Doc) advanceOrigin(b *batch, origin *elem, cut uint64) *elem {
+	i := 0
+	if origin != nil {
+		i = d.indexOf(origin) + 1
+	}
+	for ; i < len(d.seq); i++ {
+		e := d.seq[i]
+		if e.kind == kMk || e.visible(cut) || b.mine[e] {
+			break
+		}
+		origin = e
+	}
+	return origin
+}
+
+// needRealize 判断补出来的叶子标记是否需要变成真实元素。根叶子不需要。其余只在「规范化在新状态下
+// 一定会在同一位置重新补出它」时不落地（避免多个副本各自落地出重复的空段落），逐条对应补位规则：
+//   - R8 列表项的首段落：它是同一列表项的第一个子节点，且下一个子节点不是段落（或没有下一个）；
+//   - R13 折叠块的空标题：它是同一折叠块的第一个子节点，类型是 toggleTitle，下一个不是 toggleTitle；
+//   - R11 空的根容器（标注框 / 引用）补的段落：它是根唯一的子节点。
+//
+// 非根容器还必须有别的叶子（容器只靠叶子存在）。
+// 并且它仍为空、类型与属性都没变。其余情况（例如空文档的补位根段落被配到容器里的空段落上）一律落地。
+func needRealize(t *target, lf *tLeaf, base *vleaf, hasInserted bool) bool {
 	if lf.isRoot {
 		return false
 	}
-	if hasInserted || lf.data != nil || len(lf.attrs) > 0 || lf.typ != base.node.typ {
+	if hasInserted || lf.data != nil || len(lf.attrs) > 0 || lf.typ != base.node.typ || len(lf.toks) > 0 || len(base.items) > 0 {
 		return true
 	}
-	var bp []eid
-	if p := base.node.parent; p != nil && !p.isRoot {
-		if p.key.zero() {
+	bn := base.node
+	p := bn.parent
+	if bn.isRoot || p == nil || len(p.kids) == 0 || p.kids[0] != bn {
+		return true
+	}
+	var kids []tKid
+	var ptype string
+	if p.isRoot {
+		if lf.parent != nil || !containerTypes[t.rootType] {
 			return true
 		}
-		bp = []eid{p.key}
+		kids, ptype = t.rootKids, t.rootType
+	} else {
+		if p.key.zero() || lf.parent == nil || lf.parent.key != p.key {
+			return true
+		}
+		kids, ptype = lf.parent.kids, lf.parent.typ
 	}
-	return !samePath(bp, lf.path())
+	if ptype != p.typ || len(kids) == 0 || kids[0].leaf != lf {
+		return true
+	}
+	nextIs := func(typ string) bool { return len(kids) > 1 && kids[1].leaf != nil && kids[1].leaf.typ == typ }
+	// 容器只靠叶子存在：非根容器里必须还有别的叶子，否则容器本身会消失，补位也就不会再出现。
+	hasOthers := p.isRoot || len(lf.parent.leaves) >= 2
+	switch {
+	case isItemType(ptype):
+		return lf.typ != "paragraph" || nextIs("paragraph") || !hasOthers
+	case ptype == "toggle":
+		return lf.typ != "toggleTitle" || nextIs("toggleTitle") || !hasOthers
+	case isCellType(ptype), ptype == "blockquote", ptype == "callout", ptype == "column":
+		return lf.typ != "paragraph" || len(kids) != 1 || !p.isRoot
+	}
+	return true
 }
 
 // inheritedAt 返回插在基准元素 o 后面的新字会带上的格式。

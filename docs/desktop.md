@@ -105,7 +105,8 @@ desktop.lock           单实例锁
 | `api` | `{ws, method, path, query?, body?, files?, via?: "auto"\|"local"\|"server"}` | 调用工作区的 REST 接口（就是 `docs/spec.md` 里网页版用的那一套）。返回 `{status, body, headers?}`。路由见 §4.3 |
 | `api.upload` | `{ws, local_path, page_id?, name?}` | 上传本机文件为附件，返回与 `POST /api/files` 相同的结构；本地仓库直接按附件设置复制进仓库（§6.5） |
 | `api.download` | `{ws, file_id, to?}` | 把附件取到本机（副本里已有就直接给路径），返回 `{path}`；界面用这个路径做原生预览 |
-| `edit.apply` | §11 | 编辑语义（纯函数） |
+| `edit.apply` / `edit.paste` | §11.1 | 编辑语义（纯函数）：命令 → 新块、新选区、副作用 |
+| `edit.copy` / `edit.slash_items` / `edit.trigger` / `edit.leaves` / `edit.offsets` / `edit.config` / `edit.html_to_blocks` / `edit.merge3` | §11.5 | 复制、斜杠菜单、选择器触发、叶子展开、偏移换算、静态配置、HTML 转块、撤销用三方合并 |
 | `md.parse` / `md.render` | `{text}` / `{blocks}` | 增强 Markdown 与块 JSON 互转（粘贴、复制为 Markdown） |
 | `render.*` | §12 | 绘制指令 |
 | `code.tokens` | `{lang, text}` | 代码着色 `[[开始, 长度, 类别]]`（UTF-16 偏移，§12.6） |
@@ -568,22 +569,156 @@ func TextLeaves(pm json.RawMessage) ([][]int, error)      // §10.3 叶子编号
 
 ## 11. 编辑语义（`internal/editcore`，核心提供，三端共用）
 
-原生界面自己处理「在一个文本块里打字、选择、输入法」，其余所有编辑行为由核心的纯函数决定，三端行为因此完全一致：
+原生界面自己处理「在一个文本块里打字、选择、输入法」，其余所有编辑行为由核心的纯函数决定，三端行为因此完全一致。行为基准是网页版编辑器（`lemon-note-console/src/components/editor/`，TipTap 3）与 Notion，两者不一致处的取舍见 §11.8。实现：`lemon-note-service/internal/editcore`，`editcore.Methods()` 返回下列 RPC 方法（签名 `func(ctx, json.RawMessage) (any, error)`，错误是 `*editcore.Error`，`RPCCode()` 为 `bad_request` / `internal` / `canceled`），由核心注入方法表。
 
-`edit.apply`：`{blocks: [受影响的顶层块 JSON…], before?: 上一块, after?: 下一块, sel: Selection, cmd, args}` → `{blocks: [结果块…], removed: [id], sel, side_effects?: [{kind:"create_page"|"open_page"|"upload"|…}]}`
+### 11.1 `edit.apply`
 
-- Selection：`{kind:"text", block, leaf, anchor, head}`（leaf = 文本块在该顶层块里的序号，偏移是 UTF-16）或 `{kind:"blocks", ids:[…]}` 或 `{kind:"node", block, leaf}`。
-- 命令（第一期全部实现，带测试向量 `internal/editcore/testdata`）：
-  - 回车拆块（标题末尾回车产生段落；列表项回车产生同级项、空项回车退出列表；代码块里回车是换行；Shift+回车软换行）；
-  - 行首退格（与上一块合并、列表项退格先变段落、空块删除、原子块前退格选中原子块）；行尾 Delete；
-  - Tab / Shift+Tab（列表缩进与取消缩进；非列表块缩进成为上一块的子块，Notion 式）；
-  - Markdown 快捷输入：`# `、`## `、`### `、`- `、`* `、`1. `、`[] `、`> `（引用）、`" `（Notion 式引用）、`>> ` 折叠、```` ``` ````、`---`、`$$`、`**x**` 等行内标记闭合时转格式；
-  - 斜杠菜单的全部插入项（与网页版斜杠菜单同一份清单，由 `edit.slash_items` 返回，带图标、中英文名、关键词、快捷写法）；
-  - 「转换为」（turn into）、颜色、复制块、删除块、上移 / 下移、块选择后的批量操作；
-  - 行内：切换加粗 / 斜体 / 下划线 / 删除线 / 行内代码 / 行内公式、加链接、清除格式；
-  - 粘贴：纯文本、增强 Markdown、HTML（核心转换，复用导入的 HTML 清洗与转换）、图片（`side_effects: upload`）；复制为 Markdown / 纯文本 / HTML；
-  - 拖动块（移动到某块前 / 后 / 某列，拖到页面树节点上 = 移到那个页面）；
-  - `[[` 与 `@` 触发的链接 / 提及选择器的结果插入；`/日期` 等。
+请求：
+
+```jsonc
+{
+  "blocks": [顶层块 JSON…],     // 一段在页面里连续的顶层块（通常就是选区所在的块；块选择时是选中的块，拖动时是从源到目标的整段）
+  "before": 顶层块?,            // 紧挨着 blocks 的上一块：页面里有就必须带（退格合并、缩进、上移要用）
+  "after": 顶层块?,             // 紧挨着 blocks 的下一块：页面里有就必须带（Delete 合并、下移要用）
+  "sel": Selection,
+  "cmd": "split", "args": {…},  // 命令与参数（§11.2）
+  "marks": [Mark]?,             // 界面当前的「继续输入标记」（按了 Cmd+B 还没打字等），input / split / soft_break / replace_text 优先用它
+  "new_ids": ["…"]?,            // 预先给定的新块 id（测试向量用，保证结果确定）；用完或缺省时用 ULID
+  "lang": "zh-CN" | "en"        // 只影响插入的默认文字（Mermaid 示例）
+}
+```
+
+返回：
+
+```jsonc
+{
+  "blocks": [顶层块…],          // 整体替换窗口 before + blocks + after（含没变化的块，按新顺序）
+  "changed": ["id"…],           // blocks 里内容变化或新建的块（只需要对这些发 put）；顺序变化由界面比较 id 序列得出（同网页版 blockSync 的 LIS 做法）
+  "removed": ["id"…],           // 窗口里被删掉的块（发 del）
+  "sel": Selection,             // 新选区
+  "marks": [Mark]?,             // 出现时：光标处继续输入应使用的标记（[] 表示清空）；不出现时界面按默认规则（继承前一个字符，链接与评论不延续）
+  "rule": "heading"?,           // input 触发的快捷输入规则名（heading / bullet_list / ordered_list / task_list / blockquote / toggle / code_block / math_block / divider / bold / italic / strike / code / inline_math / autolink；paste 加链接时为 link）
+  "side_effects": [SideEffect]?, // §11.3
+  "clipboard": Clipboard?,      // cut 的结果（§11.5 edit.copy 同结构）
+  "noop": true?                 // 命令在此处不适用（内容与选区都没变），界面可交给系统默认行为（例如列表第一项按 Tab）
+}
+```
+
+Selection（偏移一律 UTF-16）：
+
+| 形式 | 含义 |
+|---|---|
+| `{kind:"text", block, leaf, anchor, head}` | 文本选区，只在一个文本叶子里（跨块拖选由界面转成块选择，§14.5） |
+| `{kind:"node", block, path}` | 选中一个原子块（图片、分隔线、公式块、嵌套在分栏里的原子块……）。`path` 是它在顶层块里的子节点下标路径，顶层块本身是原子块时为 `[]` |
+| `{kind:"blocks", ids:[…]}` | 块选择（顶层块，按页面顺序）。表格、分栏等非叶子整体被选中时也用它 |
+
+- **叶子编号**：`leaf` 就是 §10.6 的 CRDT 叶子编号——paragraph、heading、toggleTitle、codeBlock 按文档顺序（先序）编号，顶层块本身是文本块时为 0，收起的折叠块里的照样计数，原子块不编号（用 node 选区的 `path` 定位）。核心把界面的细粒度输入直接交给 `crdt.ApplyText(leaf, from, to)`，所以两边必须一致：测试里用 `crdt.TextLeaves` 逐块核对，并把同一选区分别交给 `crdt.ApplyText` 与 `replace_text` 比较结果。`edit.leaves`（§11.5）给出展开结果，三端不必自己数。
+- **偏移模型**：文本按 UTF-16 计；行内原子（hardBreak、mention、mathInline）各占 1 个单位（原生文本视图里分别是换行符 / U+FFFC 附件）；代码块里的换行是 `\n`。落在代理对中间的偏移向前取整。
+- **单元**：命令以「单元」为粒度做缩进、移动、转换、复制、删除——列表项的第一个段落属于列表项，折叠标题属于折叠块，其余叶子就是它自己。
+- **id**：新建的块（含嵌套的、网页版 UniqueID 要求带 id 的类型）都分配 id；**顶层块转换类型、被拆成只剩自身内容、被包进容器时沿用原顶层 id**（块链接 `lemon://page/<id>#<块id>` 与评论锚点不断，CRDT 也只是改类型而不是删了再建）；拆块时原块保留 id、新块是后半；复制、粘贴出来的块一律换新 id。
+- **结果一定是合法块**：命令后对改动过的块做确定性规范化（规则写在 `normalize.go` 开头，与 §10.2 物化规范化一致），可用 `editcore.Validate` 自检；测试与随机命令测试都对每个结果校验。
+- 属性输出紧凑：只写有意义的属性（缺省值不写）。网页版比较块是否变化时应忽略值为 null / 缺省的属性（§15，模块 E），否则会把原生端建的块整体重写一遍。
+
+### 11.2 命令
+
+| cmd | args | 行为（容器里的规则见各命令说明；完整用例见测试向量） |
+|---|---|---|
+| `split` | — | 回车。段落中间拆开（新块继承颜色、对齐与输入标记）；行首在上方插空块、光标留原块；标题末尾产生段落、中间拆成两个标题；列表项拆成两项（光标后的文字与原项子块归新项，待办新项未勾选）；空项回车：嵌套的取消缩进、顶层的退出列表（列表在此拆开）；代码块里插 `\n`，末尾已有两个空行时退出代码块；整行 ` ```语言 ` / `$$` 转代码块 / 公式块；展开的折叠标题：光标后文字成为内容第一块，收起的：后面新建折叠块，空折叠块：变回段落；表格单元格里插软换行；引用 / 标注框 / 折叠内容 / 同步块 / 列表项里最后一个空段落（且容器不止一块）：移出容器（连按两次回车退出）；选中原子块：下面新建段落；回车前的网址自动加链接 |
+| `soft_break` | — | Shift+回车：hardBreak（代码块里 `\n`） |
+| `backspace` | — | 有选中：删除；不在行首：删除前一个字形簇（表情、旗帜、ZWJ 序列、组合符整体删）；行首：空代码块变段落（非空不动）→ 标题变段落 → 折叠标题处拆掉折叠块 → 列表项变段落（列表拆开）→ 引用 / 标注框第一块移出容器 → 分栏列、单元格、同步块原件的开头不动（这三种容器是合并边界，退格 / 删除不跨出它们）→ 其余与前一个**可见**叶子合并（收起的折叠块只看标题；前面是原子块 / 表格 / 分栏时选中它，当前是空段落则先删掉）；节点选区、块选择：删除 |
+| `delete` | — | 向后删除，与退格对称：行尾把下一个可见叶子并进来（下一个是折叠标题先拆掉折叠块；下一个列表项带子列表时子项提到外层） |
+| `indent` | `{unit?}` | Tab：列表项进上一项子列表（第一项 noop）；非列表块成为上一块的子块（上一块是列表→进最后一项，折叠块→进内容并展开，引用 / 标注框 / 同步块原件→追加；否则 noop）；单元格→下一格全选（最后一格加一行）；代码块→插入 `unit`（缺省 `\t`），选中多行时每行加缩进；块选择逐块 |
+| `outdent` | `{unit?}` | Shift+Tab：嵌套项移到外层（后面的兄弟项成为它的子项），顶层项变段落（同网页版 liftListItem）；折叠内容 / 同步块里的块移到容器后；引用 / 标注框中间的块移出并把容器拆成两段；列表项里的子块移到列表后（列表拆开）；单元格→上一格；代码块→去掉行首一个 `\t` 或最多 4 个空格 |
+| `input` | `{text, rules?:true}` | 输入文字（替换选中）后做快捷输入：行首 `#`/`##`/`###`、`-`/`*`/`+`、`1.`（起始编号）、`[]`/`[ ]`/`[x]`、`>`、`"`、`>>`、```` ```语言 ````、`$$` + 空格，`---` / `___ ` / `*** `（分隔线插在上面）；行内闭合 `**x**` `__x__` `*x*` `_x_` `~~x~~` `~x~` `` `x` `` `$x$`（开头定界符前须是行首或空白）；空格前的网址自动链接。列表项第一行、单元格里不做块规则；挨着行内代码、代码块里不做任何规则。新列表与紧邻的同类型列表合并 |
+| `replace_text` | `{from?, to?, text, marks?}` | 替换文字，不触发规则（界面不经 CRDT 时把本地输入同步进块 JSON） |
+| `select_all` | — | Cmd/Ctrl+A：先选中整个叶子，已全选时变成块选择（窗口里除 before/after 外的全部块） |
+| `slash` | `{key, range?, date?}` | 斜杠菜单项（§11.4）。先删掉「/查询」（range 缺省时自动识别光标前的 `/`）。转换类转换当前块（文字保留）；插入类：当前是空段落（或只有空段落的列表项）时替换，否则插在单元后面（列表在此拆开，单元格里插在表格后）；分隔线 / 目录 / 面包屑后光标进入下一行，表格 / 分栏 / 同步块光标进第一格，其余选中新块并给副作用 |
+| `insert_block` | `{node}` 或 `{nodes}` | 插入给定块（建好子页面 / 数据库后插 childPage / childDatabase、插模板），规则同斜杠插入类 |
+| `add_below` | — | 块左侧加号：在所在顶层块下插入「/」段落，光标在「/」后，副作用 `open_slash` |
+| `turn_into` | `{type}` | 转换为：`text h1 h2 h3 bullet numbered todo toggle toggle_h1 toggle_h2 toggle_h3 quote callout code`。文字、颜色、对齐、子块保留：转列表 / 折叠 / 引用 / 标注框时原子块成为子块，转正文 / 标题 / 代码时子块提到后面。列表项只转这一项；引用、标注框的第一块代表整个容器；块选择逐块（整个列表被选中时整体换类型，转正文时每项一段），相邻同类型列表合并。目标与现状相同时 noop |
+| `set_color` | `{color}` | 块颜色（`red`… 或 `red_background`…，null / "" / "default" 清除），作用于叶子往上第一个可着色块（同网页版 setBlockColor）；块选择逐块 |
+| `set_align` | `{align}` | 段落 / 标题 `textAlign`，图片 `align` |
+| `set_attrs` | `{attrs}` | 改节点属性（上传完成写回 `src`、代码语言、公式、标注框图标、子页面 `pageId`……），白名单见 `settableAttrs`，值 null 删除；节点选区作用于节点，文本选区作用于叶子或往上第一个有这些属性的祖先 |
+| `toggle_task` | `{checked?}` | 勾选 / 取消待办；块选择：没全勾就全勾，否则全取消 |
+| `toggle_open` | `{open?}` | 展开 / 收起折叠块；收起时光标在内容里则移到标题末尾 |
+| `duplicate` | — | Cmd/Ctrl+D 复制单元（列表项复制为同级项，光标进副本同一位置）；块选择复制全部并选中副本；副本里的子页面 / 内嵌数据库产生 `duplicate_page` |
+| `delete_blocks` | — | 删除块（块选择 / 节点 / 文本所在单元），光标到前一个可见叶子末尾（没有则后一个开头，页面删空留一个空段落）；分栏只剩一列时拆掉 |
+| `move_up` / `move_down` | — | Cmd/Ctrl+Shift+↑/↓：与兄弟交换；容器（折叠内容、引用、标注框）首 / 末块移出容器；列表首 / 末项越过列表前 / 后一块；块选择整体移动（须连续） |
+| `move_to` | `{target, leaf?, path?, side, page_id?}` | 拖动：放在目标（顶层块 id；`leaf` 文本叶子编号或 `path` 块内子节点路径给出时为该节点所属单元）`before` / `after`，或 `left` / `right` 并排成分栏（目标已在分栏里则新增一列，宽度重置等分；新分栏沿用目标顶层 id）；目标是列表项而源不是时列表拆开；拖出的列表项包回原类型列表；`page_id` 表示拖到页面树节点上：从本页删除并给 `move_to_page`；拖进自己 noop |
+| `toggle_mark` | `{mark}` | `bold italic underline strike code subscript superscript`：范围全有则去掉，否则全加；折叠时只改继续输入标记；行内代码排斥其他标记（评论标记除外），上下标互斥；代码块里 noop；块选择作用于全部文字 |
+| `set_mark` | `{mark, attrs}` | `textColor` / `highlight`（`{color}`，COLORS 之一）及可切换标记；attrs null 去掉 |
+| `set_link` | `{href, text?}` | 有选中：加 / 改链接（无协议补 `https://`，拒绝 `javascript:` `data:` `vbscript:` `file:`）；光标在链接里：作用于整个链接；href 空：去链接；光标不在链接里且给了 text：插入带链接文字 |
+| `clear_format` | — | 去掉选中文字的全部标记（链接、评论保留）；折叠时清空继续输入标记 |
+| `inline_math` | — | 选中文字变行内公式（latex = 文字，同网页版格式栏）；折叠时插入空公式；结果选中公式并给 `edit_node`（带 range） |
+| `pick` | `{kind, id?, date?, end?, title?, range?}` | `@` / `[[` 选择结果：删掉触发文字（range 缺省自动识别）后插入 `page` / `user` / `date` 提及加一个空格（`[[` 的结果也是页面提及，对应仓库文件里的 `[[路径\|标题]]`）；`link_to_page` 插页面链接块；`new_page` 给 `create_page`（界面建好后再以 `page` 调一次） |
+| `insert_date` | `{date?, end?}` | `/日期`：插入日期提及（date 缺省为核心时区的今天） |
+| `paste` | `{text?, html?, blocks?, inline?, mode?, files?}` | §11.5 |
+| `cut` | `{titles?, users?}` | 剪切：结果带 `clipboard`，同时删掉选中内容 |
+| `table` | `{op}` | 光标在单元格里：`add_row_before/after add_col_before/after delete_row delete_col toggle_header_row toggle_header_col delete_table`；删到没有行 / 列时删除表格 |
+
+### 11.3 副作用（`side_effects`）
+
+`{kind, block?, leaf?, path?, page_id?, title?, accept?, picker?, file?, data?, blocks?, range?, attr?, then?}`，`block` + `path`（块内子节点路径）指向结果里相关的节点，节点是文本叶子时另给 `leaf`：
+
+| kind | 界面要做的事 |
+|---|---|
+| `choose_file` | 打开文件选择（`accept`：image / video / audio / file），上传后对 `block/leaf` 用 `set_attrs` 写回 `src` 等 |
+| `upload` | 粘贴 / 拖入的文件（`file`：name、mime、size、path、token 原样带回）或 HTML 里的 data: 图片（`data`），上传后写回 |
+| `edit_node` | 打开该原子块的编辑器（`attr`：url / latex / code；行内公式带 `range`） |
+| `open_slash` | 在 `block/leaf` 处打开斜杠菜单（`range` 是「/」） |
+| `open_picker` | 打开选择器（`picker`：link_to_page / mention），选好后调 `pick` |
+| `create_page` / `create_database` | 建子页面 / 内嵌数据库（`title`），然后按 `then` 调 `insert_block` 或 `pick` |
+| `duplicate_page` | 复制 `page_id` 页面，把新 id 用 `set_attrs` 写回 `block` 的 `pageId` |
+| `move_to_page` | 把 `blocks` 追加到 `page_id` 页面末尾（`api` 块操作接口） |
+
+### 11.4 斜杠菜单（`edit.slash_items {query?}` → `{items}`）
+
+每项：`{key, icon, group(basic/media/diagrams/advanced), group_zh, group_en, name_zh, name_en, keywords, shortcut?, action(turn_into/insert/create/picker/inline), web}`。清单与顺序同网页版 `extensions/slash.ts`（32 项：text h1 h2 h3 bullet numbered todo toggle quote callout divider page link table columns2 columns3 code math toc breadcrumb database image file video audio bookmark embed mermaid mindmap whiteboard chart graphviz），图标名就是网页版 `icons.ts` 的名字。另加 Notion 有、网页版待补的 7 项（`web: false`，模块 E 请补上）：`toggle_h1/2/3`（折叠标题）、`synced`（同步块）、`mention`（提及）、`date`（日期）、`inline_math`（行内公式）。过滤规则同网页版：中英文名、拼音关键词、key 包含查询（不区分大小写），最多 40 项。
+
+### 11.5 辅助方法
+
+| 方法 | 参数 → 返回 | 说明 |
+|---|---|---|
+| `edit.paste` | 同 `edit.apply`（cmd 固定 paste） | 粘贴优先级：文件（插图片 / 视频 / 音频 / 附件占位块 + 每个文件一个 `upload`，同网页版 filedrop）> 代码块里一律纯文本 > `blocks`（本程序复制的块，原样并换新 id）> `mode: "plain"` > `html`（清洗后转换：认得网页版 / 本程序复制的 `div[data-type]`、Google 文档、GitHub 待办、表格、代码语言、`<details>`；去掉脚本样式注释与不安全链接）> `text`（像 Markdown 就按增强 Markdown 解析，否则按行成段落）。选中文字时粘贴一个网址 = 加链接。插入：单个段落并进当前行；多块时当前行拆开，首段并进前半、末段并进后半；空段落整体替换；列表项里粘多行成为同级新项；单元格里只粘文字（块间软换行）；块选择时替换选中块 |
+| `edit.copy` | `{blocks, before?, after?, sel, titles?, users?}` → `{markdown, text, html, blocks, inline}` | 复制为增强 Markdown、纯文本、HTML（外部程序可读，结构与网页版 TipTap 相同，粘回网页版 / 本程序无损）与内部块 JSON（界面放进自定义剪贴板类型，粘贴时放进 `paste.blocks`）。文本选区复制一段文字（`inline: true`），节点 / 块选择复制整块，光标折叠时为空 |
+| `edit.trigger` | `{block, sel}` → `{trigger: {kind: slash\|mention\|link, query, range} \| null}` | 界面每次输入后调用（或本地按同样规则判断）：`/`、`@` 前是行首或空白、查询里没有空白；`[[` 的查询可有空格，遇 `]]` 结束；`/` 只在段落与标题里；代码里不触发 |
+| `edit.leaves` | `{block}` → `{leaves: [{index, path, type, attrs, text, length, runs:[{from,to,marks}], atoms:[{at,node}], ancestors:[{type,attrs,index,count}]}]}` | 顶层块按文档顺序展开成叶子（文本叶子与原子块），三端据此建原生视图：`index` 是文本叶子编号（原子块为 -1，用 `path`），`text` 里行内原子是 U+FFFC |
+| `edit.offsets` | `{text, from, to, offsets:[…]}` → `{offsets}` | 单位 `utf16` / `cp`（码点，GtkTextIter）/ `utf8`（字节，Rust 字符串）互换；Go 侧另有 `UTF16ToCodepoint` 等函数 |
+| `edit.config` | `{}` → `{commands, input_triggers, turn_into, colors, toggle_marks, table_ops, slash, textblock_types, atom_types, block_types}` | 静态配置。`input_triggers`（空格、`* _ ~ \` $ -`、不换行空格）：输入这些字符时走 `input` 命令，其余字符本地直接输入 |
+| `edit.html_to_blocks` | `{html}` → `{blocks}` | HTML 转块（拖入网页内容等），导入也可复用 `editcore.HTMLToBlocks` |
+| `edit.merge3` | `{base, ours, theirs}` → `{block, clean}` | 撤销用的三方合并（§11.6） |
+
+### 11.6 撤销 / 重做（界面持有撤销栈，§14.5）
+
+1. 按页面维护两个栈。一步 = `{blocks: [{id, before: 块 JSON | null, after: 块 JSON | null, pos_before, pos_after}], sel_before, sel_after}`：`before` 为 null 表示这一步新建了该块，`after` 为 null 表示删除了。由 `edit.apply` 的结果直接得出：`changed` 里的块取旧 / 新 JSON，`removed` 的块 `after = null`，新出现的 id `before = null`。
+2. 合并：连续输入（同一叶子、本地打字或 `input` / `replace_text` 且没有触发规则）间隔 500 ms 内并成一步；其他命令（拆块、粘贴、转换、快捷输入触发的规则……）各自一步。快捷输入触发后紧接着撤销，恢复成触发前（含刚打的字符），与网页版 undoInputRule 一致。
+3. 撤销一步：对其中每个块，现在的 JSON 与 `after` 相同 → 直接换成 `before`；不同（期间合并进了别人的改动）→ 调 `edit.merge3 {base: after, ours: before, theirs: 现在}`，`clean` 时用返回的块，否则这个块放弃撤销（保留别人的字），整步结束后轻提示「部分内容已被他人修改，未完全撤销」。`before = null` 的块：现在仍等于 `after` 才删除；`after = null` 的块：按 `pos_before` 重新插入（id 不变）。选区恢复成 `sel_before`（块不存在时放到最近的叶子）。
+4. 撤销结果作为一次普通编辑经块操作接口提交（带 `base_seq`），CRDT 下它是新的编辑，不会撤掉别人的字；同时把对称的一步压进重做栈。任何新的本地编辑清空重做栈。远端改动不进撤销栈。
+5. 栈深度 200 步；切走（标签不可见）时撤销栈与页面数据一起释放（§14.8），不跨会话保存。
+
+### 11.7 测试向量（`internal/editcore/testdata/*.json`）
+
+每个文件 `{comment, vectors: [{name, desc, input, expect?, error?}]}`：`input` 就是 `edit.apply` 的完整请求（带 `new_ids`，结果确定），`expect` 是完整返回，`error` 表示应返回该错误码（目前都是 `bad_request`）。三端回归：把 `input` 原样发给核心，结果与 `expect` 做 JSON 等价比较；界面侧把 `expect` 应用到视图、再提交，检查本地状态与 `expect.blocks` 一致。共 371 条（39 个文件，按命令或容器分组），覆盖每个命令在段落、标题、列表 / 待办、折叠块、标注框、引用、表格单元格、分栏、同步块、代码块里的情形。
+
+向量由 `cases_*_test.go` 的用例表生成：用例用增强 Markdown 写窗口与期望（`ǀ` 是光标 / 焦点，`ǂ` 是锚点），先按 Markdown 期望核对语义，再与 JSON 逐字节比对；改了行为时 `EDITCORE_UPDATE=1 go test ./internal/editcore -run TestVectors` 重新生成。另有随机命令测试（各种容器 × 各种位置 × 全部命令，结果都必须通过 `Validate`）。
+
+### 11.8 取舍与契约补充（模块 I 定）
+
+- **窗口语义**：`blocks` + `before` / `after` 是一段连续的顶层块，结果整体替换这一段（含没变的块），另给 `changed` / `removed`，界面只为它们发操作。拖动到远处时窗口取源到目标的整段。
+- **叶子编号只数文本块**（与 CRDT §10.6 一致）；原子块没有叶子编号，节点选区、副作用、拖动目标用块内子节点路径 `path` 定位。
+- 已知 CRDT 问题（已报告模块 A）：`crdt.FromPM` 会丢掉容器里没有属性的空段落（例如引用里最后一个空段落），物化后叶子数比 `TextLeaves` 少一个；editcore 产出的空段落都带 id，不受影响。
+- **顶层块转换沿用 id**（§11.1）；网页版目前包列表时新建 id，建议模块 E 跟进。
+- **行首退格**按 Notion：标题、列表项、折叠标题、引用 / 标注框第一块先「降级 / 拆掉」，再按一次才合并；网页版（TipTap）对列表项是先与上一项合并。**顶层列表项 Shift+Tab** 按网页版变段落（Notion 不动）。
+- **回车**：行首回车在上方插空块且光标留在原块（原块保留 id，对 CRDT 改动最小）；新块继承颜色与对齐（同网页版 keepOnSplit）。展开的折叠标题回车按 Notion 在内容开头新建一块（网页版是跳进已有的第一块）。**表格单元格里回车是软换行**（单元格在 Markdown 里只能写 `<br>`，网页版拆段落会在往返后变成同样结果）。
+- **斜杠菜单的转换项**（标题、列表、折叠、标注框……）一律转换当前块并保留文字（Notion）；网页版的折叠 / 标注框是插入新块、列表是切换（再选一次会取消），建议模块 E 统一成转换。`link`（页面链接）打开页面选择器插入页面链接块（网页版是插入 `@`）。
+- **链接与评论标记不向后延续**（同 CRDT §10.1）；网页版 autolink 打开时链接会延续，建议统一。行内代码排斥其他标记时**评论标记保留**。
+- 斜杠「子页面 / 数据库」不在编辑语义里建页面，用副作用交给界面，界面建好后 `insert_block`。
+- 新增辅助方法 `edit.paste`、`edit.copy`、`edit.trigger`、`edit.leaves`、`edit.offsets`、`edit.config`、`edit.html_to_blocks`、`edit.merge3`（§4.2 方法表已列）。
+- HTML 清洗与转换在 `editcore` 里新写（`importer` 里没有现成的 HTML 转换），导入以后可复用 `editcore.HTMLToBlocks`。
+- 偏移落在代理对 / 多字节字符中间时向前取整；超出长度截到末尾。
+
+### 11.9 提交与远端改动
+
 - 原生界面在本地把命令结果应用到视图上，再用 `api` 的块操作接口（`POST /api/pages/{id}/ops`，带 `base_seq`）提交给工作区引擎。普通打字：界面每 150 ms（静止时立即）把变化的块提交；核心若能拿到细粒度输入（界面传 `edit.text` 事件：`{ws, page, block, leaf, from, to, text}`）就直接 `ApplyText`。
 - 远端改动（`ws.event` 的 `blocks`）：没有本地未提交改动的块直接替换；正在编辑的块由核心负责合并（核心持有 CRDT，界面收到的就是合并后的内容与修正后的光标位置 `sel_fix`），界面替换文本时保持光标、滚动位置与输入法状态（输入法组字期间推迟替换，组字结束立即应用）。
 
@@ -793,6 +928,26 @@ func TextLeaves(pm json.RawMessage) ([][]int, error)      // §10.3 叶子编号
 - 在线状态与光标：发送 / 接收 `presence`，画协作者光标与头像。
 - Obsidian 功能：页面属性、右侧面板（大纲 / 反向链接 / 出链 / 标签 / 局部图谱 / 页面信息）、书签分组、快速切换、命令面板、日记、模板、标签胶囊与标签页、全库图谱页（网页用 Canvas 2D 照核心同一份布局结果画：服务器新增 `GET /api/graph`，由服务端调用同一个布局函数）、散落文件显示。
 - 设置里「登录设备」列出客户端设备令牌。
+
+### 15.1 网页版实现约定（模块 E 落地时补充）
+
+- **块同步**：`put` 同时带 `base_version`（旧服务器用）与 `base_seq`；`base_seq` 取该块最近一次确认的 `seq`。块还没有 CRDT（已确认 `seq` 为 0）时另带 `base_data`（已确认的块内容），服务器据此做三方合并。响应的每条结果读 `{id, version, seq?, data?, conflict?, deleted?}`：有 `data` 就以它作为已确认内容，它与提交内容不同（服务器合并进了别人的字）时把编辑器里的块原地换成它。
+- 已确认内容换进编辑器时只替换真正变了的区间（块展平成记号做最小差异，逐段替换，光标、选区随映射移动）；替换不成立时退一步整段替换，再不行整块替换。输入法组字期间推迟到组字结束。
+- 提交在路上时又打了字：以「提交的内容」为基准，对「当前内容」与「服务器合并结果」做三方合并（任一方删掉的删掉，双方插入都保留，同一处远端在前、本地在后，相同插入只留一份），把结果换进编辑器并接着提交。合不出合法结构时保留本地版本、下次提交，并给「结构性冲突」轻提示。
+- 远端 `blocks` 消息里 `seq` 不大于已确认 `seq` 的直接丢弃；编辑中或提交中的块收到远端改动时不直接替换，而是立即提交本地，用服务器合并结果替换。`conflict: true` 只当作结构性冲突提示，不再有「写者胜」提示。
+- **在线状态**：发送 `{type:"presence", data:{page, state}}`，`state = {block, anchor, head, color, name, anchor_block?}`；`anchor` 与 `head` 不在同一块时 `block` 是 head 所在块、`anchor_block` 是 anchor 所在块。偏移口径（与 CRDT 序列一致）：块内按文档顺序，每个文本块开头计 1（段落标记），每个 UTF-16 码元计 1，每个行内节点（提及、行内公式、换行）计 1，块内原子节点计 1，容器的开头结尾不计；顶层是原子块时偏移恒为 0。每 10 秒重发一次当作心跳，离开页面发 `state: null`；收到陌生连接的在线状态时立即回发一次（不必等心跳），也接受服务器的 `presence.list`。头像只显示别人（同一人多个窗口合并成一个），点头像滚到其光标处。
+- **页面属性**：`PATCH /api/pages/{id}` 带整份 `props: {键: {type, value}}`（不是逐键补丁），响应带回 `props`；`GET /api/pages/{id}` 的 `props` 对普通页面同此结构（只给值时网页按值推断类型）。
+- **书签**：沿用 `/api/favorites` 前缀。`GET /api/favorites` → `{items: [{id, kind, target, title, group_id, position, page?}], groups: [{id, name, position}], pages}`（`pages` 留给旧客户端）；`POST /api/favorites {kind, target, title?, group_id?}` → `{item}`；`PATCH /api/favorites/{id} {title?, group_id?, position?}`；`DELETE /api/favorites/{id}`（`id` 是书签 id，旧数据里页面书签的 id 也可以是页面 id）；分组 `POST /api/favorites/groups {name}` → `{group}`、`PATCH /api/favorites/groups/{id} {name?, position?}`、`DELETE /api/favorites/groups/{id}`（组里的书签移到未分组）。`target`：page `{page}`、block `{page, block}`、search `{query}`、graph `{query: 图谱页地址参数}`。书签变化时服务器推 `{type:"favorites"}`，网页重新拉取。
+- **日记与模板设置**：`GET /api/spaces/{id}/settings` → `{daily: {folder, format, template, open_on_start}, templates: {folder, date_format, time_format}}`，`PUT` 同结构整份保存；`folder` / `template` 是页面 id，空串表示空间根 / 不用模板。「上一篇 / 下一篇日记」网页在页面树里按日期格式解析日记文件夹下的标题自己算，不需要接口。「插入模板」在浏览器里替换变量后插到光标处（随普通块提交）；「从模板新建页面」先建空页面再 `POST /api/templates/apply`，服务器没有这个接口时退回 `POST /api/pages` 的 `template_id`。
+- **链接 / 标签 / 图谱接口的查询参数**：`GET /api/links/{page}` 的 `blocks[].snippet`、`unlinked[].snippet` 按纯文本显示（带标签会被去掉）。`GET /api/tags?space=` 可以给树（`children`）也可以给扁平列表（`tag` 为完整路径）。`GET /api/tags/{tag}/pages?space=` → `{pages: [PageMeta 或 {meta, snippet}]}`。`GET /api/graph?scope=all|local&space=&page=&depth=&tag=…&folder=…&tags=0|1&attachments=0|1&orphans=0|1&unresolved=0|1&w=&h=&pinned=<JSON>` → `{nodes: [{id, title, kind, x, y, r, color?}], edges: [{a, b}]}`；`tags` 是「显示标签节点」开关，过滤用重复的 `tag`。
+- **未链接的提及一键链接**：网页自己做：取那一页、找到块里第一处标题或别名（不在代码、链接里），换成页面提及，带 `base_seq` 经块操作接口提交。
+- **标题搜索**：`GET /api/search?mode=titles&q=&limit=` → `{results: [{meta, alias?, path?}]}`，按相关度排好序；网页再与本地页面树的模糊匹配合并（本地不做拼音）。
+- **散落文件**：`GET /api/spaces/{id}/tree?files=1` 额外返回 `files: [{id, page_id, name, size, mime}]`，`page_id` 为空表示在空间根。预览：图片、音视频直接用 `/api/files/{id}`；PDF 取成 blob 再嵌入（附件接口带沙箱 CSP，浏览器的 PDF 阅读器在里面打不开）；纯文本最多显示 200 KB；下载用 `?download=1`。
+- **快捷键**：命令面板 Mod+K / Mod+Shift+P，快速切换 Mod+O，全文搜索 Mod+Shift+F（原来的 Mod+K 搜索改为命令面板），右侧面板 Mod+Shift+\\。浏览器无法拦截的组合（Mod+Shift+I、Mod+Shift+T 等）不作默认快捷键，命令都能从面板执行。
+- **块比较与提交的紧凑形式**：网页比较块是否变化时，两边都先去掉值为 null 或等于 TipTap 结构默认值的属性再比（原生端 / 编辑语义核心建的紧凑块不会被整块重写）；提交时只去掉 null，默认值照写（避免另一端对缺省值理解不同，例如折叠块的 `open`）。
+- **斜杠菜单与编辑语义对齐（§11.8）**：补上折叠标题 1–3、同步块、提及、日期、行内公式（`editcore/slash.go` 里这 7 项的 `web` 已改为真，只改了这一处）；列表、待办、引用、标注框、折叠块、折叠标题、代码块一律「转换当前块并保留文字」（已经是该类型时不再切换回去；列表项第一段等结构不允许处退回插入新块）；顶层块被包进列表、引用、标注框、折叠块时沿用原顶层 id，里面的段落换新 id。链接标记不向后延续（`inclusive: false`）。
+- **书签、日记模板、图谱的最终接口以服务端为准**（模块 B）：书签 `GET/POST /api/bookmarks`、`PATCH/DELETE /api/bookmarks/{id}`（排序用 `after_id` / `first` / `move`，target 里是 `page_id` / `block_id`）、分组 `/api/bookmark-groups`；日记设置 `GET/PUT /api/daily/settings?space=`（`parent_id, format, template_id, open_on_start`）、模板设置 `/api/templates/settings?space=`（`parent_id, date_format, time_format`）；`POST /api/daily {space, date?, direction?: prev|next, tz}`；`POST /api/templates/apply {template, page? | new_page: {space_id, parent_id, title}, tz}`；按标签找页面 `GET /api/tags/pages?tag=&space=`；图谱参数 `show_orphans / show_attachments / show_tags / show_unresolved / tags=a,b`。本节上面几条里与此不同的写法作废。图谱 `laid_out: false`（公共引擎布局还没接上）时网页在浏览器里先做一次力导向布局；「只看某页面下」在浏览器里筛。
+- **设备令牌**：网页「设置 → 安全 → 客户端设备」用 `GET /api/me/devices` 列出、`DELETE /api/me/devices/{id}` 撤销；「访问令牌」列表不显示 `kind = device` 的令牌。
 
 ## 16. 构建、发布与仓库布局
 
