@@ -26,7 +26,7 @@ export default {
     lock: '锁定页面', unlock: '解锁页面', locked: '页面已锁定', font: '字体', fontDefault: '默认', fontSerif: '衬线', fontMono: '等宽',
     lastEdited: '最后编辑', trashed: '此页面在回收站中', restore: '恢复', deleteForever: '彻底删除', notFound: '页面不存在或没有权限',
     readOnly: '只读', copyLink: '复制链接', exportMarkdown: '导出 Markdown', emptyHint: '输入 / 插入内容', placeholder: '输入文字，或输入 / 选择块',
-    subpages: '子页面', conflict: '有内容被同时修改，已保留你的版本，旧内容可在历史版本中找回',
+    subpages: '子页面', structConflict: '有一段内容的结构被同时修改，已保留你的版本，另一份可在历史版本中找回',
   },
   history: { title: '历史版本', restore: '恢复此版本', current: '当前', empty: '还没有历史版本', reasons: { auto: '自动保存', conflict: '并发修改前', ai: '智能体修改前', before_restore: '恢复前', manual: '手动' }, restored: '已恢复' },
   trash: { title: '回收站', empty: '回收站是空的', confirmDelete: '彻底删除后无法恢复，确定吗？', searchPlaceholder: '按标题筛选' },

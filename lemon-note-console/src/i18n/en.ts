@@ -26,7 +26,7 @@ export default {
     lock: 'Lock page', unlock: 'Unlock page', locked: 'Page locked', font: 'Font', fontDefault: 'Default', fontSerif: 'Serif', fontMono: 'Mono',
     lastEdited: 'Last edited', trashed: 'This page is in the trash', restore: 'Restore', deleteForever: 'Delete forever', notFound: 'Page not found or no access',
     readOnly: 'Read only', copyLink: 'Copy link', exportMarkdown: 'Export Markdown', emptyHint: 'Type / to insert', placeholder: "Type text, or '/' for blocks",
-    subpages: 'Subpages', conflict: 'Someone edited the same content. Your version was kept; the older one is in page history',
+    subpages: 'Subpages', structConflict: 'The structure of a block was changed by someone else at the same time. Your version was kept; the other one is in page history',
   },
   history: { title: 'Page history', restore: 'Restore this version', current: 'Current', empty: 'No history yet', reasons: { auto: 'Autosave', conflict: 'Before concurrent edit', ai: 'Before assistant edit', before_restore: 'Before restore', manual: 'Manual' }, restored: 'Restored' },
   trash: { title: 'Trash', empty: 'Trash is empty', confirmDelete: 'This cannot be undone. Delete forever?', searchPlaceholder: 'Filter by title' },

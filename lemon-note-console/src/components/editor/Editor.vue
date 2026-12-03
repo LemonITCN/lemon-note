@@ -25,7 +25,7 @@ const editor = shallowRef<Editor>()
 let sync: BlockSync | null = null
 const handlePos = ref<number | null>(null)
 const blockMenuOpen = ref(false)
-let conflictShown = 0
+let conflictShown = 0 // 结构性冲突轻提示的节流
 
 function create() {
   const e = new Editor({
@@ -39,7 +39,7 @@ function create() {
   ;(e.storage as any).lnPage = { pageId: props.pageId, spaceId: props.spaceId }
   sync = new BlockSync(props.pageId, e, props.blocks, {
     onState: (s) => emit('state', s),
-    onConflict: () => { if (Date.now() - conflictShown > 10000) { conflictShown = Date.now(); toast.info(t('page.conflict')) } },
+    onStructuralConflict: () => { if (Date.now() - conflictShown > 10000) { conflictShown = Date.now(); toast.info(t('page.structConflict')) } },
     onError: (err: any) => { if (err?.code !== 'network') toast.error(errorText(err)) },
   })
   e.on('update', ({ transaction }) => { if (!transaction.getMeta(REMOTE_META)) sync?.schedule() })
