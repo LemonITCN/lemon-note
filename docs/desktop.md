@@ -1180,7 +1180,7 @@ Selection（偏移一律 UTF-16）：
 
 契约里没写死、macOS 端实现时定下的做法，Windows / Linux 端照此对齐：
 
-- **工程**：`lemon-note-desktop/macos`（SwiftPM，产品 LemonNote，最低 macOS 12，界面库 LemonNoteKit 默认 MainActor 隔离）；打包 `lemon-note-desktop/scripts/build-macos.sh`：arm64 + x86_64 通用二进制，核心放 `Contents/Helpers/lemon-note-core`，兜底文案放 `Contents/Resources/strings/`，Bundle ID `cn.lemonit.lemonnote.desktop`（与服务器带界面版 `LemonNote.app` 区分），DMG 名 `LemonNote-Desktop-<版本>-macos-universal.dmg`；有 `MACOS_SIGN_IDENTITY` 用证书签名，否则临时签名。图标按网页版 favicon 现画。
+- **工程**：`lemon-note-desktop/macos`（SwiftPM，产品 LemonNote，最低 macOS 12，界面库 LemonNoteKit 默认 MainActor 隔离）；打包 `lemon-note-desktop/scripts/build-macos.sh`：arm64 + x86_64 通用二进制，核心放 `Contents/Helpers/lemon-note-core`，兜底文案放 `Contents/Resources/strings/`，Bundle ID `cn.lemonit.lemonnote.desktop`（与服务器带界面版 `LemonNote.app` 区分），DMG 名 `LemonNote-Desktop-<版本>-macos-universal.dmg`；有 `MACOS_SIGN_IDENTITY` 时用证书签名（核心子程序、.app、DMG 都带安全时间戳 `--timestamp`，.app 与核心开 hardened runtime，可直接公证），否则临时签名（不带时间戳）。图标按网页版 favicon 现画。
 - **文案**：`strings/macos.<语言>.json` 只放 macOS 专属的键（`mac.*`），扁平的「键 → 字符串」；网页版与 desktop 的键由核心合并下发，界面直接用（`settings.*`、`backup.*`、`desktop.*` 等）。
 - **edit.apply 结果的应用**：返回的 `blocks` 整体替换请求里 `before + blocks + after` 的窗口（按顶层块 id 对齐），`changed` 只用于决定哪些块要重新提交；没有 `blocks` 时按 `changed` / `removed` 原地替换。
 - **块提交**：`put` 一律带 `base_data`（上次确认的块内容）与 `base_seq`；返回的 `data` 作为新的已确认内容，与提交内容不同就把编辑器里的块原地换成它（组字中推迟）。

@@ -9,7 +9,8 @@
 # 环境变量：
 #   LEMON_NOTE_VERSION   版本号（默认 scripts/version.sh）
 #   OUT                  输出目录（默认 <仓库>/dist，已在 .gitignore）
-#   MACOS_SIGN_IDENTITY  签名身份（Developer ID Application 证书名）；不设则临时签名（ad-hoc，只适合本机开发）
+#   MACOS_SIGN_IDENTITY  签名身份（Developer ID Application 证书名）：带安全时间戳与 hardened runtime 签 .app、核心与 DMG，可直接公证；
+#                        不设则临时签名（ad-hoc，不带时间戳，只适合本机开发）
 #
 # 产物：
 #   <输出目录>/macos-desktop/LemonNote.app
@@ -112,8 +113,10 @@ lipo -info "$APP/Contents/MacOS/LemonNote" "$APP/Contents/Helpers/lemon-note-cor
 
 # ---------- 签名：先里后外，不用 --deep ----------
 # 核心用固定标识符，系统授权（防火墙、文件夹访问）在升级后保留
-codesign --force --options runtime --timestamp=none --identifier cn.lemonit.lemonnote.desktop.core --sign "$ID" "$APP/Contents/Helpers/lemon-note-core"
-codesign --force --options runtime --timestamp=none --sign "$ID" "$APP"
+# 有开发者证书：安全时间戳 + hardened runtime（公证要求，核心子程序同样）；只有临时签名（-）时不要时间戳
+if [ "$ID" = "-" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
+codesign --force --options runtime $TS --identifier cn.lemonit.lemonnote.desktop.core --sign "$ID" "$APP/Contents/Helpers/lemon-note-core"
+codesign --force --options runtime $TS --sign "$ID" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 codesign -d --verbose=2 "$APP" 2>&1 | grep -E '^(Identifier|Authority|Signature|Format)' || true
 "$APP/Contents/Helpers/lemon-note-core" version || true
@@ -129,7 +132,7 @@ if [ $DMG = 1 ]; then
   DMG_PATH="$OUT/LemonNote-Desktop-${V}-macos-universal.dmg"
   rm -f "$DMG_PATH"
   hdiutil create -volname "Lemon Note" -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov -quiet "$DMG_PATH"
-  [ "$ID" = "-" ] || codesign --force --timestamp=none --sign "$ID" "$DMG_PATH"
+  [ "$ID" = "-" ] || codesign --force --timestamp --sign "$ID" "$DMG_PATH"
   hdiutil verify -quiet "$DMG_PATH"
   echo "DMG：${DMG_PATH}（$(du -h "$DMG_PATH" | cut -f1)）"
 fi
