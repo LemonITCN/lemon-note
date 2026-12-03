@@ -60,7 +60,7 @@ final class AppCore {
         return base
     }
 
-    static var tempDir: URL {
+    nonisolated static var tempDir: URL {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("LemonNote", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u

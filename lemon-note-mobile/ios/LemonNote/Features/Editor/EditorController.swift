@@ -938,7 +938,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         flushTimer?.invalidate()
         saveState.emit("saving")
         flushTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.flush() } }
+            MainActor.assumeIsolated { _ = Task { await self?.flush() } }
         }
     }
 

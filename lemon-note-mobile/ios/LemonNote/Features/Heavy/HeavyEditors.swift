@@ -159,7 +159,6 @@ final class MindmapEditorViewController: UIViewController, UIScrollViewDelegate 
         scroll.pin(to: view, safe: true)
         sceneView.fitWidth = false
         scroll.addSubview(sceneView)
-        sceneView.onTapNode = { [weak self] _ in }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
         sceneView.addGestureRecognizer(tap)
         let dbl = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))

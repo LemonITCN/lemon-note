@@ -159,7 +159,7 @@ final class DatabaseModel {
     func requery(_ delay: TimeInterval = 0.25) {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.query() } }
+            MainActor.assumeIsolated { _ = Task { await self?.query() } }
         }
     }
 

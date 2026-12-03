@@ -831,7 +831,7 @@ final class CoverView: UIView {
                 try? FileManager.default.copyItem(at: url, to: dst)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        Task {
+                        _ = Task {
                             do {
                                 let f = try await Attachments.upload(ws: s.wsID, url: dst, pageID: nil)
                                 self?.onChange?("lemon://file/" + f["id"].str)

@@ -199,7 +199,7 @@ final class AgentViewController: UIViewController, UITableViewDataSource, UITabl
                     try? FileManager.default.copyItem(at: url, to: dst)
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
-                            Task {
+                            _ = Task {
                                 guard let f = try? await Attachments.upload(ws: s.wsID, url: dst, pageID: nil) else { return }
                                 self?.images.append(f["id"].str)
                                 self?.renderRefs()
