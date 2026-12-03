@@ -229,6 +229,15 @@ func writeItem(b *bytes.Buffer, it Item) {
 		if x.Opacity > 0 && x.Opacity < 1 {
 			w.num("opacity", x.Opacity)
 		}
+		w.numNZ("rot", x.Rot)
+		if x.FlipX {
+			w.key("flip_x")
+			b.WriteString("true")
+		}
+		if x.FlipY {
+			w.key("flip_y")
+			b.WriteString("true")
+		}
 	case *Glyph:
 		w.str("g", x.G)
 		w.num("x", x.X)
@@ -274,6 +283,7 @@ func writeItem(b *bytes.Buffer, it Item) {
 		writeItems(b, x.Items)
 		if x.Clip != nil {
 			w.nums("clip", x.Clip[:])
+			w.numNZ("clip_r", x.ClipR)
 		}
 		if x.Opacity > 0 && x.Opacity < 1 {
 			w.num("opacity", x.Opacity)
@@ -469,6 +479,9 @@ type rawItem struct {
 	Crop   []float64 `json:"crop"`
 	G      string    `json:"g"`
 	Italic bool      `json:"italic"`
+	FlipX  bool      `json:"flip_x"`
+	FlipY  bool      `json:"flip_y"`
+	ClipR  float64   `json:"clip_r"`
 	Deco   string    `json:"deco"`
 	LH     float64   `json:"lh"`
 }
@@ -581,7 +594,7 @@ func decodeItems(raw []json.RawMessage, depth int, count *int) ([]Item, error) {
 			}
 			out = append(out, p)
 		case "image":
-			im := &Image{Base: b, Src: r.Src, X: r.X, Y: r.Y, W: r.W, H: r.H, R: r.R, Opacity: r.Op}
+			im := &Image{Base: b, Src: r.Src, X: r.X, Y: r.Y, W: r.W, H: r.H, R: r.R, Opacity: r.Op, Rot: r.Rot, FlipX: r.FlipX, FlipY: r.FlipY}
 			if len(r.Crop) == 4 {
 				im.Crop = &[4]float64{r.Crop[0], r.Crop[1], r.Crop[2], r.Crop[3]}
 			}
@@ -601,7 +614,7 @@ func decodeItems(raw []json.RawMessage, depth int, count *int) ([]Item, error) {
 			if err != nil {
 				return nil, err
 			}
-			g := &Group{Base: b, Items: items, Opacity: r.Op, TX: r.TX, TY: r.TY}
+			g := &Group{Base: b, Items: items, Opacity: r.Op, TX: r.TX, TY: r.TY, ClipR: r.ClipR}
 			if len(r.Clip) == 4 {
 				g.Clip = &[4]float64{r.Clip[0], r.Clip[1], r.Clip[2], r.Clip[3]}
 			}
