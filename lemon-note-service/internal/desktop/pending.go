@@ -18,9 +18,6 @@ func newUpdater(c *Core) *updater                 { return &updater{} }
 func (u *updater) startup()                       {}
 func (u *updater) helloFields(out map[string]any) {}
 
-func (c *Core) mGraphGet(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("graph.get")
-}
 func (c *Core) mUpdateCheck(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("update.check")
 }
