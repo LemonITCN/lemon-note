@@ -419,7 +419,7 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
         return off;
     }
 
-    public (int Anchor, int Head) Selection
+    public new (int Anchor, int Head) Selection
     {
         get
         {

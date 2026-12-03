@@ -328,7 +328,7 @@ internal sealed class PdfPreview : Border, IDisposable
             s.Width = Math.Min(w, size.Width * 2 * zoom);
             s.Height = s.Width * size.Height / Math.Max(1, size.Width);
         }
-        foreach (var i in rendered.Keys.ToList()) Drop(i);
+        foreach (var i in rendered.Keys.ToList()) DropPage(i);
         Ui.Run(RenderVisible);
     }
 
@@ -345,7 +345,7 @@ internal sealed class PdfPreview : Border, IDisposable
             if (y + h >= top - sv.ViewportHeight && y <= bottom + sv.ViewportHeight) want.Add(i);
             y += h;
         }
-        foreach (var i in rendered.Keys.Where(k => !want.Contains(k)).ToList()) Drop(i);
+        foreach (var i in rendered.Keys.Where(k => !want.Contains(k)).ToList()) DropPage(i);
         var ppd = 1.0;
         try { ppd = VisualTreeHelper.GetDpi(this).PixelsPerDip; }
         catch { }
@@ -375,7 +375,7 @@ internal sealed class PdfPreview : Border, IDisposable
         }
     }
 
-    private void Drop(int i)
+    private void DropPage(int i)
     {
         if (!rendered.TryGetValue(i, out var r)) return;
         rendered.Remove(i);
@@ -388,7 +388,7 @@ internal sealed class PdfPreview : Border, IDisposable
     public void Dispose()
     {
         disposed = true;
-        foreach (var i in rendered.Keys.ToList()) Drop(i);
+        foreach (var i in rendered.Keys.ToList()) DropPage(i);
         doc = null;
     }
 }

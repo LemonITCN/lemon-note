@@ -81,6 +81,8 @@ internal static class AppHost
                 case "--open-vault" when i + 1 < args.Length: PendingArgs.Add(args[++i]); break;
                 case "--open-page" when i + 2 < args.Length: PendingArgs.Add("page:" + args[i + 1] + ":" + args[i + 2]); i += 2; break;
                 case "--daily": PendingArgs.Add("daily:"); break;
+                // 资源管理器「打开方式」直接传来的 .md 文件或文件夹路径
+                case var p when !p.StartsWith("--", StringComparison.Ordinal) && (File.Exists(p) || Directory.Exists(p)): PendingArgs.Add(p); break;
             }
         }
     }

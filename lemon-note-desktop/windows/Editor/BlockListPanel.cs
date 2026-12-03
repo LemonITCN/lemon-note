@@ -72,7 +72,7 @@ internal sealed class BlockListPanel : Panel, IScrollInfo
             list.Add(measured.TryGetValue(id, out var h) ? h : src.Estimate(i, ContentWidth));
         }
         heights.Reset(list);
-        foreach (var id in realized.Keys.Where(k => !alive.Contains(k)).ToList()) Drop(id);
+        foreach (var id in realized.Keys.Where(k => !alive.Contains(k)).ToList()) DropView(id);
         foreach (var id in measured.Keys.Where(k => !alive.Contains(k)).ToList()) measured.Remove(id);
         InvalidateMeasure();
     }
@@ -80,17 +80,17 @@ internal sealed class BlockListPanel : Panel, IScrollInfo
     /// <summary>某个块的内容整个换了（视图重建）：释放旧视图，下一次测量重新创建</summary>
     public void Invalidate(string id)
     {
-        if (realized.ContainsKey(id)) Drop(id);
+        if (realized.ContainsKey(id)) DropView(id);
         InvalidateMeasure();
     }
 
     public void ReleaseAll()
     {
-        foreach (var id in realized.Keys.ToList()) Drop(id);
+        foreach (var id in realized.Keys.ToList()) DropView(id);
         measured.Clear();
     }
 
-    private void Drop(string id)
+    private void DropView(string id)
     {
         if (!realized.TryGetValue(id, out var v)) return;
         realized.Remove(id);
@@ -153,7 +153,7 @@ internal sealed class BlockListPanel : Panel, IScrollInfo
             // 测量后可能比估计高，范围要延长到真正盖住视口下方一屏
             if (i == to && TopOf(i) + dh < offset + h + overscan && to < source.Count - 1) to++;
         }
-        foreach (var id in realized.Keys.Where(k => !keep.Contains(k)).ToList()) Drop(id);
+        foreach (var id in realized.Keys.Where(k => !keep.Contains(k)).ToList()) DropView(id);
         if (anchorIndex >= 0 && anchorIndex < source.Count && offset > headerH && !anchorLocked)
         {
             var now = TopOf(anchorIndex) - offset;
