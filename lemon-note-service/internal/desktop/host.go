@@ -239,3 +239,12 @@ func (c *Core) mWSUnhost(ctx context.Context, p json.RawMessage) (any, error) {
 	}
 	return map[string]any{}, nil
 }
+
+// vaultRemote 托管后的仓库绑定的服务器工作区 id（没托管为空）。
+func (c *Core) vaultRemote(it wsItem) string {
+	info, _, err := vault.ReadInfo(it.Path)
+	if err != nil || info.Settings.Remote == nil {
+		return ""
+	}
+	return info.Settings.Remote.ServerWS
+}
