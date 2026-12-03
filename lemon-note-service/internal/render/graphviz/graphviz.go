@@ -196,6 +196,15 @@ func (r *renderer) assemble() *scene.Scene {
 		lab, xlab, hl, tl pt
 	}
 	var pe []placed
+	pe2paths := func(ps []placed) [][]pt {
+		var out [][]pt
+		for _, p := range ps {
+			if p.eg.ok && !p.ge.st.invis {
+				out = append(out, flattenPath(p.eg.path))
+			}
+		}
+		return out
+	}
 	box := newBBox()
 	for _, gn := range r.nodes {
 		box.add(gn.x-gn.w/2, gn.y-gn.h/2, gn.x+gn.w/2, gn.y+gn.h/2)
@@ -292,6 +301,7 @@ func (r *renderer) assemble() *scene.Scene {
 	sc := scene.New(math.Ceil(W*100)/100, math.Ceil(H*100)/100, bg)
 	dx := (W-cw)/2 - box.x0
 	dy := top - box.y0
+	r.placeClusterTitles(pe2paths(pe))
 	var items []scene.Item
 	// 子图框：外层先画
 	cls := append([]*gcluster(nil), r.clusters...)
@@ -349,10 +359,10 @@ func (r *renderer) assemble() *scene.Scene {
 			r.drawText(&out, ge.xlabel, p.xlab[0], p.xlab[1], ge.xlabel.w, ge.fontColor)
 		}
 		if ge.headLabel != nil {
-			r.drawText(&out, ge.headLabel, p.hl[0], p.hl[1], ge.headLabel.w, ge.fontColor)
+			r.drawText(&out, ge.headLabel, p.hl[0], p.hl[1], ge.headLabel.w, ge.portColor)
 		}
 		if ge.tailLab != nil {
-			r.drawText(&out, ge.tailLab, p.tl[0], p.tl[1], ge.tailLab.w, ge.fontColor)
+			r.drawText(&out, ge.tailLab, p.tl[0], p.tl[1], ge.tailLab.w, ge.portColor)
 		}
 		items = append(items, out...)
 	}
@@ -374,12 +384,43 @@ func (r *renderer) assemble() *scene.Scene {
 		if glLoc == 'b' {
 			ty = H - pad - gl.h/2
 		}
-		f := r.font(r.root, "fontsize", "fontname", fontSpec{size: 14})
-		_ = f
 		r.drawText(&out, gl, tx, ty, gl.w, r.textColor(r.root, ""))
 		sc.Add(out...)
 	}
 	return sc
+}
+
+// placeClusterTitles 居中的子图标题压到穿过的连线时，依次试靠左、靠右（与 Mermaid 的子图标题同一做法）。
+func (r *renderer) placeClusterTitles(paths [][]pt) {
+	for _, c := range r.clusters {
+		if c.label == nil || c.labelJust != 'c' {
+			continue
+		}
+		ty0 := c.y + 2
+		if c.labelLoc == 'b' {
+			ty0 = c.y + c.h - 6 - c.label.h
+		}
+		ty1 := ty0 + c.label.h + 4
+		free := func(x0, x1 float64) bool {
+			for _, poly := range paths {
+				for i := 1; i < len(poly); i++ {
+					if segRect(poly[i-1], poly[i], x0-4, ty0, x1-x0+8, ty1-ty0) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		cx := c.x + c.w/2
+		if free(cx-c.label.w/2, cx+c.label.w/2) {
+			continue
+		}
+		if free(c.x+8, c.x+8+c.label.w) {
+			c.labelJust = 'l'
+		} else if free(c.x+c.w-8-c.label.w, c.x+c.w-8) {
+			c.labelJust = 'r'
+		}
+	}
 }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }

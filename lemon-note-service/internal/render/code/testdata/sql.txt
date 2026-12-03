@@ -1,0 +1,2 @@
+SELECT id, count(*) AS n FROM pages WHERE title LIKE '%笔记%' -- 注释
+GROUP BY id HAVING n > 10;

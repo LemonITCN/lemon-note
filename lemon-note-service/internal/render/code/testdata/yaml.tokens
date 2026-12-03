@@ -1,0 +1,8 @@
+[0,4,"string","name"]
+[4,1,"punct",":"]
+[11,7,"string","version"]
+[18,1,"punct",":"]
+[20,3,"number","1.2"]
+[24,4,"string","list"]
+[28,1,"punct",":"]
+[36,4,"comment","# 注释"]

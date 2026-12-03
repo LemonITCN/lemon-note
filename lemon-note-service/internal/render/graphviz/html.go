@@ -189,18 +189,17 @@ type hlabel struct {
 }
 
 type htable struct {
-	rows                      [][]*hcell
-	border, cellborder        float64
-	spacing, padding          float64
-	bg, color                 string
-	rounded                   bool
-	port                      string
-	fixedW, fixedH            float64
-	ncol, nrow                int
-	colW, rowH                []float64
-	w, h                      float64
-	hasCellBorder, hasCellPad bool
-	hrRows, vrCols            map[int]bool // 行前 / 列前有分隔线
+	rows               [][]*hcell
+	border, cellborder float64
+	spacing, padding   float64
+	bg, color          string
+	rounded            bool
+	port               string
+	fixedW, fixedH     float64
+	ncol, nrow         int
+	colW, rowH         []float64
+	w, h               float64
+	hrRows, vrCols     map[int]bool // 行前 / 列前有分隔线
 }
 
 type hcell struct {
@@ -413,14 +412,12 @@ func (hb *htmlBuilder) table(n *hnode, f fontSpec) *htable {
 	t.border = attrNum(a, "border", 1)
 	if _, ok := a["cellborder"]; ok {
 		t.cellborder = attrNum(a, "cellborder", 1)
-		t.hasCellBorder = true
 	} else {
 		t.cellborder = t.border
 	}
 	t.spacing = attrNum(a, "cellspacing", 2)
 	if _, ok := a["cellpadding"]; ok {
 		t.padding = attrNum(a, "cellpadding", 2)
-		t.hasCellPad = true
 	}
 	if v, ok := a["bgcolor"]; ok {
 		t.bg = hb.colorFor(v)
@@ -430,11 +427,8 @@ func (hb *htmlBuilder) table(n *hnode, f fontSpec) *htable {
 	}
 	t.rounded = strings.Contains(strings.ToLower(a["style"]), "rounded")
 	t.port = a["port"]
-	if isTrue(a["fixedsize"]) {
-		t.fixedW, t.fixedH = attrNum(a, "width", 0), attrNum(a, "height", 0)
-	} else {
-		t.fixedW, t.fixedH = attrNum(a, "width", 0), attrNum(a, "height", 0)
-	}
+	// width / height 是最小尺寸（fixedsize 时也按最小尺寸处理）
+	t.fixedW, t.fixedH = attrNum(a, "width", 0), attrNum(a, "height", 0)
 	// 行与单元格（rowspan 占位）
 	occupied := map[[2]int]bool{}
 	r := 0

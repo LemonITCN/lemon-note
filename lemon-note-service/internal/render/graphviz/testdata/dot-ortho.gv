@@ -1,0 +1,6 @@
+digraph ortho {
+  splines=ortho
+  node [shape=box]
+  a -> {b c d}
+  b -> e; c -> e; d -> f; e -> g; f -> g
+}

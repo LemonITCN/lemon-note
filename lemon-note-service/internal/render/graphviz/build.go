@@ -40,9 +40,10 @@ func parseStyleAttr(v string) styleSet {
 		case part == "diagonals":
 			s.diagonals = true
 		case part == "striped":
-			s.striped = true
+			// 条纹 / 扇形填充简化为用颜色列表的第一个颜色填满
+			s.striped, s.filled = true, true
 		case part == "wedged":
-			s.wedged = true
+			s.wedged, s.filled = true, true
 		case part == "radial":
 			s.radial, s.filled = true, true
 		case part == "tapered":
@@ -104,6 +105,7 @@ type gedge struct {
 	headLabel, tailLab  *textBlock
 	pen                 string
 	fontColor           string
+	portColor           string // headlabel / taillabel 的颜色（labelfontcolor）
 	penW                float64
 	st                  styleSet
 	head, tail          []arrowPart // 箭头（已按 dir 决定画不画）
@@ -400,19 +402,15 @@ func (r *renderer) buildCluster(s *subgraph, parent *gcluster, depth int) *gclus
 	} else if hasColor(a, "color") {
 		gc.pen = r.color(a["color"], r.ink)
 	}
-	if hasColor(a, "fillcolor") && (gc.st.filled || hasColor(a, "fillcolor")) {
-		if gc.st.filled {
-			gc.fill = r.color(a["fillcolor"], "")
-		}
-	}
-	if gc.fill == "" && gc.st.filled {
-		if hasColor(a, "color") {
-			gc.fill = r.color(a["color"], r.defFill)
-		} else {
-			gc.fill = r.defFill
-		}
-	}
-	if gc.fill == "" && hasColor(a, "bgcolor") {
+	// 填充：filled 时依次取 fillcolor、color、默认浅灰；没有 filled 时取 bgcolor
+	switch {
+	case gc.st.filled && hasColor(a, "fillcolor"):
+		gc.fill = r.color(a["fillcolor"], "")
+	case gc.st.filled && hasColor(a, "color"):
+		gc.fill = r.color(a["color"], "")
+	case gc.st.filled:
+		gc.fill = r.defFill
+	case hasColor(a, "bgcolor"):
 		gc.fill = r.color(a["bgcolor"], "")
 	}
 	gc.fontColor = r.textColor(a, gc.fill)
@@ -700,6 +698,10 @@ func (r *renderer) buildEdge(e *edge) *gedge {
 		ge.pen = r.color(a["color"], r.ink)
 	}
 	ge.fontColor = r.textColor(a, "")
+	ge.portColor = ge.fontColor
+	if hasColor(a, "labelfontcolor") {
+		ge.portColor = r.color(a["labelfontcolor"], ge.fontColor)
+	}
 	ge.penW = r.penWidth(a, ge.st)
 	ge.arrowSize = math.Max(0, math.Min(10, num(a["arrowsize"], 1)))
 	dir := strings.ToLower(plainValue(a["dir"]))
