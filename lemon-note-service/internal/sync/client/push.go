@@ -13,8 +13,10 @@ import (
 	lnsync "github.com/LemonITCN/lemon-note/lemon-note-service/internal/sync"
 )
 
+// pushBatch 每批最多推多少条（测试里改小以覆盖多批与续传）。
+var pushBatch = 2000
+
 const (
-	pushBatch    = 2000
 	pushBytes    = 6 << 20 // 留余量，服务器上限 8 MB
 	maxTransient = 5       // 暂时性拒收（上级或附件还没到）重试几次后转进「未能同步」
 	uploadChunk  = 8 << 20

@@ -162,7 +162,7 @@ var Tables = []*Table{
 		nkey("space_id"), nkey("page_id"), integer("created_at"))),
 		Indexes: []Index{idx("ix_sync_tombstones_created", "created_at")}},
 	{Name: "sync_dirty", Journaled: true, Columns: cols(one(key("id"), key("t"), key("row_id"), integer("gen"), integer("first_seq"), key("del"),
-		nkey("page_id"), integer("created_at"))),
+		nkey("page_id"), text("fields"), integer("created_at"))),
 		Indexes: []Index{idx("ix_sync_dirty_first", "first_seq"), idx("ix_sync_dirty_page", "page_id")}},
 	{Name: "sync_state", Journaled: true, Columns: cols(one(key("id"), text("value"), integer("updated_at")))},
 	{Name: "sync_issues", Journaled: true, Columns: cols(one(id(), key("t"), key("row_id"), nkey("page_id"), key("code"), text("message"),

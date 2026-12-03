@@ -317,6 +317,8 @@ type Tx struct {
 	origin string
 	// syncInfo 记录本事务里同步表行的来源与范围（键：表\x00id）
 	syncInfo map[string]*opSync
+	// nextFields 是下一次 rawPut 的本地改动字段（putSynced 设置）
+	nextFields []string
 }
 
 // SetOrigin 标记发起改动的客户端连接（实时广播时不回发给它）。
