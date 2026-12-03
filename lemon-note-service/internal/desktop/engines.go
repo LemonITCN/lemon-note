@@ -12,6 +12,7 @@ import (
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/app"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/datadir"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/sync/client"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/vault"
 )
 
@@ -34,7 +35,8 @@ type engineSlot struct {
 	err      error
 	v        *vault.Vault
 	a        *app.App
-	connID   string // 引擎实时连接（进程内）的 id，填进 X-Lemon-Conn
+	syncer   *client.Syncer // 云端工作区、托管后的仓库的同步引擎
+	connID   string         // 引擎实时连接（进程内）的 id，填进 X-Lemon-Conn
 	unsub    func()
 	client   *http.Client
 	lastUsed atomic.Int64
@@ -214,6 +216,11 @@ func (c *Core) closeEngine(ws string, reason string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	if s.syncer != nil {
+		// 在线时先尽量把外箱推完（最多 5 秒，§5.2）
+		_ = s.syncer.Close()
+		s.syncer = nil
+	}
 	if s.v != nil {
 		if err := s.v.Close(ctx); err != nil {
 			c.log.Warn("关闭仓库出错", "ws", ws, "err", err)

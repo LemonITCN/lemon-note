@@ -200,3 +200,70 @@ func (v *Vault) pageFolder(id string) string {
 	parent, _ := v.svc.Cat.Page(m.ParentID)
 	return path.Join(v.pageFolder(m.ParentID), SafeName(parent.Title, v.untitled()))
 }
+
+// SyncBlobs 给同步引擎用的附件存储（sync/client.Blobs）：内容就是仓库里的文件。下载的附件按 files 表里的名字与所属页面放到附件位置。
+func (v *Vault) SyncBlobs() *SyncBlobStore { return &SyncBlobStore{v: v} }
+
+// SyncBlobStore 实现 sync/client.Blobs。
+type SyncBlobStore struct{ v *Vault }
+
+func (b *SyncBlobStore) Has(sha string) bool {
+	_, ok := b.v.FilePath(sha)
+	return ok
+}
+
+func (b *SyncBlobStore) Open(sha string) (io.ReadCloser, int64, error) {
+	p, ok := b.v.FilePath(sha)
+	if !ok {
+		return nil, 0, ErrMissing
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, 0, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, st.Size(), nil
+}
+
+func (b *SyncBlobStore) Put(sha string, r io.Reader) error {
+	v := b.v
+	var f struct {
+		Name   string  `db:"name"`
+		PageID *string `db:"page_id"`
+		Loose  bool    `db:"loose"`
+	}
+	_ = v.svc.Inst.Store.Get(context.Background(), &f, "SELECT name, page_id, loose FROM files WHERE sha256 = ? LIMIT 1", sha)
+	name := f.Name
+	if name == "" {
+		name = sha[:12]
+	}
+	hint := files.Hint{Name: name, PageID: deref(f.PageID)}
+	if f.Loose {
+		// 散落文件放回它所在文件夹页的文件夹里
+		hint.Path = path.Join(v.pageFolderOf(hint.PageID), safeFileName(name))
+		hint.Loose = true
+	}
+	got, _, err := (&attachStore{v: v}).Put(r, hint, 0)
+	if err != nil {
+		return err
+	}
+	if got != sha {
+		return fmt.Errorf("附件内容与哈希不一致")
+	}
+	return nil
+}
+
+// pageFolderOf 文件夹页本身的文件夹（散落文件所在位置）。
+func (v *Vault) pageFolderOf(id string) string {
+	if id == "" {
+		return ""
+	}
+	if r, ok := v.ix.ofPage(id); ok {
+		return pageDir(r)
+	}
+	return v.pageFolder(id)
+}
