@@ -1023,6 +1023,41 @@ Selection（偏移一律 UTF-16）：
 - 核心：引擎按 §5.2 关闭；同步、投影、渲染的 goroutine 都有退出条件；`render` 缓存有上限；大文件（附件、导入）一律流式处理。
 - 自测（§17）：脚本打开 / 关闭同一个大页面 50 次、切换工作区 20 次，前后内存差 < 10 MB。
 
+### 14.9 Windows 实现约定（模块 G 的决定）
+
+工程与构建
+- `lemon-note-desktop/windows/LemonNote.csproj`：net48、C# 12（PolySharp 补语言特性）、AnyCPU 一个 exe 跑 x64 与 ARM64；第三方只有 AvalonEdit；PDF 预览用系统自带的 `Windows.Data.Pdf`（经 `Microsoft.Windows.SDK.Contracts` 引用，不带额外 DLL）。清单声明 PerMonitorV2、长路径、Windows 10 1809 起。
+- 文案 `internal/desktop/strings/windows.{zh-CN,en}.json`（`win.*` 键，用词同 desktop.* 与网页版），编译时拷到 `Resources\strings`，核心起不来时启动失败页从这里取。
+- 纯逻辑（JSON、RPC 帧、分数索引、块账本、撤销、文本差异、高度索引、快捷键、模糊匹配、时区）在 `windows.tests`（.NET 8 xunit，链接同一份源码）里测；界面在 macOS 上只做编译检查。
+- `scripts/build-windows.sh`：交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
+- 自测 `--selftest-ui <目录> [--vault <仓库>] [--rounds 50] [--switches 20]`：用临时数据目录启动真核心，主窗口放屏幕外，遍历页面、同一个大页面开关 50 次、切换工作区 20 次，前后完整 GC 比较私有内存（差 < 10 MB）与资源计数（页面视图、块视图、文本视图、Scene、位图、标签页回到起点），结果写 `report.json`，退出码 0 为通过。
+
+窗口与布局
+- `WindowChrome` 自绘标题栏：侧栏与标签栏延伸到顶部，右上角三个窗口按钮共 138 px，最大化按钮回 `HTMAXBUTTON` 以支持 Windows 11 贴靠布局；标签栏在标题栏里，空白处可拖动窗口。
+- 右侧面板一个面板多个页签（大纲 / 反向链接 / 出链 / 标签 / 局部图谱 / 评论 / 页面信息），宽 320 可拖；状态按工作区记在 `client.json` 的布局里。
+- 轻提示在窗口底部居中，3 秒消失；需要处理的（核心退出、磁盘上的文件被改、同步盘冲突）放页面顶部横条。
+- 托盘：关闭行为选「最小化到通知区域」时关窗只隐藏，第一次弹气泡说明；托盘菜单：打开、今天的日记、快速切换、同步状态、退出。任务栏跳转列表：最近仓库（`--open-vault`）与最近页面（`--open-page <ws> <page>`），资源管理器传来的文件夹 / .md 路径直接打开。
+
+与核心的约定（界面侧）
+- 实时消息：打开页面 `ws.sub {ws, channel: "page:<id>"}`（引用计数，最后一个视图关闭才 `ws.unsub`）；发消息 `ws.send {ws, msg: {type, data}}`（`presence`、`client_tool_result`）。
+- 导出用 `api.save {ws, path, query, to, name}`；保存对话框已确认覆盖时先删旧文件，免得核心另存为「 (2)」。
+- 智能体运行事件用 `agent.watch {ws, run_id, after}`，事件经 `ws.event` 的 `run_event` 到达，`watch_end` 后运行还没结束就按最后的 `seq` 重新订阅；核心没有这个方法时每秒拉一次会话。
+- 登录按 `server.login` 返回的 `stage` 走：`totp` → `server.mfa`；`totp_setup` → `server.totp_setup` 取密钥与二维码（核心编好的 `qr` 原生绘制）→ `server.totp_confirm`，完成后显示恢复码；`device_name` 传计算机名。
+- 书签用 §15.1 最终口径 `/api/bookmarks`、`/api/bookmark-groups`（target 写 `page_id` / `block_id`），第一次 404 时退回 `/api/favorites`；日记与模板设置用 `/api/daily/settings`、`/api/templates/settings`，上级页面与模板用页面选择器选；`tz` 传 IANA 名（.NET Framework 没有转换函数，界面内置常用时区表，表外按整点偏移给 `Etc/GMT±N`）。
+- 块提交按 §9.7 / §15.1 带 `base_version`、`base_seq` 与 `base_data`（块账本里记的上次确认内容），确认后以响应的 `data` 为准；`edit.text` 细粒度输入不受影响。
+- 命令 id 用界面自带的表（`app.*`、`page.*`、`tab.*`、`pane.*`、`nav.*`、`view.*`、`right.*`、`daily.*`、`template.*`、`graph.open`、`agent.toggle`、`sidebar.toggle`、`editor.replace` 等），`cmd.list` 里 id 对得上的用核心的名字与默认快捷键覆盖。
+- `edit.apply` 回 `not_implemented` 时，块级操作（在下面添加、删除、复制、上下移动、移到某处、粘贴纯文本与文件）在界面里做简化处理并照常提交，同时轻提示一次「核心还不支持」；文本内命令不做本地兜底。
+- `render.*`、`mindmap.edit`、`whiteboard.edit / hit`、`code.tokens` 回 `not_implemented` 时：重内容显示源码与「这个构建还不能在本机绘制」占位（可编辑源码），代码块不着色；接上后无需改界面。
+- Scene 指令额外认 `t`（文字）、`k`（字形）与 SVG 路径字符串 `d`；白板编辑操作名按 `whiteboard.edit`：`create / move / resize / rotate / set_style / set_text / delete / duplicate / group / ungroup / layer / align / distribute`。
+- 在线状态偏移按 §15.1 口径从叶子编号与叶子内 UTF-16 偏移换算，行内原子按 U+FFFC 计 1；顶层原子块偏移恒为 0。
+
+数据库与智能体
+- 行内数据库总显示标题行；筛选值格式同网页版；有排序时不允许拖动排序（同网页版）；画廊每次加载 60 张。
+- 智能体面板第一次展开才连接；消息列表虚拟化，只为可见消息建视图；运行中的消息按帧合并重绘。
+
+内存（§14.8）
+- 资源计数种类：`page_view`、`block_view`、`text_view`、`scene`、`bitmap`、`bitmap_bytes`、`event`、`timer`、`window`、`tab`、`agent_store`，在「设置 → 关于 → 诊断」里显示，可开调用位置记录；位图缓存 LRU 64 MB，按显示尺寸解码，页面关闭时按页面令牌释放。
+
 ## 15. 网页版改动（lemon-note-console）
 
 - 块同步（`components/editor/blockSync.ts`）：提交带 `base_seq`，收到响应用合并后的 `data` 更新已确认状态；编辑中的块收到远端改动：提交本地改动后用服务器合并结果替换（保持光标，用文本差异映射光标位置），保证不丢本地输入。
