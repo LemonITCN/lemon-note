@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"time"
+
+	lnsync "github.com/LemonITCN/lemon-note/lemon-note-service/internal/sync"
 )
 
 // Job 是周期性后台任务。
@@ -25,6 +27,13 @@ func init() {
 	}})
 	RegisterJob(Job{Name: "expire-sessions", Interval: time.Hour, Run: func(ctx context.Context, s *Services) error {
 		_, err := s.Inst.Store.ExecLocal(ctx, "DELETE FROM sessions WHERE expires_at < ?", time.Now().UnixMilli())
+		return err
+	}})
+	RegisterJob(Job{Name: "gc-sync-tombstones", Interval: 24 * time.Hour, Run: func(ctx context.Context, s *Services) error {
+		if s.Sync == nil {
+			return nil
+		}
+		_, err := s.Sync.GCTombstones(ctx, lnsync.TombstoneRetainDays*24*time.Hour)
 		return err
 	}})
 	RegisterJob(Job{Name: "prune-history", Interval: 12 * time.Hour, Run: func(ctx context.Context, s *Services) error {
