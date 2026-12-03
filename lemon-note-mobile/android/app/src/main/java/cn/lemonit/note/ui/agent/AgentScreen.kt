@@ -215,16 +215,27 @@ class AgentState(val store: WorkspaceStore, private val scope: CoroutineScope) {
         runCatching { loadList() }
     }
 
+    /**
+     * 订阅运行事件（§4.2 agent.watch）：核心从 after 补发再逐条实时推（正文、思考是增量）。
+     * 只有核心没有这个方法（not_implemented）时才退回拉会话；运行不存在（not_found）说明早已结束，刷新一次即可。
+     */
     private suspend fun watch(id: String, after: Long) {
         lastSeq = after
-        if (LemonCore.has("agent.watch")) {
-            try {
-                LemonCore.call("agent.watch", mapOf("ws" to store.ws.id, "run_id" to id, "after" to after, "conversation_id" to currentId))
+        try {
+            LemonCore.call("agent.watch", mapOf("ws" to store.ws.id, "run_id" to id, "after" to after, "conversation_id" to currentId))
+            return
+        } catch (e: RpcException) {
+            if (e.code == "not_found") {
+                running = false
+                runCatching { refreshMessages() }
                 return
-            } catch (_: RpcException) {
+            }
+            if (e.code != RpcException.NOT_IMPLEMENTED) {
+                error = e.message
+                return
             }
         }
-        // 退回轮询
+        // 兜底：核心没有 agent.watch
         poll?.cancel()
         poll = scope.launch {
             while (running) {
@@ -274,6 +285,8 @@ class AgentState(val store: WorkspaceStore, private val scope: CoroutineScope) {
             "sub_start" -> sub = data.str("task")
             "sub_progress" -> sub = data.str("task") + " · " + data.str("title", data.str("tool"))
             "sub_done" -> sub = ""
+            // 核心结束了这次订阅（例如实时连接断开）：运行还没结束就从最后的 seq 重新订阅
+            "watch_end" -> if (running && runId.isNotEmpty()) scope.launch { watch(runId, lastSeq) }
             "run_done" -> {
                 running = false
                 interactions.clear()

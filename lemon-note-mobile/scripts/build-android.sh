@@ -42,11 +42,11 @@ case "${TARGET}" in
 esac
 
 mkdir -p "${OUT}"
-# 资产名 LemonNote-<版本>-android.<apk|aab>（§16）；版本取 LEMON_NOTE_VERSION_NAME（CI 用 scripts/version.sh），本机按提交数
+# 资产名 LemonNote-Android-<版本>.<apk|aab>（与 Release 其他资产同一命名）；版本取 LEMON_NOTE_VERSION_NAME（CI 用 scripts/version.sh），本机按提交数
 VERSION="${LEMON_NOTE_VERSION_NAME:-0.1.$(cd "${ROOT}" && git rev-list --count HEAD 2>/dev/null || echo 0)}"
 case "${TARGET}" in
-  debug) cp app/build/outputs/apk/debug/app-debug.apk "${OUT}/LemonNote-${VERSION}-android-debug.apk" ;;
-  release) cp app/build/outputs/apk/release/app-release.apk "${OUT}/LemonNote-${VERSION}-android.apk" ;;
-  bundle) cp app/build/outputs/bundle/release/app-release.aab "${OUT}/LemonNote-${VERSION}-android.aab" ;;
+  debug) cp app/build/outputs/apk/debug/app-debug.apk "${OUT}/LemonNote-Android-${VERSION}-debug.apk" ;;
+  release) cp app/build/outputs/apk/release/app-release.apk "${OUT}/LemonNote-Android-${VERSION}.apk" ;;
+  bundle) cp app/build/outputs/bundle/release/app-release.aab "${OUT}/LemonNote-Android-${VERSION}.aab" ;;
 esac
 ls -la "${OUT}" 2>/dev/null || true

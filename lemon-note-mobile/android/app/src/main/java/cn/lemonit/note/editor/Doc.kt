@@ -208,6 +208,57 @@ object Doc {
         return out
     }
 
+    // ---------- 在线状态的块内偏移（§9.5 / §15.1 口径，与 CRDT 序列一致） ----------
+
+    /** 按文档顺序列出块内的叶子：文本块（带文字长度）与块内原子节点；容器开头结尾不计。 */
+    private fun seqLeaves(top: JObj): List<Pair<Boolean, Int>> {
+        val out = ArrayList<Pair<Boolean, Int>>()
+        fun walk(x: JObj) {
+            if (isTextblock(x)) {
+                out.add(true to leafText(x).length)
+                return
+            }
+            if (isAtom(x)) {
+                out.add(false to 0)
+                return
+            }
+            children(x).forEach(::walk)
+        }
+        walk(top)
+        return out
+    }
+
+    /** 文本叶子 [leaf] 里的 UTF-16 偏移 → 块内序列偏移（每个文本块开头计 1、码元与行内节点各 1、块内原子 1；顶层原子块恒为 0）。 */
+    fun blockOffset(top: JObj, leaf: Int, off: Int): Int {
+        if (isAtom(top)) return 0
+        var acc = 0
+        var t = 0
+        for ((text, len) in seqLeaves(top)) {
+            if (text) {
+                if (t == leaf) return acc + 1 + off.coerceIn(0, len)
+                acc += 1 + len
+                t++
+            } else acc += 1
+        }
+        return acc
+    }
+
+    /** 块内序列偏移 → (文本叶子编号, 叶子内 UTF-16 偏移)；落在原子节点上时取下一个文本叶子的开头。 */
+    fun leafOffset(top: JObj, pos: Int): Pair<Int, Int> {
+        var acc = 0
+        var t = 0
+        var last = 0 to 0
+        for ((text, len) in seqLeaves(top)) {
+            if (text) {
+                if (pos <= acc + 1 + len) return t to (pos - acc - 1).coerceIn(0, len)
+                last = t to len
+                acc += 1 + len
+                t++
+            } else acc += 1
+        }
+        return last
+    }
+
     /** 空段落。 */
     fun paragraph(id: String, text: String = ""): JObj {
         val m = LinkedHashMap<String, Any?>()

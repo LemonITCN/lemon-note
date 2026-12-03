@@ -24,6 +24,8 @@ class VIconPart(
     val opacity: Float = 1f,
     val dash: FloatArray? = null,
     val color: Int? = null,
+    /** 线宽（24 视窗单位），缺省 1.6。 */
+    val sw: Float = 1.6f,
 )
 
 object Colors {
@@ -322,6 +324,7 @@ class IconSet(val icons: Map<String, VIcon>) {
                         opacity = if (po.containsKey("opacity")) po.dbl("opacity").toFloat() else 1f,
                         dash = po.arr("dash").takeIf { it.isNotEmpty() }?.map { it.asFloat() }?.toFloatArray(),
                         color = Colors.parse(po.str("color")),
+                        sw = if (po.containsKey("sw")) po.dbl("sw").toFloat() else if (o.containsKey("sw")) o.dbl("sw").toFloat() else 1.6f,
                     )
                 }
                 out[name] = VIcon(o.dbl("w", 24.0).toFloat(), o.dbl("h", 24.0).toFloat(), parts, Colors.parse(o.str("color")))

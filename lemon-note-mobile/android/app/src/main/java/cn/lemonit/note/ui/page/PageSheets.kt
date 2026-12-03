@@ -432,14 +432,16 @@ fun ExportSheet(store: WorkspaceStore, pageId: String, hasChildren: Boolean, onD
     var format by remember { mutableStateOf("md") }
     var children by remember { mutableStateOf(hasChildren) }
     var busy by remember { mutableStateOf(false) }
-    var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    // 导出先经核心 api.save 流式存进缓存目录（不经 base64，§4.2），再由用户选位置另存
+    var saved by remember { mutableStateOf<java.io.File?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val b = bytes ?: return@rememberLauncherForActivityResult
+        val f = saved ?: return@rememberLauncherForActivityResult
         if (uri != null) scope.launch {
-            withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)?.use { it.write(b) } }
+            withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } } }
             Toasts.ok(s["common.saved"])
         }
-        bytes = null
+        f.delete()
+        saved = null
         onDismiss()
     }
     Sheet(onDismiss, s["io.exportTitle"]) {
@@ -451,23 +453,15 @@ fun ExportSheet(store: WorkspaceStore, pageId: String, hasChildren: Boolean, onD
                 busy = true
                 scope.launch {
                     try {
+                        val dir = java.io.File(ctx.cacheDir, "core/export").apply { mkdirs() }
                         val r = LemonCore.obj(
-                            "api",
-                            mapOf("ws" to store.ws.id, "method" to "GET", "path" to "/api/pages/$pageId/export", "query" to mapOf("format" to format, "children" to if (children) 1 else 0), "via" to "server"),
+                            "api.save",
+                            mapOf("ws" to store.ws.id, "path" to "/api/pages/$pageId/export", "query" to mapOf("format" to format, "children" to if (children) 1 else 0), "to" to dir.absolutePath),
                         )
-                        val body = r["body"]
-                        val b64 = body.asObjOrNull()?.str("\$base64")
-                        val text = body.asObjOrNull()?.str("\$text")
-                        bytes = when {
-                            !b64.isNullOrEmpty() -> Base64.decode(b64, Base64.DEFAULT)
-                            text != null -> text.toByteArray()
-                            body is String -> body.toByteArray()
-                            else -> cn.lemonit.note.core.Json.stringify(body).toByteArray()
-                        }
-                        val cd = r.obj("headers").str("content-disposition")
-                        val name = Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(cd)?.groupValues?.get(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
-                            ?: ("export." + if (!b64.isNullOrEmpty() && children) "zip" else format)
-                        save.launch(name)
+                        val f = java.io.File(r.str("path"))
+                        if (!f.isFile) throw RpcException("io_error", s["editor.uploadFailed"])
+                        saved = f
+                        save.launch(f.name)
                     } catch (e: RpcException) {
                         Toasts.error(errorText(e, s))
                     } finally {

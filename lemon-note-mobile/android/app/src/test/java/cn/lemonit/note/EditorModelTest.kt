@@ -273,3 +273,22 @@ class UndoTest {
         assertEquals(Sel.text("b", 1, 2, 3), Sel.from(mapOf("kind" to "text", "block" to "b", "leaf" to 1L, "anchor" to 2L, "head" to 3L)))
     }
 }
+
+class PresenceOffsetTest {
+    /** §15.1 口径：每个文本块开头计 1、码元与行内节点各 1、块内原子 1，顶层原子块恒为 0。 */
+    @Test
+    fun blockOffsets() {
+        val list = Json.parse(
+            """{"type":"bulletList","attrs":{"id":"b"},"content":[
+              {"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"ab"},{"type":"hardBreak"},{"type":"text","text":"c"}]},{"type":"image","attrs":{"src":"x"}}]},
+              {"type":"listItem","content":[{"type":"paragraph","content":[{"type":"text","text":"xyz"}]}]}]}""",
+        ).asObj()
+        // 第一段 "ab\nc"：开头 1 + 4；图片 1；第二段从 7 开始
+        assertEquals(1, Doc.blockOffset(list, 0, 0))
+        assertEquals(5, Doc.blockOffset(list, 0, 4))
+        assertEquals(8, Doc.blockOffset(list, 1, 1))
+        assertEquals(1 to 1, Doc.leafOffset(list, 8))
+        assertEquals(0 to 4, Doc.leafOffset(list, 5))
+        assertEquals(0, Doc.blockOffset(Json.parse("""{"type":"image","attrs":{"id":"i"}}""").asObj(), 0, 3))
+    }
+}

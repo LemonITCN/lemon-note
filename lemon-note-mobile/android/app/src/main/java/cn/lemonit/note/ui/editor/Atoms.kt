@@ -168,7 +168,7 @@ fun AtomBlock(block: JObj, r: Doc.Row) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val w = maxWidth.value.toInt()
                 val data = n.obj("attrs").obj("data").ifEmpty { a["data"].let { (it as? String)?.let { t -> Json.parseOrNull(t) as? JObj } ?: emptyMap() } }
-                RenderedScene("render.chart", mapOf("data" to data, "ws" to ui.editor.store.ws.id, "theme" to themeName(), "width" to w, "height" to (w * 0.6).toInt()), Modifier.fillMaxWidth()) { e ->
+                cn.lemonit.note.render.ChartScene(ui.editor.store, data, w, (w * 0.5).toInt(), Modifier.fillMaxWidth()) { e ->
                     SourceFallback(Json.stringify(data).take(400), e.message, e.notImplemented)
                 }
             }
@@ -184,7 +184,7 @@ fun AtomBlock(block: JObj, r: Doc.Row) {
             Column {
                 RenderedScene(
                     "render.whiteboard",
-                    mapOf("data" to data, "theme" to themeName(), "viewport" to mapOf("fit" to true, "w" to 640, "h" to 360)),
+                    mapOf("data" to data, "theme" to themeName()),
                     Modifier.fillMaxWidth().heightIn(max = 320.dp),
                 ) { e -> SourceFallback(a.str("title").ifEmpty { s["editor.whiteboard"] }, e.message, e.notImplemented) }
             }
