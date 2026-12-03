@@ -24,6 +24,7 @@ type linkCtx struct {
 	headings func(pageID, text string) (string, bool)    // 标题文字 → 块 id
 	fileSHA  func(fileID string) (string, bool)          // 附件 id → sha256
 	fileByID func(sha string) (string, bool)             // sha256 → 附件 id（读回时）
+	missed   bool                                        // 有标题锚点没找到（读回时同一轮再试一次）
 }
 
 func (v *Vault) newLinkCtx(from string) *linkCtx {
@@ -277,6 +278,8 @@ func (lc *linkCtx) finish(r resolved, anchor string) resolved {
 	if anchor != "" && r.kind == "page" {
 		if bid, ok := lc.headings(r.id, strings.TrimPrefix(anchor, "^")); ok {
 			r.block = bid
+		} else {
+			lc.missed = true
 		}
 	}
 	return r

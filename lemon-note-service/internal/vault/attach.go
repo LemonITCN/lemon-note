@@ -112,14 +112,7 @@ func (a *attachStore) target(hint files.Hint) string {
 	name = safeFileName(name)
 	pageFolder := ""
 	if hint.PageID != "" {
-		if r, ok := v.ix.ofPage(hint.PageID); ok {
-			// 页面文件所在的文件夹（文件夹页就是它自己）
-			if r.Kind == kindFolder {
-				pageFolder = r.Path
-			} else {
-				pageFolder = dirOf(r.Path)
-			}
-		}
+		pageFolder = v.pageFolder(hint.PageID)
 	}
 	switch s.AttachmentLocation {
 	case "root":
@@ -184,4 +177,26 @@ func (v *Vault) FilePath(sha string) (string, bool) {
 		return "", false
 	}
 	return p, true
+}
+
+// pageFolder 页面文件所在的文件夹（文件夹页就是它自己）。页面还没写出时按上级的位置与标题推算。
+func (v *Vault) pageFolder(id string) string {
+	if r, ok := v.ix.ofPage(id); ok {
+		switch r.Kind {
+		case kindFolder:
+			return r.Path
+		case kindDatabase:
+			return path.Dir(r.Path)
+		}
+		return dirOf(r.Path)
+	}
+	m, ok := v.svc.Cat.Page(id)
+	if !ok || m.ParentID == "" {
+		return ""
+	}
+	if r, ok := v.ix.ofPage(m.ParentID); ok {
+		return pageDir(r)
+	}
+	parent, _ := v.svc.Cat.Page(m.ParentID)
+	return path.Join(v.pageFolder(m.ParentID), SafeName(parent.Title, v.untitled()))
 }

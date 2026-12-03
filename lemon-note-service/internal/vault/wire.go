@@ -23,6 +23,8 @@ type vaultState struct {
 	fsMu    sync.Mutex // 投影与读回互斥（同一时间只有一方动文件）
 	missMu  sync.Mutex
 	missing map[string]time.Time // 页面 id → 第一次发现文件消失的时间
+	// anchorRetry 读回时标题锚点没找到的页面（同一轮最后再写一遍）
+	anchorRetry map[string]bool
 }
 
 // attach 服务组装好之后、开始处理请求之前：建索引、订阅提交。
@@ -30,6 +32,7 @@ func (v *Vault) attach(s *app.Services) error {
 	v.svc = s
 	v.ix = newIndex(s.Inst.Store)
 	v.missing = map[string]time.Time{}
+	v.anchorRetry = map[string]bool{}
 	if err := v.ix.load(context.Background()); err != nil {
 		return err
 	}

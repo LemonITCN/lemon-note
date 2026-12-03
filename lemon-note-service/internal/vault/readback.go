@@ -190,6 +190,16 @@ func (v *Vault) reconcileLocked(ctx context.Context) (*changeSet, error) {
 			v.log.Warn("读回页面失败", "path", j.rel, "err", err)
 		}
 	}
+	// 标题锚点指向同一轮里稍后才写正文的页面：再写一遍
+	if len(v.anchorRetry) > 0 {
+		for _, j := range cs.jobs {
+			if v.anchorRetry[j.pageID] {
+				j.fresh = true // 不再存历史版本
+				_ = v.runJob(ctx, j, cs)
+			}
+		}
+	}
+	v.anchorRetry = map[string]bool{}
 	cs.jobs = nil
 	// 3. 仍然消失的页面：超过宽限期才移进回收站
 	now := time.Now()
@@ -912,9 +922,24 @@ func (v *Vault) applyPageFile(ctx context.Context, p *model.Page, pf pageFile, t
 				return err
 			}
 		}
-		_, err := v.svc.Pages.ReplaceBlocksTx(tx, v.Info.OwnerID, p.ID, docs)
-		return err
+		if _, err := v.svc.Pages.ReplaceBlocksTx(tx, v.Info.OwnerID, p.ID, docs); err != nil {
+			return err
+		}
+		if !saveVersion {
+			// 写块、写属性都会把修改时间改成现在：新读进来的文件统一沿用 front matter 的 updated
+			if t := fmTime(pf, "updated"); t > 0 {
+				var cur model.Page
+				if err := tx.Get(&cur, "SELECT * FROM pages WHERE id = ?", p.ID); err == nil && cur.UpdatedAt != t {
+					cur.UpdatedAt = t
+					return tx.Put("pages", &cur)
+				}
+			}
+		}
+		return nil
 	})
+	if lc.missed {
+		v.anchorRetry[p.ID] = true
+	}
 	if err == nil && conflict && v.opts.OnConflict != nil {
 		v.opts.OnConflict(p.ID, rel)
 	}

@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"encoding/json"
 	"path"
 	"regexp"
 	"strings"
@@ -180,70 +181,81 @@ type fmEntry struct {
 	Value any
 }
 
-// renderFrontMatter 按给定顺序写 YAML：标量按需加引号，短列表写成流式 [a, b]，对象写成流式 {k: v}。
+// renderFrontMatter 按给定顺序写 YAML：标量按需加引号（双引号字符串与 JSON 相同写法），列表写成流式 [a, b]，
+// 对象写成流式 {k: v}。不用 YAML 库的编码器：它会把 emoji 等字符写成 \U 转义。
 func renderFrontMatter(entries []fmEntry) string {
 	if len(entries) == 0 {
 		return ""
 	}
-	root := &yaml.Node{Kind: yaml.MappingNode}
+	var b strings.Builder
+	b.WriteString("---\n")
 	for _, e := range entries {
-		k := &yaml.Node{Kind: yaml.ScalarNode, Value: e.Key, Tag: "!!str"}
-		root.Content = append(root.Content, k, yamlValue(e.Value, true))
+		b.WriteString(yamlKey(e.Key))
+		b.WriteString(": ")
+		b.WriteString(yamlScalar(e.Value, false))
+		b.WriteByte('\n')
 	}
-	var b bytes.Buffer
-	enc := yaml.NewEncoder(&b)
-	enc.SetIndent(2)
-	_ = enc.Encode(root)
-	_ = enc.Close()
-	return "---\n" + b.String() + "---\n"
+	b.WriteString("---\n")
+	return b.String()
 }
 
-func yamlValue(v any, top bool) *yaml.Node {
+func yamlKey(k string) string {
+	if needsQuote(k) || strings.ContainsAny(k, ":#") {
+		return jsonQuote(k)
+	}
+	return k
+}
+
+func jsonQuote(s string) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// yamlScalar 一个值的写法；flow 表示在 [ ] / { } 里面（逗号、括号也要加引号）。
+func yamlScalar(v any, flow bool) string {
 	switch x := v.(type) {
 	case nil:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}
-	case []any:
-		n := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
-		for _, e := range x {
-			n.Content = append(n.Content, yamlValue(e, false))
-		}
-		return n
-	case []string:
-		n := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle}
-		for _, e := range x {
-			n.Content = append(n.Content, yamlValue(e, false))
-		}
-		return n
-	case map[string]any:
-		n := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
-		for _, k := range sortedKeys(x) {
-			n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, yamlValue(x[k], false))
-		}
-		return n
-	case string:
-		n := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: x}
-		if needsQuote(x) {
-			n.Style = yaml.DoubleQuotedStyle
-		}
-		return n
+		return "null"
 	case bool:
 		if x {
-			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"}
+			return "true"
 		}
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"}
+		return "false"
 	case float64:
-		if x == float64(int64(x)) && x < 1e15 && x > -1e15 {
-			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: formatNum(x)}
-		}
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: formatNum(x)}
+		return formatNum(x)
 	case int64:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: formatNum(float64(x))}
+		return formatNum(float64(x))
 	case int:
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: formatNum(float64(x))}
+		return formatNum(float64(x))
+	case string:
+		if needsQuote(x) || flow && strings.ContainsAny(x, ",[]{}") {
+			return jsonQuote(x)
+		}
+		return x
+	case []string:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			parts[i] = yamlScalar(e, true)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case []any:
+		parts := make([]string, len(x))
+		for i, e := range x {
+			parts[i] = yamlScalar(e, true)
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	case map[string]any:
+		parts := make([]string, 0, len(x))
+		for _, k := range sortedKeys(x) {
+			parts = append(parts, yamlKey(k)+": "+yamlScalar(x[k], true))
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
 	}
-	n := &yaml.Node{}
-	_ = n.Encode(v)
-	return n
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // needsQuote 字符串写成普通标量会被 YAML 读成别的类型或语法时加双引号。

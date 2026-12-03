@@ -95,7 +95,7 @@ func seed(t *testing.T, v *Vault) map[string]string {
 	ids["a"] = a.ID
 	req := v.mustCreate(t, pages.CreateInput{ParentID: a.ID, Title: "需求", Blocks: md(t, "# 背景\n\n第一段 **粗体** 与 *斜体*\n\n- 列表一\n- 列表二\n\n```go\nfmt.Println(1)\n```")})
 	ids["req"] = req.ID
-	// 带图片附件的页面
+	// 带图片附件的页面（附件放在页面文件所在文件夹下的 _attachments 里；这个页面在仓库根）
 	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 64))
 	f, err := v.svc.Files.Save(ctx, v.Info.OwnerID, v.Info.SpaceID, a.ID, "截图 1.png", bytes.NewReader(png), 0)
 	if err != nil {
@@ -169,12 +169,12 @@ func TestProjectLayout(t *testing.T) {
 		t.Fatalf("子页面内容不对：\n%s", req)
 	}
 	notes := readFile(t, filepath.Join(root, "笔记.md"))
-	for _, want := range []string{"[[需求]]", "[[需求#背景|背景小节]]", "[[需求]]{block=link}", "![[截图 1.png|320]]", "tags: [设计, 进行中]", "评分: 4", "[外部](https://example.com)"} {
+	for _, want := range []string{"[[需求]]", "[[需求#背景|背景小节]]", "[[需求]]{block=link}", "![[截图 1.png|示意]]{width=320}", "tags: [设计, 进行中]", "评分: 4", "[外部](https://example.com)"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("笔记.md 里应有 %q：\n%s", want, notes)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "项目 A： 二期", "_attachments", "截图 1.png")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "_attachments", "截图 1.png")); err != nil {
 		t.Errorf("附件应在 _attachments 里：%v", err)
 	}
 	dbj := readFile(t, filepath.Join(root, "项目 A： 二期", "任务看板", "_database.json"))
@@ -223,6 +223,32 @@ func TestRoundTripFromFilesOnly(t *testing.T) {
 		got := pageMarkdown(t, v2, ids[k])
 		// 附件 id 在新仓库里重新分配，比较时把 lemon://file/<id> 统一掉
 		norm := func(s string) string {
+			// 块 id 不写进文件，标题锚点读回后指向新块 id：去掉锚点里的 id 再比
+			for _, pre := range []string{"lemon://page/"} {
+				var b strings.Builder
+				for {
+					i := strings.Index(s, pre)
+					if i < 0 {
+						b.WriteString(s)
+						break
+					}
+					j := i + len(pre)
+					for j < len(s) && s[j] != ')' && s[j] != '#' {
+						j++
+					}
+					b.WriteString(s[:j])
+					if j < len(s) && s[j] == '#' {
+						k := j
+						for k < len(s) && s[k] != ')' {
+							k++
+						}
+						b.WriteString("#BLOCK")
+						j = k
+					}
+					s = s[j:]
+				}
+				s = b.String()
+			}
 			for {
 				i := strings.Index(s, "lemon://file/")
 				if i < 0 {
