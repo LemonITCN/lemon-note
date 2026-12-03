@@ -49,8 +49,6 @@ func (c *Core) registerMethods() {
 		"qr.encode":              mQREncode,
 		"edit.text":              c.mEditText,
 		"page.open":              c.mPageOpen,
-		"ws.sub":                 c.mWSSub,
-		"ws.unsub":               c.mWSUnsub,
 		"ws.send":                c.mWSSend,
 		"agent.watch":            c.mAgentWatch,
 		"agent.unwatch":          c.mAgentUnwatch,

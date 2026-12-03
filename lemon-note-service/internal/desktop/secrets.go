@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/crypt"
@@ -29,25 +28,6 @@ type secretStore struct {
 	box *crypt.Box
 	mu  sync.Mutex
 	d   secretData
-	// 移动模式（§19.5）：密钥由宿主存在钥匙串 / Keystore，启动时经 configJSON 的 secrets 交给核心；
-	// 核心只放内存、不写文件，变化时经 onChange 发 secrets.changed 事件让宿主写回。
-	memory   bool
-	onChange func(key, value string)
-}
-
-// openSecretsMemory 移动模式的密钥库：初始内容是宿主交来的扁平键值（kind:key → 值）。
-func openSecretsMemory(initial map[string]string, onChange func(key, value string)) *secretStore {
-	s := &secretStore{memory: true, onChange: onChange, d: emptySecrets()}
-	for k, v := range initial {
-		kind, key, ok := strings.Cut(k, ":")
-		if !ok || v == "" {
-			continue
-		}
-		if m := s.mapOf(kind); m != nil {
-			m[key] = v
-		}
-	}
-	return s
 }
 
 func emptySecrets() secretData {
@@ -55,12 +35,20 @@ func emptySecrets() secretData {
 }
 
 // openSecrets 打开（不存在则新建）。主密钥坏了或换了：从空开始（服务器要重新登录），不影响本地仓库。
-func openSecrets(dir string) (*secretStore, error) {
+// hostKey 非空时（移动端 configJSON 的 secrets_key，宿主存在钥匙串 / Keystore，§19.5）直接用它当主密钥，
+// 不读写 master.key；为空时用 secrets/master.key（桌面端）。
+func openSecrets(dir string, hostKey []byte) (*secretStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return &secretStore{dir: dir, d: emptySecrets()}, err
 	}
-	key, err := loadMasterKey(filepath.Join(dir, "master.key"))
-	if err != nil {
+	var key []byte
+	var err error
+	if len(hostKey) > 0 {
+		if len(hostKey) != 32 {
+			return &secretStore{dir: dir, d: emptySecrets()}, errors.New("secrets_key 必须是 32 字节")
+		}
+		key = hostKey
+	} else if key, err = loadMasterKey(filepath.Join(dir, "master.key")); err != nil {
 		return &secretStore{dir: dir, d: emptySecrets()}, err
 	}
 	box, err := crypt.New(key)
@@ -125,9 +113,6 @@ func loadMasterKey(path string) ([]byte, error) {
 }
 
 func (s *secretStore) saveLocked() error {
-	if s.memory {
-		return nil
-	}
 	if s.box == nil {
 		return errors.New("本机密钥库不可用")
 	}
@@ -174,9 +159,6 @@ func (s *secretStore) set(kind, key, val string) error {
 			return nil
 		}
 		m[key] = val
-	}
-	if s.memory && s.onChange != nil {
-		s.onChange(kind+":"+key, val)
 	}
 	return s.saveLocked()
 }

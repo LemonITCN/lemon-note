@@ -17,64 +17,33 @@ import (
 
 // 实时消息、智能体运行事件与导出保存（docs/desktop.md §19.5 iOS 约定，桌面同样可用）。
 //
-// 对应关系：ws.sub {channel: "page:<id>"} 等同 page.open，ws.unsub 等同 page.close；ws.send 的 presence 等同 presence.send。
+// 实时订阅统一用 page.open / page.close / presence.send（presence.go），不另设 ws.sub / ws.subscribe。
 
-// ws.sub {ws, channel} → {}：订阅实时频道（目前只有 page:<id>）。本地仓库的引擎消息本来就全部推给界面，这里只对云端工作区订阅服务器的块直推与在线状态。
-func (c *Core) mWSSub(ctx context.Context, p json.RawMessage) (any, error) { return c.wsSub(p, true) }
-
-// ws.unsub {ws, channel} → {}
-func (c *Core) mWSUnsub(ctx context.Context, p json.RawMessage) (any, error) {
-	return c.wsSub(p, false)
-}
-
-func (c *Core) wsSub(p json.RawMessage, on bool) (any, error) {
-	var in struct {
-		WS      string `json:"ws"`
-		Channel string `json:"channel"`
-	}
-	if err := bind(p, &in); err != nil {
-		return nil, err
-	}
-	page, ok := strings.CutPrefix(in.Channel, "page:")
-	if !ok || page == "" {
-		return nil, badRequest("channel 应为 page:<页面 id>")
-	}
-	if s := c.syncerOf(in.WS); s != nil {
-		if on {
-			s.Watch(page)
-		} else {
-			s.Unwatch(page)
-		}
-	}
-	return map[string]any{}, nil
-}
-
-// ws.send {ws, msg: {type, data}} → {}：经实时连接发消息。presence 交给同步引擎（§9.5）；
-// client_tool_result 等交给引擎的实时处理器（本地仓库）或服务器的实时连接（云端工作区）。
+// ws.send {ws, type, data} → {}：经实时连接发一条消息（同网页版 WebSocket 发出的 {type, data}）。
+// presence 交给同步引擎（§9.5，与 presence.send 相同）；client_tool_result 等交给引擎的实时处理器（本地仓库）
+// 或服务器的实时连接（云端工作区）。
 func (c *Core) mWSSend(ctx context.Context, p json.RawMessage) (any, error) {
 	var in struct {
-		WS  string `json:"ws"`
-		Msg struct {
-			Type string          `json:"type"`
-			Data json.RawMessage `json:"data"`
-		} `json:"msg"`
+		WS   string          `json:"ws"`
+		Type string          `json:"type"`
+		Data json.RawMessage `json:"data"`
 	}
 	if err := bind(p, &in); err != nil {
 		return nil, err
 	}
-	if in.Msg.Type == "" {
-		return nil, badRequest("缺少 msg.type")
+	if in.Type == "" {
+		return nil, badRequest("缺少 type")
 	}
 	it, ok := c.ws.get(in.WS)
 	if !ok {
 		return nil, Errf(CodeWSUnknown, "没有这个工作区")
 	}
-	if in.Msg.Type == "presence" {
+	if in.Type == "presence" {
 		var d struct {
 			Page  string          `json:"page"`
 			State json.RawMessage `json:"state"`
 		}
-		_ = json.Unmarshal(in.Msg.Data, &d)
+		_ = json.Unmarshal(in.Data, &d)
 		if s := c.syncerOf(in.WS); s != nil && d.Page != "" {
 			var st any
 			_ = json.Unmarshal(d.State, &st)
@@ -89,15 +58,15 @@ func (c *Core) mWSSend(ctx context.Context, p json.RawMessage) (any, error) {
 			return nil, err
 		}
 		svc := s.a.Services()
-		if h := svc.Web.WSHandlers[in.Msg.Type]; h != nil {
+		if h := svc.Web.WSHandlers[in.Type]; h != nil {
 			if conn := svc.Hub.Conn(s.connID); conn != nil {
-				h(conn, in.Msg.Data)
+				h(conn, in.Data)
 			}
 		}
 		return map[string]any{}, nil
 	}
 	s := c.syncerOf(in.WS)
-	if s == nil || !s.SendWS(map[string]any{"type": in.Msg.Type, "data": in.Msg.Data}) {
+	if s == nil || !s.SendWS(map[string]any{"type": in.Type, "data": in.Data}) {
 		return nil, Errf(CodeServerOffline, "实时连接没有建立")
 	}
 	return map[string]any{}, nil

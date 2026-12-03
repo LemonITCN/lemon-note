@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/version"
@@ -197,7 +198,7 @@ func (r *remote) do(ctx context.Context, method, path string, query url.Values, 
 	r.setOnline(true, "")
 	if resp.StatusCode == 401 && !session {
 		// 设备令牌失效（被撤销或过期）：界面提示重新登录，外箱保留
-		r.c.emitServerState(r.ws, "auth_required", "")
+		r.c.emitServerState(r.ws, srvAuthRequired, "")
 	}
 	return resp, nil
 }
@@ -216,9 +217,9 @@ func (r *remote) setOnline(on bool, msg string) {
 	r.online, r.lastErr = on, msg
 	r.mu.Unlock()
 	if changed {
-		st := "online"
+		st := srvConnected
 		if !on {
-			st = "offline"
+			st = srvOffline
 		}
 		r.c.emitServerState(r.ws, st, msg)
 	}
@@ -260,12 +261,70 @@ func (r *remote) json(ctx context.Context, method, path string, in, out any, ses
 	return nil
 }
 
-func (c *Core) emitServerState(ws, state, msg string) {
-	p := map[string]any{"ws": ws, "state": state}
-	if msg != "" {
-		p["error"] = msg
+// 服务器连接状态（照 Lemi：connected / connecting / offline / auth_required / error）。
+const (
+	srvConnected    = "connected"
+	srvConnecting   = "connecting"
+	srvOffline      = "offline"
+	srvAuthRequired = "auth_required"
+)
+
+// serverView 是 ws.list 的 Workspace.server 与 server.state 事件的内容（§4.2）：
+// {seq, state, stage, user: {id, username, display_name} | null, username, error}。
+// stage 是登录流程走到哪一步："" 表示不在登录流程里，totp / totp_setup 表示等两步验证。
+type serverView struct {
+	Seq      int64          `json:"seq"`
+	State    string         `json:"state"`
+	Stage    string         `json:"stage"`
+	User     map[string]any `json:"user"`
+	Username string         `json:"username"`
+	Error    string         `json:"error"`
+}
+
+var serverSeq atomic.Int64
+
+func (c *Core) serverViewOf(it wsItem, state, msg string) serverView {
+	v := serverView{Seq: serverSeq.Add(1), State: state, Username: it.Username, Error: msg}
+	c.srvMu.Lock()
+	r := c.remotes[it.ID]
+	c.srvMu.Unlock()
+	if r != nil {
+		r.mu.Lock()
+		v.Stage = r.stage
+		if state == "" {
+			switch {
+			case r.online:
+				state = srvConnected
+			case r.lastErr != "":
+				state, v.Error = srvOffline, r.lastErr
+			}
+		}
+		r.mu.Unlock()
 	}
-	c.emit("server.state", p)
+	if c.secrets.get("token", it.ID) == "" {
+		state = srvAuthRequired
+	} else if it.UserID != "" {
+		v.User = map[string]any{"id": it.UserID, "username": it.Username, "display_name": it.DisplayName}
+	}
+	if state == "" {
+		state = srvConnecting
+		if st, _ := c.engineState(it.ID); st == engClosed {
+			state = srvOffline // 引擎没开、还没连过：当离线显示，打开时再连
+		}
+	}
+	v.State = state
+	return v
+}
+
+func (c *Core) emitServerState(ws, state, msg string) {
+	it, ok := c.ws.get(ws)
+	if !ok {
+		c.emit("server.state", map[string]any{"ws": ws, "state": state, "error": msg})
+		return
+	}
+	v := c.serverViewOf(it, state, msg)
+	c.emit("server.state", map[string]any{"ws": ws, "seq": v.Seq, "state": v.State, "stage": v.Stage, "user": v.User,
+		"username": v.Username, "error": v.Error})
 }
 
 // ---------- 方法 ----------
@@ -568,12 +627,13 @@ func (c *Core) finishLogin(ctx context.Context, it wsItem, r *remote) (any, erro
 		if tok.User.Username != "" {
 			x.Username = tok.User.Username
 		}
+		x.DisplayName = tok.User.DisplayName
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	c.emitServerState(it.ID, "online", "")
+	c.emitServerState(it.ID, srvConnected, "")
 	// 引擎在后台打开（完整副本第一次要下载全部内容）
 	go func() {
 		if _, err := c.openReplicaEngine(context.Background(), it); err != nil {
@@ -603,7 +663,7 @@ func (c *Core) mServerLogout(ctx context.Context, p json.RawMessage) (any, error
 	c.stopSyncer(it.ID)
 	_ = c.secrets.set("token", it.ID, "")
 	_ = c.secrets.set("device", it.ID, "")
-	c.emitServerState(it.ID, "auth_required", "")
+	c.emitServerState(it.ID, srvAuthRequired, "")
 	return map[string]any{}, nil
 }
 

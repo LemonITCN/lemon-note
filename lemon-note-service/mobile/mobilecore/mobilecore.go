@@ -12,9 +12,10 @@
 package mobilecore
 
 import (
+	"encoding/base64"
 	"encoding/json"
-	"os"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -35,9 +36,9 @@ type Config struct {
 	Hostname string `json:"hostname"`  // 设备令牌名称里的设备名（例如「张三的 iPhone」）
 	UI       string `json:"ui"`        // ios | android（core.hello 也会报）
 	TempDir  string `json:"temp_dir"`  // 宿主的临时目录（导出、下载的中间文件）
-	// Secrets 宿主从钥匙串 / Keystore 读出的密钥（扁平键，见 desktop.Options.Secrets）；核心不写 secrets/ 文件，
-	// 密钥变化时发 secrets.changed {key, value|null} 事件，宿主写回（§19.5）
-	Secrets map[string]string `json:"secrets"`
+	// SecretsKey base64 的 32 字节机密主钥（宿主存在钥匙串 / Keystore）；核心用它加密 secrets/ 下的设备令牌等（§19.5）。
+	// 换机、重装后主钥变了，旧令牌解不开，服务器工作区重新登录即可。
+	SecretsKey string `json:"secrets_key"`
 }
 
 var (
@@ -65,8 +66,19 @@ func Start(configJSON string, listener Listener) error {
 	if cfg.TempDir != "" {
 		_ = os.Setenv("TMPDIR", cfg.TempDir)
 	}
+	var key []byte
+	if k := strings.TrimSpace(cfg.SecretsKey); k != "" {
+		b, err := base64.StdEncoding.DecodeString(k)
+		if err != nil {
+			b, err = base64.RawStdEncoding.DecodeString(k)
+		}
+		if err != nil || len(b) != 32 {
+			return errors.New("secrets_key 必须是 base64 编码的 32 字节")
+		}
+		key = b
+	}
 	opts := desktop.Options{DataDir: cfg.DataDir, CacheDir: cfg.CacheDir, Lang: cfg.Lang, Hostname: cfg.Hostname, Mobile: true,
-		Methods: desktop.EngineMethods(), Secrets: cfg.Secrets}
+		Methods: desktop.EngineMethods(), SecretsKey: key}
 	e, err := desktop.StartEmbedded(opts, listener.OnMessage)
 	if err != nil {
 		return err
