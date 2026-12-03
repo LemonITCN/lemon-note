@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Rail from '@/components/layout/Rail.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
@@ -14,6 +14,12 @@ import { startResize } from '@/lib/resize'
 import { useToast } from '@/stores/toast'
 import { errorText } from '@/i18n'
 import { installClientTools } from '@/lib/clientTools'
+import { matchShortcut, runCommand } from '@/lib/commands'
+import QuickSwitcher from '@/components/page/QuickSwitcher.vue'
+import CommandPalette from '@/components/page/CommandPalette.vue'
+import TemplatePicker from '@/components/page/TemplatePicker.vue'
+import FilePreview from '@/components/page/FilePreview.vue'
+import { openToday } from '@/lib/notesActions'
 import { useRouter } from 'vue-router'
 
 const { t } = useI18n()
@@ -23,12 +29,17 @@ const toast = useToast()
 const ready = ref(false)
 const router = useRouter()
 const offClient = installClientTools(router)
+// 手机上换页面时收起右侧面板抽屉
+watch(() => router.currentRoute.value.path, () => { ui.mobileRight = false })
 
 function onKey(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey
-  if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); ui.searchOpen = true }
-  if (mod && e.key.toLowerCase() === 'j') { e.preventDefault(); ui.toggleAgent() }
-  if (mod && e.key === '\\') { e.preventDefault(); ui.toggleSidebar() }
+  if (!mod || e.isComposing) return
+  const k = e.key.toLowerCase()
+  // 命令面板：Mod+K / Mod+Shift+P（避开浏览器占用的 Mod+P）
+  if ((k === 'k' && !e.shiftKey && !e.altKey) || (k === 'p' && e.shiftKey)) { e.preventDefault(); ui.switcherOpen = false; ui.paletteOpen = !ui.paletteOpen; return }
+  const c = matchShortcut(e)
+  if (c) { e.preventDefault(); ui.paletteOpen = false; if (c.id !== 'switcher') ui.switcherOpen = false; runCommand(c, router) }
 }
 
 onMounted(async () => {
@@ -36,6 +47,10 @@ onMounted(async () => {
   window.addEventListener('keydown', onKey)
   try { await ws.init() } catch (e) { toast.error(errorText(e)) }
   ready.value = true
+  // 设置了「启动时打开今天的日记」且是从首页进来的
+  if (router.currentRoute.value.name === 'home' && ws.currentSpace) {
+    ws.settingsOf(ws.currentSpace.space.id).then((s) => { if (s.daily.open_on_start && router.currentRoute.value.name === 'home') openToday(router).catch(() => {}) })
+  }
 })
 onBeforeUnmount(() => {
   realtime.stop()
@@ -73,6 +88,10 @@ onBeforeUnmount(() => {
       </RouterView>
     </main>
     <SearchDialog />
+    <QuickSwitcher v-if="ready" />
+    <CommandPalette v-if="ready" />
+    <TemplatePicker v-if="ready" />
+    <FilePreview />
     <SettingsDialog />
   </div>
 </template>

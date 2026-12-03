@@ -21,7 +21,7 @@ interface Thread { id: string; page_id: string; block_id?: string; anchor: strin
 
 const open = defineModel<boolean>('open', { default: false })
 const draft = defineModel<CommentDraft | null>('draft', { default: null })
-const props = defineProps<{ pageId: string }>()
+const props = defineProps<{ pageId: string; embedded?: boolean }>()
 const emit = defineEmits<{ created: [d: CommentDraft, threadId: string]; deleted: [threadId: string]; focus: [threadId: string] }>()
 const { t } = useI18n()
 const toast = useToast()
@@ -167,12 +167,12 @@ function pick(th: Thread) { active.value = th.id; if (th.anchor) emit('focus', t
 </script>
 
 <template>
-  <aside v-show="open" class="cp">
+  <aside v-show="open" class="cp" :class="{ embedded }">
     <header class="ch">
-      <span class="ct">{{ t('comments.title') }}</span>
+      <span v-if="!embedded" class="ct">{{ t('comments.title') }}</span>
       <span class="ln-spacer" />
       <button class="flt" :class="{ on: showResolved }" @click="showResolved = !showResolved"><Icon name="check" :size="14" />{{ t('comments.showResolved') }}</button>
-      <IconBtn icon="close" :size="16" :label="t('common.close')" @click="open = false" />
+      <IconBtn v-if="!embedded" icon="close" :size="16" :label="t('common.close')" @click="open = false" />
     </header>
     <div ref="listEl" class="cl">
       <div v-if="draft" class="card draft">
@@ -225,6 +225,8 @@ function pick(th: Thread) { active.value = th.id; if (th.anchor) emit('focus', t
 
 <style scoped>
 .cp { width: 340px; flex: none; border-left: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.cp.embedded { width: auto; flex: 1; border-left: 0; background: none; }
+.cp.embedded .ch { height: 36px; border-bottom: 0; padding: 0 8px; }
 .ch { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); flex: none; }
 .ct { font-weight: 600; }
 .flt { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--text-3); font-size: 12.5px; padding: 4px 6px; border-radius: 5px; }
@@ -255,6 +257,6 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3
 .row-end { display: flex; justify-content: flex-end; gap: 6px; }
 .cf { border-top: 1px solid var(--border); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; flex: none; }
 @media (max-width: 760px) {
-  .cp { position: fixed; inset: 0; z-index: 40; width: 100%; border-left: 0; }
+  .cp:not(.embedded) { position: fixed; inset: 0; z-index: 40; width: 100%; border-left: 0; }
 }
 </style>

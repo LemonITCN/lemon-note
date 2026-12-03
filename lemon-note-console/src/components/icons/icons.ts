@@ -144,6 +144,17 @@ export const icons: Record<string, string> = {
   'error': '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
   'success': '<circle cx="12" cy="12" r="8.5"/><path d="M8.3 12.3l2.5 2.5 5-5.3"/>',
   inbox: '<path d="M4 13.5l2.5-8h11l2.5 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13.5h4.5l1 2h5l1-2H20"/>',
+  backlink: '<path d="M14 4.5h4.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H14"/><path d="M4 12h10.5M10.5 8l4 4-4 4"/>',
+  outlink: '<path d="M10 4.5H5.5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1H10"/><path d="M9.5 12H20M16 8l4 4-4 4"/>',
+  outline: '<path d="M4.5 6h1M8.5 6h11M6.5 12h1M10.5 12h9M8.5 18h1M12.5 18h7"/>',
+  command: '<path d="M9 6.5a2.5 2.5 0 1 0-2.5 2.5H9zM15 6.5A2.5 2.5 0 1 1 17.5 9H15zM9 17.5A2.5 2.5 0 1 1 6.5 15H9zM15 17.5a2.5 2.5 0 1 0 2.5-2.5H15zM9 9h6v6H9z"/>',
+  switcher: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10l3 2-3 2M12.5 15h3.5"/>',
+  'daily': '<rect x="4" y="5.5" width="16" height="14.5" rx="1.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/>',
+  'star-off': '<path d="M12 4l2.4 5 5.4.7-4 3.7 1 5.4L12 16.2 7.2 18.8l1-5.4-4-3.7 5.4-.7z"/><path d="M4 4l16 16"/>',
+  'folder-plus': '<path d="M3.5 7.5a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M12 11.5v5M9.5 14h5"/>',
+  'file-pdf': '<path d="M7 3.5h7l4.5 4.5V20a.5.5 0 0 1-.5.5H7a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5z"/><path d="M14 3.5V8h4.5M9 16.5v-4h1.3a1.2 1.2 0 0 1 0 2.4H9"/>',
+  'file-zip': '<path d="M7 3.5h7l4.5 4.5V20a.5.5 0 0 1-.5.5H7a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5z"/><path d="M14 3.5V8h4.5M11 5.5h1.5M11 8h1.5M11 10.5h1.5M11 13h1.5v3h-1.5z"/>',
+  device: '<rect x="3.5" y="5" width="17" height="11" rx="1.5"/><path d="M9 19.5h6M12 16v3.5"/>',
   'new-page': '<path d="M14 3.5H7a.5.5 0 0 0-.5.5v16c0 .3.2.5.5.5h10.5c.3 0 .5-.2.5-.5V8z"/><path d="M14 3.5V8h4.5M12.3 11v6M9.3 14h6"/>',
 }
 

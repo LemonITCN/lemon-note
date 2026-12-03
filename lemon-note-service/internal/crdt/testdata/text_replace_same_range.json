@@ -1,0 +1,42 @@
+{
+ "name": "并发替换同一个字",
+ "desc": "两边的替换字都保留，原字删除。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abc"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    2,
+    "X"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    1,
+    2,
+    "Y"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "aYXc"
+  ]
+ }
+}

@@ -1,0 +1,81 @@
+{
+ "name": "并发设置不同文字颜色",
+ "desc": "取 id 大的。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "ab"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ab",
+      "marks": [
+       {
+        "type": "textColor",
+        "attrs": {
+         "color": "red"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "ab",
+      "marks": [
+       {
+        "type": "textColor",
+        "attrs": {
+         "color": "blue"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "ab",
+    "marks": [
+     {
+      "type": "textColor",
+      "attrs": {
+       "color": "blue"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

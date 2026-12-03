@@ -37,6 +37,8 @@ type Node struct {
 type RenderOptions struct {
 	PageTitle func(id string) (string, bool) // 子页面、页面链接、页面提及显示标题用，可为 nil
 	UserName  func(id string) (string, bool) // 用户提及，可为 nil
+	// Vault 不为空时按本地仓库写法渲染（docs/desktop.md §6.3，见 vault.go）；服务端为 nil。
+	Vault VaultLinks
 }
 
 // 块级节点名。

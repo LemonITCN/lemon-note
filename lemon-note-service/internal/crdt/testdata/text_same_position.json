@@ -1,0 +1,42 @@
+{
+ "name": "并发在同一位置输入",
+ "desc": "两人在同一位置各插一个字：两个字都保留，id 大的（副本 b）在前。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "ab"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    1,
+    "X"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    1,
+    1,
+    "Y"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "aYXb"
+  ]
+ }
+}

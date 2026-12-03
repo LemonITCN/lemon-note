@@ -1,0 +1,94 @@
+{
+ "name": "嵌套待办里的空段落",
+ "desc": "",
+ "base": {
+  "type": "taskList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "taskItem",
+    "attrs": {
+     "checked": false
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "t"
+      ]
+     },
+     {
+      "type": "taskList",
+      "content": [
+       {
+        "type": "taskItem",
+        "attrs": {
+         "checked": true
+        },
+        "content": [
+         {
+          "type": "paragraph"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    1,
+    0,
+    0,
+    "n"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "taskList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "taskItem",
+    "attrs": {
+     "checked": false
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "t"
+      ]
+     },
+     {
+      "type": "taskList",
+      "content": [
+       {
+        "type": "taskItem",
+        "attrs": {
+         "checked": true
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           "n"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

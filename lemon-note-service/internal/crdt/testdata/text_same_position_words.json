@@ -1,0 +1,42 @@
+{
+ "name": "并发在同一位置输入整词",
+ "desc": "同一人连续输入的字连在一起，不与对方交错。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "ab"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    2,
+    2,
+    "123"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    2,
+    2,
+    "xyz"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abxyz123"
+  ]
+ }
+}

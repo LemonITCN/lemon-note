@@ -149,6 +149,7 @@ type job struct {
 	updatedAt int64
 	lastSave  time.Time
 	warnSeen  map[string]bool
+	onDone    func(JobView) // 本地导入：结束后回调
 }
 
 func (j *job) view() JobView {
@@ -400,6 +401,9 @@ func (s *Service) start(j *job, actor string, tgt Target, cleanup func(), fn wor
 		j.mu.Unlock()
 		if err := s.save(ctx, j); err != nil {
 			s.log.Warn("保存导入结果失败", "job", j.id, "err", err)
+		}
+		if j.onDone != nil {
+			j.onDone(j.view())
 		}
 		// 任务结束后留在内存里一会儿，前端轮询能拿到最终结果；之后只从数据库读
 		time.AfterFunc(10*time.Minute, func() {

@@ -250,8 +250,14 @@ func closeTag(name string) string  { return "</" + name + ">" }
 
 var trailerKeys = map[string]bool{"color": true, "align": true, "width": true, "height": true, "textalign": true}
 
+// vaultTrailerKeys 仓库写法多认的尾注键（{block=link} 页面链接块，docs/desktop.md §6.3）。
+var vaultTrailerKeys = map[string]bool{"block": true}
+
 // findTrailer 查找行尾的块属性尾注，返回 '{' 的字节位置。'{' 被反斜杠转义时不算。
-func findTrailer(line string) (int, []attrKV, bool) {
+func findTrailer(line string) (int, []attrKV, bool) { return findTrailerX(line, false) }
+
+// findTrailerX 同 findTrailer；vault 为真时多认仓库写法的键。
+func findTrailerX(line string, vault bool) (int, []attrKV, bool) {
 	t := strings.TrimRight(line, " \t")
 	if !strings.HasSuffix(t, "}") {
 		return -1, nil, false
@@ -267,7 +273,7 @@ func findTrailer(line string) (int, []attrKV, bool) {
 	if bs%2 == 1 {
 		return -1, nil, false
 	}
-	attrs, ok := parseTrailerAttrs(t[start+1 : len(t)-1])
+	attrs, ok := parseTrailerAttrs(t[start+1:len(t)-1], vault)
 	if !ok {
 		return -1, nil, false
 	}
@@ -275,7 +281,7 @@ func findTrailer(line string) (int, []attrKV, bool) {
 }
 
 // parseTrailerAttrs 解析尾注内部：key=value 以空白分隔，键必须是已知键。
-func parseTrailerAttrs(s string) ([]attrKV, bool) {
+func parseTrailerAttrs(s string, vault bool) ([]attrKV, bool) {
 	var out []attrKV
 	i := 0
 	for {
@@ -293,7 +299,7 @@ func parseTrailerAttrs(s string) ([]attrKV, bool) {
 			return nil, false
 		}
 		key := strings.ToLower(s[ks:i])
-		if !trailerKeys[key] {
+		if !trailerKeys[key] && !(vault && vaultTrailerKeys[key]) {
 			return nil, false
 		}
 		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {

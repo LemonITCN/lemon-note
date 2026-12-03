@@ -1,0 +1,113 @@
+{
+ "name": "两条评论重叠",
+ "desc": "评论按线程各算一种，可以叠加。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abcd"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "abc",
+      "marks": [
+       {
+        "type": "comment",
+        "attrs": {
+         "threadId": "t1"
+        }
+       }
+      ]
+     },
+     "d"
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "a",
+     {
+      "type": "text",
+      "text": "bcd",
+      "marks": [
+       {
+        "type": "comment",
+        "attrs": {
+         "threadId": "t2"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "a",
+    "marks": [
+     {
+      "type": "comment",
+      "attrs": {
+       "threadId": "t1"
+      }
+     }
+    ]
+   },
+   {
+    "type": "text",
+    "text": "bc",
+    "marks": [
+     {
+      "type": "comment",
+      "attrs": {
+       "threadId": "t1"
+      }
+     },
+     {
+      "type": "comment",
+      "attrs": {
+       "threadId": "t2"
+      }
+     }
+    ]
+   },
+   {
+    "type": "text",
+    "text": "d",
+    "marks": [
+     {
+      "type": "comment",
+      "attrs": {
+       "threadId": "t2"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

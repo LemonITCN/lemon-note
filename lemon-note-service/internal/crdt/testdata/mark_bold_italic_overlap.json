@@ -1,0 +1,95 @@
+{
+ "name": "并发加粗与斜体范围重叠",
+ "desc": "两种格式互不影响，重叠部分两者都有。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abcdef"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "text",
+      "text": "abcd",
+      "marks": [
+       {
+        "type": "bold"
+       }
+      ]
+     },
+     "ef"
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "ab",
+     {
+      "type": "text",
+      "text": "cdef",
+      "marks": [
+       {
+        "type": "italic"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "text",
+    "text": "ab",
+    "marks": [
+     {
+      "type": "bold"
+     }
+    ]
+   },
+   {
+    "type": "text",
+    "text": "cd",
+    "marks": [
+     {
+      "type": "bold"
+     },
+     {
+      "type": "italic"
+     }
+    ]
+   },
+   {
+    "type": "text",
+    "text": "ef",
+    "marks": [
+     {
+      "type": "italic"
+     }
+    ]
+   }
+  ]
+ }
+}

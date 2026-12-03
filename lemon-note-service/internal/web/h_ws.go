@@ -9,7 +9,7 @@ import (
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	a := AuthOf(r)
-	if a == nil || a.Session == nil {
+	if !a.Interactive() {
 		s.writeError(w, r, errUnauth())
 		return
 	}

@@ -35,6 +35,9 @@ func (r *renderer) blocks(ns []Node) string {
 }
 
 func (r *renderer) block(n Node) string {
+	if s, ok := r.vaultBlock(n); ok {
+		return s
+	}
 	switch n.Type {
 	case tParagraph:
 		return r.paragraphLine(n)
