@@ -326,6 +326,8 @@ class PrefsPage: NSViewController {
 
     /// 小节：标题（可带说明 i 气泡）+ 下面一条分隔线
     func section(_ title: String, tip: String? = nil) {
+        // 页内第一个小节与页名相同时不重复标题，只留分隔
+        if title == pageTitle, stack.arrangedSubviews.count == 1, tip == nil { return }
         var v: [NSView] = [NSTextField.label(title, font: Theme.font(13.5, .semibold))]
         if let tip, !tip.isEmpty { v.append(InfoButton(tip)) }
         let h = hstack(v, spacing: 4)
@@ -751,13 +753,23 @@ final class ShortcutsPrefsPage: PrefsPage, NSTableViewDataSource, NSTableViewDel
         case "cat": s = tr("mac.cmdcat." + c.category).hasPrefix("mac.cmdcat.") ? c.category : tr("mac.cmdcat." + c.category)
         default:
             let sc = CommandRegistry.shared.shortcut(c.id)
-            let custom = ClientSettings.shared.shortcuts[c.id].string != nil
+            let custom = ClientSettings.shared.shortcuts[c.coreID.isEmpty ? c.id : c.coreID].string != nil
             let l = NSTextField.label(sc.isEmpty ? "—" : CommandRegistry.display(sc), font: custom ? Theme.font(13, .semibold) : Theme.font(13), color: sc.isEmpty ? Palette.color("text-3") : .labelColor)
-            return l
+            return centered(l)
         }
         let l = NSTextField.label(s, font: Theme.font(13), color: id == "cat" ? Palette.color("text-3") : .labelColor)
         l.lineBreakMode = .byTruncatingTail
-        return l
+        return centered(l)
+    }
+
+    private func centered(_ l: NSTextField) -> NSView {
+        let c = NSTableCellView()
+        c.addSubview(l)
+        c.textField = l
+        l.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([l.leadingAnchor.constraint(equalTo: c.leadingAnchor, constant: 4), l.trailingAnchor.constraint(lessThanOrEqualTo: c.trailingAnchor, constant: -4),
+                                     l.centerYAnchor.constraint(equalTo: c.centerYAnchor)])
+        return c
     }
 
     @objc private func record() {

@@ -475,7 +475,7 @@ final class SidebarView: ColorView, NSOutlineViewDataSource, NSOutlineViewDelega
 
     // MARK: 工作区切换器
 
-    private func showSwitcher() {
+    func showSwitcher() {
         WorkspaceSwitcher.show(below: switcher, main: main)
     }
 }

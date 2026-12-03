@@ -243,6 +243,40 @@ public final class MainWindowController: NSWindowController, NSWindowDelegate {
         case "sync_now": Task { _ = try? await Core.shared.call("sync.now", ["ws": JSON(Workspaces.shared.activeID)]) }
         case "trash": TrashPopover.show(from: sidebar.trashRow, in: self)
         case "inbox": InboxPopover.show(from: sidebar.inboxRow, in: self)
+        case "switch_workspace": sidebar.showSwitcher()
+        case "outgoing": showRightPanel("backlinks")
+        case "tags_panel": showRightPanel("tags")
+        case "zoom_in", "zoom_out", "zoom_reset":
+            // 客户端不做整体缩放：改正文字号（§14.7）
+            let cur = ClientSettings.shared.contentFontSize
+            let next = id == "zoom_reset" ? 16 : min(24, max(12, cur + (id == "zoom_in" ? 1 : -1)))
+            ClientSettings.shared.update(section: "appearance", key: "font_size", JSON(next))
+            Theme.refreshAll(relayout: true)
+        case "small_text": page?.toggleFlag("small_text")
+        case "export_html": page.map { ExportSheet.show(page: $0.pageID, title: $0.titleText, in: window) }
+        case "reveal", "open_external":
+            if let p = page { Task { do { _ = try await Core.shared.call(id == "reveal" ? "ws.reveal" : "ws.open_external", ["ws": JSON(Workspaces.shared.activeID), "page_id": JSON(p.pageID)]) } catch { Toast.error(error, in: window) } } }
+        case "open_in_browser":
+            if let p = page, let w = Workspaces.shared.active, !w.isVault, let u = URL(string: w.url.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/p/" + p.pageID) { NSWorkspace.shared.open(u) }
+        case "sync_pause": Task { _ = try? await Core.shared.call("sync.pause", ["ws": JSON(Workspaces.shared.activeID)]) }
+        case "quit": NSApp.terminate(nil)
+        case "edit.undo": NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+        case "edit.redo": NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+        case "edit.bold": NSApp.sendAction(#selector(LeafTextView.lnBold(_:)), to: nil, from: nil)
+        case "edit.italic": NSApp.sendAction(#selector(LeafTextView.lnItalic(_:)), to: nil, from: nil)
+        case "edit.underline": NSApp.sendAction(#selector(LeafTextView.lnUnderline(_:)), to: nil, from: nil)
+        case "edit.strike": NSApp.sendAction(#selector(LeafTextView.lnStrike(_:)), to: nil, from: nil)
+        case "edit.code": NSApp.sendAction(#selector(LeafTextView.lnCode(_:)), to: nil, from: nil)
+        case "edit.math": NSApp.sendAction(#selector(LeafTextView.lnMath(_:)), to: nil, from: nil)
+        case "edit.link": NSApp.sendAction(#selector(LeafTextView.lnLink(_:)), to: nil, from: nil)
+        case "edit.duplicate_block": NSApp.sendAction(#selector(PageEditorView.duplicateBlocks(_:)), to: nil, from: nil)
+        case "edit.copy_markdown": NSApp.sendAction(#selector(PageEditorView.copyAsMarkdown(_:)), to: nil, from: nil)
+        case "edit.paste_plain": NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: nil, from: nil)
+        case "edit.paragraph", "edit.todo", "edit.bullet", "edit.numbered", "edit.toggle", "edit.code_block":
+            let map = ["edit.paragraph": "text", "edit.todo": "todo", "edit.bullet": "bullet", "edit.numbered": "numbered", "edit.toggle": "toggle", "edit.code_block": "code"]
+            let it = NSMenuItem()
+            it.representedObject = map[id]
+            NSApp.sendAction(#selector(LeafTextView.lnTurnInto(_:)), to: nil, from: it)
         default: break
         }
     }
