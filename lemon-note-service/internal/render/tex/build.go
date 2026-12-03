@@ -3,6 +3,7 @@ package tex
 import (
 	"math"
 	"strings"
+	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/scene"
 )
@@ -121,7 +122,9 @@ func traverseNonSpaceNodes(nodes *[]*dnode, cb func(node, prev *dnode) *dnode, p
 
 // builder 带着递归深度计数，防止病态输入把栈压爆。
 type builder struct {
-	depth int
+	depth    int
+	deadline time.Time // 超时保护（零值表示不限）
+	ticks    int
 }
 
 func (b *builder) buildExpression(expr []*pnode, o *options, realGroup int, surround [2]string) []*dnode {
@@ -198,6 +201,10 @@ func (b *builder) buildGroup(g *pnode, o, base *options) *dnode {
 	b.depth++
 	if b.depth > 4*maxDepth {
 		fail(g.pos, "公式嵌套太深")
+	}
+	b.ticks++
+	if b.ticks&255 == 0 && !b.deadline.IsZero() && time.Now().After(b.deadline) {
+		fail(g.pos, "公式太复杂，排版超时")
 	}
 	defer func() { b.depth-- }()
 	n := b.build(g, o)
@@ -520,14 +527,14 @@ func (b *builder) buildSupSub(g *pnode, o *options) *dnode {
 		n := o.havingStyle(o.style.sup())
 		supm = b.buildGroup(g.sup, n, o)
 		if !isCharBox {
-			supShift = bm.height - n.fontMetrics().supDrop
+			supShift = bm.height - n.fontMetrics().supDrop*n.sizeMultiplier/o.sizeMultiplier
 		}
 	}
 	if g.sub != nil {
 		n := o.havingStyle(o.style.sub())
 		subm = b.buildGroup(g.sub, n, o)
 		if !isCharBox {
-			subShift = bm.depth + n.fontMetrics().subDrop
+			subShift = bm.depth + n.fontMetrics().subDrop*n.sizeMultiplier/o.sizeMultiplier
 		}
 	}
 	var minSupShift float64

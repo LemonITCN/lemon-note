@@ -3,6 +3,7 @@ package tex
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 本文件移植自 KaTeX 的 Parser.ts：把公式源码解析成语法树（pnode）。
@@ -84,6 +85,8 @@ type parser struct {
 	next           *token
 	display        bool
 	depth          int
+	deadline       time.Time // 超时保护（零值表示不限）
+	ticks          int
 }
 
 const maxDepth = 120 // 分组嵌套深度上限
@@ -121,6 +124,10 @@ func (p *parser) consume() { p.next = nil }
 
 func (p *parser) fetch() token {
 	if p.next == nil {
+		p.ticks++
+		if p.ticks&1023 == 0 && !p.deadline.IsZero() && time.Now().After(p.deadline) {
+			fail(0, "公式太复杂，排版超时")
+		}
 		t := p.gullet.expandNextToken()
 		p.next = &t
 	}
