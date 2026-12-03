@@ -99,10 +99,12 @@ object AppState {
     }
 
     suspend fun activate(id: String) {
-        try {
+        // 激活失败（离线、需要登录、引擎出错）也照样进入这个工作区：界面显示登录页或错误，用户能切换或重试
+        val activateError = try {
             LemonCore.call("ws.activate", mapOf("ws" to id))
+            null
         } catch (e: RpcException) {
-            if (e.code != RpcException.SERVER_OFFLINE) throw e
+            e
         }
         activeWs = id
         val w = workspaces.firstOrNull { it.id == id } ?: return
@@ -110,6 +112,9 @@ object AppState {
         val s = WorkspaceStore(w)
         store = s
         sp.edit().putString("active_ws", id).apply()
+        if (activateError != null && activateError.code != RpcException.SERVER_OFFLINE && activateError.code != RpcException.AUTH_REQUIRED) {
+            s.loadError = activateError.message
+        }
         if (!w.needsLogin) scope.launch { s.init() }
     }
 

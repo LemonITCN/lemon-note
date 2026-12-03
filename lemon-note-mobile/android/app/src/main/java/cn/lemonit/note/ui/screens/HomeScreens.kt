@@ -106,6 +106,11 @@ fun HomeScreen(store: WorkspaceStore, onMenu: (() -> Unit)?) {
             IconBtn("terminal", { nav.palette = "command" })
             IconBtn("search", { nav.palette = "quick" })
         }
+        store.loadError?.let { err ->
+            cn.lemonit.note.ui.components.Banner(err, Ln.colors.dangerBg, Ln.colors.danger) {
+                Btn(s["common.retry"], { scope.launch { store.init() } }, kind = BtnKind.Ghost, small = true)
+            }
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 Txt(

@@ -359,12 +359,7 @@ private fun TextLeaf(blockId: String, r: Doc.Row, rev: Int, fg: Color?, bold: Bo
                 v.leaf = r.leaf
                 v.code = code
                 editor.register(v)
-                v.isEnabled = true
-                v.showSoftInputOnFocus = editor.editable
-                v.isFocusable = true
-                v.isFocusableInTouchMode = true
-                v.keyListener = if (editor.editable) v.keyListener ?: android.text.method.TextKeyListener.getInstance() else null
-                if (!editor.editable) v.setTextIsSelectable(true)
+                v.applyEditable(editor.editable)
                 v.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
                 v.setLineSpacing(0f, if (code) 1.35f else if (level > 0) 1.25f else 1.5f)
                 v.typeface = when {

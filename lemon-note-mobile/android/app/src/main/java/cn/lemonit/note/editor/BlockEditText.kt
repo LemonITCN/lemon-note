@@ -101,6 +101,28 @@ class BlockEditText(context: Context) : EditText(context) {
         setOnFocusChangeListener { _, f -> host?.onFocus(this, f) }
     }
 
+    private val baseKeyListener = keyListener
+    private val baseInputType = inputType
+    private var editableState: Boolean? = null
+
+    /** 切换可编辑 / 只读（只读时仍可选中复制）。只在状态变化时改，避免每次重组都重置输入法。 */
+    fun applyEditable(editable: Boolean) {
+        if (editableState == editable) return
+        editableState = editable
+        if (editable) {
+            setTextIsSelectable(false)
+            keyListener = baseKeyListener
+            inputType = baseInputType
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isCursorVisible = true
+        } else {
+            keyListener = null
+            setTextIsSelectable(true)
+        }
+        showSoftInputOnFocus = editable
+    }
+
     val isComposing: Boolean
         get() {
             val t = text ?: return false
