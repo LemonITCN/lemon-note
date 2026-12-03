@@ -166,3 +166,47 @@ func TestEditTextAndEditApply(t *testing.T) {
 		t.Fatalf("edit.slash_items 没有结果")
 	}
 }
+
+func TestAPISaveAndAgentWatchErrors(t *testing.T) {
+	c, dir := startCore(t)
+	var ov struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.open_vault", map[string]any{"path": filepath.Join(dir, "库"), "create": true}, &ov)
+	ws := ov.WS.ID
+	var spaces struct {
+		Body struct {
+			Spaces []struct {
+				Space struct {
+					ID string `json:"id"`
+				} `json:"space"`
+			} `json:"spaces"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": ws, "path": "/api/spaces"}, &spaces)
+	var pg struct {
+		Body struct {
+			Page struct {
+				ID string `json:"id"`
+			} `json:"page"`
+		} `json:"body"`
+	}
+	call(t, c, "api", map[string]any{"ws": ws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": spaces.Body.Spaces[0].Space.ID, "title": "导出我"}}, &pg)
+	out := filepath.Join(dir, "导出")
+	var saved struct {
+		Path string `json:"path"`
+	}
+	call(t, c, "api.save", map[string]any{"ws": ws, "path": "/api/pages/" + pg.Body.Page.ID + "/export", "query": map[string]any{"format": "md"}, "to": out}, &saved)
+	if b, err := os.ReadFile(saved.Path); err != nil || !strings.HasPrefix(saved.Path, out) {
+		t.Fatalf("api.save 没有存下来：%v %s", err, b)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := c.Call(ctx, "agent.watch", map[string]any{"ws": ws, "run_id": "01aaaaaaaaaaaaaaaaaaaaaaaa"}); err == nil || !strings.Contains(err.Error(), "not_found") {
+		t.Fatalf("不存在的运行应回 not_found：%v", err)
+	}
+	call(t, c, "agent.unwatch", map[string]any{"ws": ws, "run_id": "01aaaaaaaaaaaaaaaaaaaaaaaa"}, nil)
+	call(t, c, "ws.send", map[string]any{"ws": ws, "msg": map[string]any{"type": "client_tool_result", "data": map[string]any{"call_id": "x"}}}, nil)
+}

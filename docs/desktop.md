@@ -1130,6 +1130,15 @@ lemon-note/
 - 编辑语义同样走 `edit.apply`（§11），绘制同样照 Scene（§12，iOS 用 CoreGraphics，Android 用 Canvas）。
 - 内存：同 §14.8 的原则（虚拟化列表、离屏释放、位图按显示尺寸解码与 LRU 上限，手机上限 32 MB）。
 
+- 核心实现（模块 C，与 iOS 约定 §19.5 对应）：
+  - 文案：`ios`、`android` 与桌面三端一样合并 `<ui>.<lang>.json`、处理平台后缀键，生成器同样检查中英文键齐全。
+  - 密钥委托：`Start` 的 configJSON 认 `ui`、`temp_dir`、`secrets`（扁平键：`token:<ws>` 设备令牌、`device:<ws>` 设备令牌的服务器 id、`pin:<地址>` 证书指纹、`key:<仓库 id>/<供应商 id>` 模型密钥）；移动模式不写 `secrets/`，变化时发 `secrets.changed {key, value|null}`。
+  - `ws.sub` / `ws.unsub {ws, channel: "page:<id>"}` 等同 `page.open` / `page.close`；`ws.send {ws, msg}` 里 `presence` 等同 `presence.send`，其余（`client_tool_result` 等）交给本地引擎的实时处理器或服务器的实时连接；直连服务器的请求带同步引擎实时连接的 `X-Lemon-Conn`，服务器发来的 `client_tool`、`notifications` 以 `ws.event` 转给界面。
+  - `agent.watch {ws, run_id, after?}` / `agent.unwatch`：读 `/api/agent/runs/{id}/events`，事件以 `ws.event {msg: {type: "run_event", data: {run_id, seq, type, data, …}}}` 推送，结束时推 `data.type = "watch_end"`；运行不存在回 `not_found`。
+  - `api.save {ws, path, query?, to, name?}` → `{path, size}`；`server.login` 认 `device_name`（写进设备令牌名称），两步验证阶段名是 `totp`；`server.change_password {ws, old, new}`（服务器没有「必须改口令」阶段，这个方法用于主动改口令）。
+  - 在线状态消息来自服务器，已带 `conn`（服务器发出时附上连接 id）。
+  - 移动模式下 `server.*`、`ws.add_server`、`ws.remove`、`sync.*`、`import.start`（带 `space_id`）都是完整实现；`EngineMethods()` 含编辑语义全部方法，`core.icons` / `core.palette` 是核心内置方法。
+
 ### 19.4 构建与验证
 
 - iOS：xcodebuild 构建；本机暂无 iOS 模拟器运行时，先只做构建与单元测试（XCTest 的逻辑部分可在 macOS 目标上跑）；没有签名证书时产出未签名构建。

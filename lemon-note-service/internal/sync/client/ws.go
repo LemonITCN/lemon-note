@@ -169,7 +169,30 @@ func (s *Syncer) onWSMessage(data []byte) {
 		var v any
 		_ = json.Unmarshal(m.Data, &v)
 		s.emit(m.Type, v)
+	case "pong":
+	default:
+		// 其他实时消息（client_tool、notifications、page、comments 等）原样交给核心（以 ws.event 转给界面）
+		var v any
+		_ = json.Unmarshal(m.Data, &v)
+		s.emit("ws:"+m.Type, v)
 	}
+}
+
+// ConnID 到服务器的实时连接 id（hello 给的；填进直连请求的 X-Lemon-Conn，智能体的界面工具才能找到这条连接）。
+func (s *Syncer) ConnID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connID
+}
+
+// SendWS 经实时连接发一条消息（核心转发界面的 ws.send：client_tool_result、sub / unsub 等）。
+func (s *Syncer) SendWS(msg any) bool {
+	w := s.currentWS()
+	if w == nil {
+		return false
+	}
+	w.send(msg)
+	return true
 }
 
 // applyCRDTPush 合并服务器直推的块 CRDT（只合并本地已有的块；新块等拉取）。

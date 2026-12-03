@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -415,4 +416,55 @@ func TestOfflineOutboxBackgroundFlush(t *testing.T) {
 	}); err != nil {
 		t.Fatal("推完后应再关掉引擎：", err)
 	}
+}
+
+// §19.5：移动模式的密钥由宿主保管——核心不写 secrets/，变化时发 secrets.changed；下次启动经 Secrets 交回。
+func TestMobileSecretsDelegation(t *testing.T) {
+	srv := newTestServer(t)
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	c, wait := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true})
+	call(t, c, "core.hello", map[string]any{"ui": "ios", "lang": "zh-CN"}, nil)
+	var add struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "full"}, &add)
+	call(t, c, "server.login", map[string]any{"ws": add.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x", "device_name": "测试的 iPhone"}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ev, err := c.WaitEvent(ctx, "secrets.changed", 0, func(p json.RawMessage) bool {
+		var x struct {
+			Key   string  `json:"key"`
+			Value *string `json:"value"`
+		}
+		_ = json.Unmarshal(p, &x)
+		return x.Key == "token:"+add.WS.ID && x.Value != nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sc struct{ Key, Value string }
+	_ = json.Unmarshal(ev.P, &sc)
+	if _, err := os.Stat(filepath.Join(data, "secrets")); err == nil {
+		t.Fatal("移动模式不应写 secrets/ 文件")
+	}
+	var n int
+	_ = srv.svc.Inst.Store.QueryRow(context.Background(), "SELECT count(*) FROM api_tokens WHERE kind = 'device' AND name LIKE '%测试的 iPhone%'").Scan(&n)
+	if n != 1 {
+		t.Fatal("设备令牌名称应带界面给的设备名")
+	}
+	waitReady(t, c, add.WS.ID)
+	_ = wait()
+	// 重启：宿主把密钥交回，不用重新登录
+	c2, _ := rpctest.StartCore(t, desktop.Options{DataDir: data, Methods: desktop.EngineMethods(), Mobile: true, Secrets: map[string]string{sc.Key: sc.Value}})
+	call(t, c2, "core.hello", map[string]any{"ui": "ios", "lang": "zh-CN"}, nil)
+	var me map[string]any
+	call(t, c2, "server.me", map[string]any{"ws": add.WS.ID}, &me)
+	if !strings.Contains(fmt.Sprint(me), "alice") {
+		t.Fatalf("交回的令牌应能直接用：%v", me)
+	}
+	call(t, c2, "ws.sub", map[string]any{"ws": add.WS.ID, "channel": "page:01aaaaaaaaaaaaaaaaaaaaaaaa"}, nil)
+	call(t, c2, "ws.unsub", map[string]any{"ws": add.WS.ID, "channel": "page:01aaaaaaaaaaaaaaaaaaaaaaaa"}, nil)
 }
