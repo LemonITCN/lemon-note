@@ -181,6 +181,10 @@ func (v *Vault) Close(ctx context.Context) error {
 	if v.rd != nil {
 		v.rd.stop()
 	}
+	if v.bgCancel != nil {
+		v.bgCancel()
+		<-v.bgDone
+	}
 	if v.proj != nil {
 		v.proj.stop()
 	}

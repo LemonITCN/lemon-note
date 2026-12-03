@@ -638,3 +638,44 @@ func (lc *linkCtx) wikiInline(w lnmd.Node) []lnmd.Node {
 	link := lnmd.Mark{Type: "link", Attrs: map[string]any{"href": r.href(target)}}
 	return []lnmd.Node{{Type: "text", Text: text, Marks: append(append([]lnmd.Mark(nil), marks...), link)}}
 }
+
+// relinkUnresolved 把节点（含子节点、文字标记）里的 lemon://unresolved/ 按当前文件索引重新解析；
+// 嵌入的图片占位解析成附件后按扩展名换成视频、音频或文件块。
+func (lc *linkCtx) relinkUnresolved(n *lnmd.Node) {
+	if src, ok := n.Attrs["src"].(string); ok {
+		if raw, ok := strings.CutPrefix(src, lnmd.HrefUnresolved); ok {
+			if t, err := url.PathUnescape(raw); err == nil {
+				if r, ok := lc.resolve(t, true); ok && r.kind != "unresolved" {
+					n.Attrs["src"] = r.href(t)
+					if n.Type == "image" && r.kind == "file" {
+						ext := strings.ToLower(path.Ext(t))
+						switch {
+						case isImageExt(ext):
+						case isVideoExt(ext):
+							n.Type = "video"
+						case isAudioExt(ext):
+							n.Type = "audio"
+						default:
+							n.Type = "fileBlock"
+							n.Attrs["name"] = path.Base(r.path)
+						}
+					}
+				}
+			}
+		}
+	}
+	for i := range n.Marks {
+		if href, ok := n.Marks[i].Attrs["href"].(string); ok {
+			if raw, ok := strings.CutPrefix(href, lnmd.HrefUnresolved); ok {
+				if t, err := url.PathUnescape(raw); err == nil {
+					if r, ok := lc.resolve(t, true); ok && r.kind != "unresolved" {
+						n.Marks[i].Attrs["href"] = r.href(t)
+					}
+				}
+			}
+		}
+	}
+	for i := range n.Content {
+		lc.relinkUnresolved(&n.Content[i])
+	}
+}

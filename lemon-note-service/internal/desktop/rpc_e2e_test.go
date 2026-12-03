@@ -208,5 +208,5 @@ func TestAPISaveAndAgentWatchErrors(t *testing.T) {
 		t.Fatalf("不存在的运行应回 not_found：%v", err)
 	}
 	call(t, c, "agent.unwatch", map[string]any{"ws": ws, "run_id": "01aaaaaaaaaaaaaaaaaaaaaaaa"}, nil)
-	call(t, c, "ws.send", map[string]any{"ws": ws, "msg": map[string]any{"type": "client_tool_result", "data": map[string]any{"call_id": "x"}}}, nil)
+	call(t, c, "ws.send", map[string]any{"ws": ws, "type": "client_tool_result", "data": map[string]any{"call_id": "x"}}, nil)
 }

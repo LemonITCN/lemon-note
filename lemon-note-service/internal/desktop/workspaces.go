@@ -35,6 +35,7 @@ type wsItem struct {
 	URL          string  `json:"url,omitempty"`
 	UserID       string  `json:"user_id,omitempty"`
 	Username     string  `json:"username,omitempty"`
+	DisplayName  string  `json:"display_name,omitempty"`
 	CacheMode    string  `json:"cache_mode,omitempty"` // full | ondemand
 	Folder       string  `json:"folder,omitempty"`     // full 模式的本机文件夹
 	CacheLimitMB *int64  `json:"cache_limit_mb,omitempty"`
