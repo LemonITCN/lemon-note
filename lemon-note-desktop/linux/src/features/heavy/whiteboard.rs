@@ -363,6 +363,7 @@ fn open_editor(st: &Rc<BlockState>) {
         block: Rc::downgrade(st),
         _t: crate::core::rescount::Tracker::new("scene_editor"),
     });
+    super::on_theme_change(&ed, |e| e.request_render());
     // 工具按钮
     let mut first: Option<gtk::ToggleButton> = None;
     for (tool, icon, key, sc) in TOOLS {

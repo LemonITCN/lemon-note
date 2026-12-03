@@ -145,6 +145,8 @@ impl GraphCanvas {
             });
         }
         g.install_input();
+        // 节点颜色由核心按主题给：深浅色或强调色变了重新取
+        crate::features::heavy::on_theme_change(&g, |g| g.load());
         let w = Rc::downgrade(&g);
         let sub = ctx().on(Topic::Tree, move || {
             if let Some(g) = w.upgrade() {
@@ -171,7 +173,8 @@ impl GraphCanvas {
 
     pub fn load(self: &Rc<Self>) {
         let (w, h) = (self.area.width().max(600) as f64, self.area.height().max(400) as f64);
-        let mut p = json!({"ws": ctx().active(), "scope": self.scope, "filters": self.filters.borrow().to_json(), "size": {"w": w, "h": h}});
+        let mut p = json!({"ws": ctx().active(), "scope": self.scope, "filters": self.filters.borrow().to_json(), "size": {"w": w, "h": h},
+            "theme": crate::app::theme::theme_name(), "accent": crate::core::palette::accent_name()});
         if self.scope == "local" {
             p["page_id"] = json!(self.page);
             p["depth"] = json!(self.depth.get());

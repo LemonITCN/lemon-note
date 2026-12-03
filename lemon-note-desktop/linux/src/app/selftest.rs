@@ -240,6 +240,63 @@ async fn open_ws(path: &Path) -> Result<String, String> {
     Ok(id)
 }
 
+fn rgba_key(c: &gtk::gdk::RGBA) -> String {
+    format!("{:.0},{:.0},{:.0},{:.2}", c.red() * 255.0, c.green() * 255.0, c.blue() * 255.0, c.alpha())
+}
+
+/// 切换深浅色若干次：每次等新调色板到位、重内容重画后核对——本地调色板的 text 与核心 `core.palette` 一致；
+/// 公式字形的颜色等于当前 text；同一主题两次出现时场景里的文字颜色集合相同，与另一主题的不同（没有残留旧主题的绘制）。
+async fn theme_round_trip(m: &Rc<MainWindow>, rep: &mut Report) -> Result<String, String> {
+    use crate::core::palette;
+    use std::collections::{BTreeSet, HashMap};
+    let mut want_text: HashMap<&str, String> = HashMap::new();
+    for t in ["light", "dark"] {
+        let p = call("core.palette", json!({"theme": t, "accent": palette::accent_name()})).await.map_err(|e| e.text())?;
+        let c = p.get("colors").unwrap_or(&p).get("text").and_then(Value::as_str).and_then(palette::parse).ok_or("core.palette 没有 text")?;
+        want_text.insert(t, rgba_key(&c));
+    }
+    let mut seen: HashMap<&str, BTreeSet<String>> = HashMap::new();
+    let mut notes = Vec::new();
+    for (i, t) in ["dark", "light", "dark", "light"].into_iter().enumerate() {
+        ctx().update_settings(json!({"theme": t}));
+        super::application::apply_appearance(&ctx().settings(), true);
+        let want = want_text[t].clone();
+        let other: &str = if t == "dark" { "light" } else { "dark" };
+        let prev_other = seen.get(other).cloned();
+        let ok = |w: &str| -> bool {
+            if rgba_key(&palette::color("text")) != w {
+                return false;
+            }
+            let cols = crate::widgets::scene::live_text_colors();
+            let glyph_ok = cols.iter().filter(|(k, _)| *k == "glyph").all(|(_, c)| rgba_key(c) == w);
+            let set: BTreeSet<String> = cols.iter().map(|(_, c)| rgba_key(c)).collect();
+            glyph_ok && prev_other.as_ref().map(|p| *p != set || set.is_empty()).unwrap_or(true)
+        };
+        let done = wait_until(10, || ok(&want)).await;
+        settle(m.window.upcast_ref(), 400).await;
+        let cols = crate::widgets::scene::live_text_colors();
+        let set: BTreeSet<String> = cols.iter().map(|(_, c)| rgba_key(c)).collect();
+        let glyphs = cols.iter().filter(|(k, _)| *k == "glyph").count();
+        if !done {
+            return Err(format!("第 {} 次切到 {t}：10 秒内调色板或重内容颜色没有到位（text {} 应为 {want}，场景颜色 {:?}）", i + 1, rgba_key(&palette::color("text")), set));
+        }
+        if glyphs == 0 {
+            return Err(format!("第 {} 次切到 {t}：页面上没有找到公式字形", i + 1));
+        }
+        if let Some(prev) = seen.get(t) {
+            if *prev != set {
+                return Err(format!("第 {} 次切到 {t}：场景文字颜色与上次同一主题不同（{:?} / {:?}）", i + 1, prev, set));
+            }
+        }
+        if i == 0 {
+            rep.shot("12-dark", &m.window).await;
+        }
+        notes.push(format!("{t}: {} 种文字颜色、{glyphs} 个公式字形", set.len()));
+        seen.insert(t, set);
+    }
+    Ok(notes.join("；"))
+}
+
 async fn activate(m: &Rc<MainWindow>, id: &str) -> Result<(), String> {
     m.workbench.save_layout();
     m.workbench.clear();
@@ -452,16 +509,20 @@ pub async fn run(m: Rc<MainWindow>, out: PathBuf, data: PathBuf, vault: Option<P
         rep.shot("11-settings-about", &w).await;
         w.close();
     }
-    // 深色
-    ctx().update_settings(json!({"theme": "dark"}));
-    super::application::apply_appearance(&ctx().settings(), true);
+    // 深色 → 浅色 → 深色 → 浅色：每次切换后抽查调色板与重内容颜色（§14.8 跨端自查：浅色页面里不能按深色画）
     if !welcome.is_empty() {
         m.workbench.open_page(&welcome, false);
+        wait_until(6, || m.workbench.active_page().map(|p| p.editor.borrow().is_some()).unwrap_or(false)).await;
+        if let Some(p) = m.workbench.active_page() {
+            p.scroll_fraction(1.0);
+        }
+        settle(m.window.upcast_ref(), 800).await;
     }
-    settle(m.window.upcast_ref(), 1200).await;
-    rep.shot("12-dark", &m.window).await;
-    ctx().update_settings(json!({"theme": "light"}));
-    super::application::apply_appearance(&ctx().settings(), true);
+    let r = theme_round_trip(&m, &mut rep).await;
+    rep.check("theme_switch_colors", r);
+    if let Some(p) = m.workbench.active_page() {
+        p.scroll_fraction(0.0);
+    }
     settle(m.window.upcast_ref(), 600).await;
 
     // ---------- 内存：打开 / 关闭大页面 50 次 ----------

@@ -268,6 +268,7 @@ fn open_editor(st: &Rc<BlockState>) {
             }
         });
     }
+    super::on_theme_change(&ed, |e| e.rerender(false));
     // 工具栏
     {
         let w = Rc::downgrade(&ed);

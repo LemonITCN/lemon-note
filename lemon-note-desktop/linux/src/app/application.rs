@@ -256,6 +256,8 @@ pub async fn boot(data: Option<PathBuf>) -> Result<(), String> {
     let settings = hello.get("settings").cloned().unwrap_or_else(|| json!({}));
     c.set_settings_local(settings.clone());
     apply_appearance(&settings, false);
+    // 握手时报的是系统的深浅色，客户端设置可能另选了主题或强调色：让核心记下实际生效的（不带 theme 的请求按它出）
+    let _ = call("core.set_theme", json!({"theme": theme::theme_name(), "accent": palette::accent_name(), "metrics": metrics::measure()})).await;
     c.set_workspaces(hello.get("workspaces").unwrap_or(&Value::Null));
     let lang = strings::lang_override().or_else(|| hello.get("lang").and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from)).unwrap_or(lang);
     let (_, fs) = rpc().call_with_id("core.strings", json!({"lang": lang}));
@@ -272,6 +274,8 @@ pub async fn boot(data: Option<PathBuf>) -> Result<(), String> {
         Err(e) => eprintln!("lemon-note: core.palette 不可用：{} ({})", e.text(), e.code),
     }
     theme::reload_css();
+    // 之后的深浅色变化（手动切换或跟随系统）一律先通知核心、取新调色板，再重绘
+    theme::set_theme_hook(notify_core_theme);
     let _ = c.reload_workspaces().await;
     let active = api::s(&hello, "active_ws").to_string();
     let active = if !active.is_empty() && c.workspace(&active).is_some() { active } else { c.workspaces().first().map(|w| w.id.clone()).unwrap_or_default() };
@@ -298,23 +302,39 @@ pub fn apply_appearance(settings: &Value, notify_core: bool) {
     theme::set_zoom(zoom);
     theme::set_density(&density);
     theme::set_fonts(&font, &ui_font);
-    if notify_core && before != (theme::theme_name(), theme::zoom(), palette::accent_name()) {
+    // 深浅色变化已由 apply_mode 经钩子通知核心；这里只补强调色与缩放的变化
+    if notify_core && before.0 == theme::theme_name() && (before.1, before.2) != (theme::zoom(), palette::accent_name()) {
         notify_core_theme();
     }
 }
 
-/// 主题、强调色或字体度量变了：`core.set_theme`，再刷新颜色表（之后的绘制指令按新主题出）。
+thread_local! {
+    static THEME_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// 主题、强调色或字体度量变了：`core.set_theme`，再刷新颜色表，最后才重载样式、通知各视图按新主题重画
+/// （跟随系统切换深浅色也走这里，见 theme::set_theme_hook）。
 pub fn notify_core_theme() {
     let m = metrics::measure();
     let theme = theme::theme_name();
     let accent = palette::accent_name();
+    let gen = THEME_GEN.with(|g| {
+        g.set(g.get() + 1);
+        g.get()
+    });
     glib::spawn_future_local(async move {
         let _ = call("core.set_theme", json!({"theme": theme, "accent": accent, "metrics": m})).await;
-        if let Ok(p) = call("core.palette", json!({"theme": theme, "accent": accent})).await {
-            palette::load(&p);
-            theme::reload_css();
-            theme::palette_changed();
+        let p = call("core.palette", json!({"theme": theme, "accent": accent})).await;
+        // 连续切换（深 → 浅 → 深）时只认最后一次，晚到的旧结果不覆盖
+        if THEME_GEN.with(|g| g.get()) != gen {
+            return;
         }
+        match p {
+            Ok(p) => palette::load(&p),
+            Err(e) => eprintln!("lemon-note: core.palette 失败：{} ({})", e.text(), e.code),
+        }
+        theme::reload_css();
+        theme::palette_changed();
         ctx().notify(Topic::Settings);
     });
 }
