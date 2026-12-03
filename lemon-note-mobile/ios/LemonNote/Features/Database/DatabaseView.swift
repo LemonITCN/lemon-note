@@ -480,7 +480,7 @@ final class GridCell: UICollectionViewCell {
         contentView.addSubview(row)
         row.pin(to: contentView, insets: UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8))
         layer.addSublayer(border)
-        border.backgroundColor = C.border.cgColor
+        ThemedLayers.set(border, \.backgroundColor, C.border)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -497,8 +497,8 @@ final class GridCell: UICollectionViewCell {
         label.attributedText = text
         contentView.backgroundColor = header ? C.bg : .clear
         contentView.layer.borderWidth = plain ? 0 : 0.25
-        contentView.layer.borderColor = C.border.cgColor
-        border.backgroundColor = C.border.cgColor
+        ThemedLayers.border(contentView.layer, C.border)
+        ThemedLayers.set(border, \.backgroundColor, C.border)
         accessibilityLabel = text.string
     }
 
@@ -679,7 +679,7 @@ final class BoardCard: UITableViewCell {
         card.backgroundColor = C.bgElev
         card.layer.cornerRadius = 8
         card.layer.borderWidth = 1
-        card.layer.borderColor = C.border.cgColor
+        ThemedLayers.border(card.layer, C.border)
         icon.size = 15
         icon.setContentHuggingPriority(.required, for: .horizontal)
         title.font = Theme.shared.ui(14, .medium)
@@ -705,7 +705,7 @@ final class BoardCard: UITableViewCell {
         }
         props.attributedText = out
         props.isHidden = out.length == 0
-        card.layer.borderColor = C.border.cgColor
+        ThemedLayers.border(card.layer, C.border)
     }
 }
 
@@ -776,7 +776,7 @@ final class GalleryCard: UICollectionViewCell {
         super.init(frame: frame)
         contentView.layer.cornerRadius = 8
         contentView.layer.borderWidth = 1
-        contentView.layer.borderColor = C.border.cgColor
+        ThemedLayers.border(contentView.layer, C.border)
         contentView.clipsToBounds = true
         cover.contentMode = .scaleAspectFill
         cover.clipsToBounds = true
@@ -1083,10 +1083,19 @@ final class DbChartView: UIView {
         s.pin(to: self)
         let yArr: JSON = y.isEmpty ? [] : [["property": JSON(y), "agg": JSON(agg)]]
         let data: JSON = ["type": JSON(type), "source": ["kind": "database", "databaseId": JSON(m.dbID), "viewId": JSON(m.viewID), "x": JSON(x), "y": yArr]]
-        let dark = traitCollection.userInterfaceStyle == .dark
+        chartData = data
+        renderChart()
+        // 深浅色、强调色变了：按新环境重画（缓存已清）
+        Theme.shared.renderEnvChanged.observe(self) { [weak self] in self?.renderChart() }
+    }
+
+    private var chartData: JSON = .null
+
+    private func renderChart() {
+        let data = chartData
         Task { [weak self] in
             let w = max(300, self?.bounds.width ?? 340)
-            guard let sc = try? await SceneCache.shared.scene("render.chart", ["data": data, "ws": JSON(Session.current?.wsID ?? ""), "theme": JSON(dark ? "dark" : "light"),
+            guard let sc = try? await SceneCache.shared.scene("render.chart", ["data": data, "ws": JSON(Session.current?.wsID ?? ""),
                                                                               "width": JSON(Double(w)), "height": 320]) else { return }
             self?.scene.scene = sc
         }

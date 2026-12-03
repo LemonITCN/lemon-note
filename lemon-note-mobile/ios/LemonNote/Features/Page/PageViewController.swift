@@ -268,7 +268,7 @@ final class PageViewController: UIViewController {
             let a = AvatarView(size: 24)
             a.set(name: name, color: color)
             a.layer.borderWidth = 2
-            a.layer.borderColor = C.bg.cgColor
+            ThemedLayers.border(a.layer, C.bg)
             a.isUserInteractionEnabled = true
             a.accessibilityLabel = name
             let tap = UITapGestureRecognizer(target: self, action: #selector(avatarTap(_:)))

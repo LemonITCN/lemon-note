@@ -39,11 +39,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func windowScene(_ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace, interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
                      traitCollection previousTraitCollection: UITraitCollection) {
+        // 系统深浅色变了：只在「跟随系统」时影响显示；syncRenderEnv 先 core.set_theme、再清绘制缓存、再通知重画
         let dark = windowScene.traitCollection.userInterfaceStyle == .dark
         if dark != (previousTraitCollection.userInterfaceStyle == .dark) {
-            AppCore.shared.themeChanged(dark: dark)
-            SceneCache.shared.purge()
-            Theme.shared.applyMode()
+            Theme.shared.syncRenderEnv()
         }
     }
 }

@@ -14,6 +14,8 @@ final class Theme {
     /// 外观设置（同网页版 Appearance：theme / accent / font / density），存本机并同步到服务器的个人偏好
     var mode: String { get { UserDefaults.standard.string(forKey: "ln.theme") ?? "system" } set { UserDefaults.standard.set(newValue, forKey: "ln.theme"); applyMode() } }
     var accent: String { get { UserDefaults.standard.string(forKey: "ln.accent") ?? "blue" } set { UserDefaults.standard.set(newValue, forKey: "ln.accent") } }
+    /// 绘制环境（深浅色、强调色）变了：SceneCache 已清空，可见的重内容要重画
+    let renderEnvChanged = Signal<Void>()
     var contentFont: String { get { UserDefaults.standard.string(forKey: "ln.font") ?? "default" } set { UserDefaults.standard.set(newValue, forKey: "ln.font"); notify() } }
     var density: String { get { UserDefaults.standard.string(forKey: "ln.density") ?? "default" } set { UserDefaults.standard.set(newValue, forKey: "ln.density"); notify() } }
     var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled || UserDefaults.standard.bool(forKey: "ln.reduceMotion") }
@@ -34,6 +36,7 @@ final class Theme {
         light = Palette(dark: false, accent: a, json: light.raw)
         dark = Palette(dark: true, accent: a, json: dark.raw)
         // 核心下发的表里也有 accent，换强调色后用本地算的覆盖
+        syncRenderEnv()
         notify()
         Task {
             guard AppCore.shared.isReady else { return }
@@ -60,10 +63,38 @@ final class Theme {
         for scene in UIApplication.shared.connectedScenes {
             for w in (scene as? UIWindowScene)?.windows ?? [] { w.overrideUserInterfaceStyle = style }
         }
+        syncRenderEnv()
         notify()
     }
 
     func palette(for traits: UITraitCollection) -> Palette { traits.userInterfaceStyle == .dark ? dark : light }
+
+    /// 系统深浅色（取窗口场景的，不受应用内「浅色 / 深色」覆盖影响）。
+    var systemDark: Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let traits = scenes.first?.traitCollection ?? UIScreen.main.traitCollection
+        return traits.userInterfaceStyle == .dark
+    }
+
+    /// 应用实际显示的深浅色：设置里选了浅色 / 深色就以它为准，否则跟随系统。
+    var effectiveDark: Bool { mode == "dark" ? true : (mode == "light" ? false : systemDark) }
+
+    /// 当前绘制环境。不取单个视图的 traitCollection：改了应用内深浅色后 trait 要等下一次布局才传到子视图，
+    /// 那时去读会拿到旧主题（macOS 浅色页面里白板按深色画就是这类问题）；全应用只有一个外观，直接按设置与系统算。
+    var renderEnv: RenderEnv { RenderEnv(dark: effectiveDark, accent: accent) }
+
+    /// 深浅色或强调色可能变了：先通知核心（core.set_theme），再清绘制缓存，最后让可见的重内容重画。
+    /// 每个 render.* 请求本身也显式带 theme / accent，所以即使视图先于这里收到 trait 变化，也不会拿到旧主题的结果。
+    func syncRenderEnv() {
+        let env = RenderEnv(dark: effectiveDark, accent: accent)
+        guard SceneCache.shared.env != env else { return }
+        AppCore.shared.themeChanged(dark: env.dark)
+        if SceneCache.shared.setEnv(env) {
+            Icon.clearCache()
+            ThemedLayers.refresh()
+            renderEnvChanged.emit(())
+        }
+    }
 
     /// 动态颜色（令牌名同 tokens.css：bg、bg-soft、text、text-2、border、accent、c-red、cb-red…）。
     func color(_ key: String) -> UIColor {
@@ -178,4 +209,34 @@ enum C {
     static var codeBg: UIColor { Theme.shared.color("code-bg") }
     static var codeText: UIColor { Theme.shared.color("code-text") }
     static var overlay: UIColor { Theme.shared.color("overlay") }
+}
+
+/// 画在 CALayer 上的颜色（CGColor 不随深浅色变化）：登记后在绘制环境变化时按新主题重新解析。
+/// 用于边框、分隔线等 layer 属性；视图自己的 backgroundColor / tintColor 用动态 UIColor 即可，不必登记。
+enum ThemedLayers {
+    private final class Entry {
+        weak var layer: CALayer?
+        let path: ReferenceWritableKeyPath<CALayer, CGColor?>
+        let color: UIColor
+        init(_ l: CALayer, _ p: ReferenceWritableKeyPath<CALayer, CGColor?>, _ c: UIColor) { layer = l; path = p; color = c }
+    }
+    private static var entries: [Entry] = []
+
+    static func set(_ layer: CALayer, _ path: ReferenceWritableKeyPath<CALayer, CGColor?>, _ color: UIColor) {
+        entries.removeAll { $0.layer == nil || ($0.layer === layer && $0.path == path) }
+        entries.append(Entry(layer, path, color))
+        layer[keyPath: path] = resolve(color)
+    }
+
+    /// 边框色的简写。
+    static func border(_ layer: CALayer, _ color: UIColor) { set(layer, \.borderColor, color) }
+
+    static func refresh() {
+        entries.removeAll { $0.layer == nil }
+        for e in entries { e.layer?[keyPath: e.path] = resolve(e.color) }
+    }
+
+    private static func resolve(_ c: UIColor) -> CGColor {
+        c.resolvedColor(with: UITraitCollection(userInterfaceStyle: Theme.shared.effectiveDark ? .dark : .light)).cgColor
+    }
 }

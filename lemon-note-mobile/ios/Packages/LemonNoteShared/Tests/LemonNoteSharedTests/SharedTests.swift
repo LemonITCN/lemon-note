@@ -377,3 +377,46 @@ final class RPCTests: XCTestCase {
         XCTAssertEqual(c.pendingCount, 0)
     }
 }
+
+/// 绘制缓存按主题与强调色区分、环境变了整体失效（macOS 曾出现浅色页面里白板按深色画）。
+final class RenderCacheTests: XCTestCase {
+    func testKeyIncludesThemeAndAccent() {
+        let p: JSON = ["data": ["elements": []], "width": 300]
+        let light = RenderCache<Int>.request("render.whiteboard", p, env: RenderEnv(dark: false, accent: "blue"))
+        let dark = RenderCache<Int>.request("render.whiteboard", p, env: RenderEnv(dark: true, accent: "blue"))
+        let green = RenderCache<Int>.request("render.whiteboard", p, env: RenderEnv(dark: false, accent: "green"))
+        XCTAssertNotEqual(light.key, dark.key)
+        XCTAssertNotEqual(light.key, green.key)
+        XCTAssertEqual(light.params["theme"].str, "light")
+        XCTAssertEqual(dark.params["theme"].str, "dark")
+        XCTAssertEqual(green.params["accent"].str, "green")
+        // 键与参数里的键顺序无关
+        let q: JSON = ["width": 300, "data": ["elements": []]]
+        XCTAssertEqual(RenderCache<Int>.request("render.whiteboard", q, env: RenderEnv(dark: false, accent: "blue")).key, light.key)
+    }
+
+    func testStaleThemeInParamsIsOverridden() {
+        // 调用方带着旧主题（例如切换前拼好的参数）也会被当前环境覆盖
+        let stale: JSON = ["code": "graph TD; A-->B", "theme": "dark", "accent": "red"]
+        let r = RenderCache<Int>.request("render.mermaid", stale, env: RenderEnv(dark: false, accent: "blue"))
+        XCTAssertEqual(r.params["theme"].str, "light")
+        XCTAssertEqual(r.params["accent"].str, "blue")
+        XCTAssertEqual(r.key, RenderCache<Int>.request("render.mermaid", ["code": "graph TD; A-->B"], env: RenderEnv(dark: false, accent: "blue")).key)
+    }
+
+    func testEnvChangeInvalidates() {
+        let c = RenderCache<String>(limit: 1 << 20)
+        XCTAssertFalse(c.setEnv(RenderEnv(dark: false, accent: "blue")), "第一次设置不算变化")
+        let k = RenderCache<String>.request("render.mindmap", ["data": ["root": ["text": "a"]]], env: c.env!).key
+        c.set(k, "light-scene", cost: 10)
+        XCTAssertEqual(c.get(k), "light-scene")
+        XCTAssertFalse(c.setEnv(RenderEnv(dark: false, accent: "blue")), "环境没变不清空")
+        XCTAssertEqual(c.count, 1)
+        XCTAssertTrue(c.setEnv(RenderEnv(dark: true, accent: "blue")))
+        XCTAssertEqual(c.count, 0)
+        XCTAssertNil(c.get(k))
+        c.set(k, "x", cost: 1)
+        XCTAssertTrue(c.setEnv(RenderEnv(dark: true, accent: "green")), "强调色变了也失效")
+        XCTAssertEqual(c.count, 0)
+    }
+}

@@ -2,23 +2,27 @@ import LemonNoteShared
 import UIKit
 
 /// 绘制指令缓存（§12.3：结果按输入哈希缓存；界面只保留可见区域的，§14.8）。上限 8 MB（按估算字节）。
+/// 键与请求参数都带绘制环境（深浅色、强调色，共享包 RenderCache）；环境变了整体清空（Theme.syncRenderEnv）。
 final class SceneCache {
     static let shared = SceneCache()
-    private let cache = LRUCache<String, Scene>(limit: 8 * 1024 * 1024)
+    private let cache = RenderCache<Scene>(limit: 8 * 1024 * 1024)
     private var inflight: [String: Task<JSON, Error>] = [:]
 
-    /// 调核心的 render.* 方法，返回原始结果（思维导图带 nodes，图谱带坐标）。
+    var env: RenderEnv? { cache.env }
+    @discardableResult func setEnv(_ e: RenderEnv) -> Bool { cache.setEnv(e) }
+
+    /// 调核心的 render.* 方法，返回原始结果（思维导图带 nodes，图谱带坐标）。theme / accent 按当前绘制环境写进参数。
     func render(_ method: String, _ params: JSON) async throws -> JSON {
-        let key = method + "|" + params.canonical()
+        let (key, p) = RenderCache<Scene>.request(method, params, env: Theme.shared.renderEnv)
         if let t = inflight[key] { return try await t.value }
-        let t = Task<JSON, Error> { try await AppCore.shared.call(method, params, timeout: 30) }
+        let t = Task<JSON, Error> { try await AppCore.shared.call(method, p, timeout: 30) }
         inflight[key] = t
         defer { inflight[key] = nil }
         return try await t.value
     }
 
     func scene(_ method: String, _ params: JSON) async throws -> Scene {
-        let key = method + "|" + params.canonical()
+        let (key, _) = RenderCache<Scene>.request(method, params, env: Theme.shared.renderEnv)
         if let s = cache.get(key) { return s }
         let r = try await render(method, params)
         if r["error"].isObject || r["error"].isString {
@@ -131,7 +135,7 @@ final class SceneView: UIView {
         l.backgroundColor = C.bgElev
         l.layer.cornerRadius = 6
         l.layer.borderWidth = 1
-        l.layer.borderColor = C.border.cgColor
+        ThemedLayers.border(l.layer, C.border)
         l.clipsToBounds = true
         let size = l.sizeThatFits(CGSize(width: 220, height: 400))
         l.frame = CGRect(x: min(max(4, p.x - size.width / 2), bounds.width - size.width - 4), y: max(0, p.y - size.height - 10), width: size.width, height: size.height)
@@ -182,7 +186,7 @@ final class SceneAtom: AtomView {
         ])
         if node["type"].str == "whiteboard" || node["type"].str == "mindmap" {
             layer.borderWidth = 1
-            layer.borderColor = C.border.cgColor
+            ThemedLayers.border(layer, C.border)
             layer.cornerRadius = 6
             sceneView.fitHeight = true
         }
@@ -192,6 +196,7 @@ final class SceneAtom: AtomView {
         accessibilityTraits = .button
         accessibilityLabel = tr("editor." + node["type"].str)
         MemoryPressure.warned.observe(self) { [weak self] in self?.releaseResources() }
+        Theme.shared.renderEnvChanged.observe(self) { [weak self] in self?.refresh() }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -208,31 +213,31 @@ final class SceneAtom: AtomView {
         }
     }
 
-    static func request(for node: JSON, width: CGFloat, dark: Bool) -> (String, JSON)? {
+    /// 重内容块的绘制请求（theme / accent 由 SceneCache 按视图的绘制环境写入）。
+    static func request(for node: JSON, width: CGFloat) -> (String, JSON)? {
         let a = node["attrs"]
-        let theme = JSON(dark ? "dark" : "light")
         switch node["type"].str {
         case "mathBlock":
             let latex = a["latex"].str
             if latex.isEmpty { return nil }
-            return ("render.math", ["latex": JSON(latex), "display": true, "size": 18, "theme": theme])
+            return ("render.math", ["latex": JSON(latex), "display": true, "size": 18])
         case "mermaid":
             if a["code"].str.isEmpty { return nil }
-            return ("render.mermaid", ["code": a["code"], "theme": theme, "width": JSON(Double(width))])
+            return ("render.mermaid", ["code": a["code"], "width": JSON(Double(width))])
         case "graphviz":
             if a["code"].str.isEmpty { return nil }
-            return ("render.graphviz", ["code": a["code"], "engine": JSON(a["engine"].string ?? "dot"), "theme": theme])
+            return ("render.graphviz", ["code": a["code"], "engine": JSON(a["engine"].string ?? "dot")])
         case "chart":
             if a["data"].isNull { return nil }
-            var p: JSON = ["data": a["data"], "theme": theme, "width": JSON(Double(width)), "height": 300]
+            var p: JSON = ["data": a["data"], "width": JSON(Double(width)), "height": 300]
             if let ws = Session.current?.wsID { p["ws"] = JSON(ws) }
             return ("render.chart", p)
         case "mindmap":
             if a["data"].isNull { return nil }
-            return ("render.mindmap", ["data": a["data"], "layout": JSON(a["data"]["layout"].string ?? "logical"), "theme": theme])
+            return ("render.mindmap", ["data": a["data"], "layout": JSON(a["data"]["layout"].string ?? "logical")])
         case "whiteboard":
             // 缩略图：不带视口时核心画全部内容（场景大小 = 内容外框加边距），界面按宽度缩放（§12.7）
-            return ("render.whiteboard", ["data": a["data"], "theme": theme])
+            return ("render.whiteboard", ["data": a["data"]])
         default:
             return nil
         }
@@ -240,8 +245,7 @@ final class SceneAtom: AtomView {
 
     override func refresh() {
         let width = max(240, bounds.width > 0 ? bounds.width : (superview?.bounds.width ?? 320))
-        let dark = traitCollection.userInterfaceStyle == .dark
-        guard let (method, params) = SceneAtom.request(for: node, width: width, dark: dark) else {
+        guard let (method, params) = SceneAtom.request(for: node, width: width) else {
             sceneView.scene = nil
             status.isHidden = false
             status.text = editable ? tr("ios.heavy.tap_edit", ["kind": tr("editor." + node["type"].str)]) : tr("editor." + node["type"].str)
@@ -249,7 +253,8 @@ final class SceneAtom: AtomView {
             editor?.relayout()
             return
         }
-        let key = method + params.canonical()
+        // 已画的键含绘制环境：深浅色、强调色变了键就变，必定重画
+        let key = RenderCache<Scene>.request(method, params, env: Theme.shared.renderEnv).key
         guard key != renderedKey else { return }
         renderedKey = key
         task?.cancel()

@@ -40,6 +40,8 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
     private var lastInsert = ""
     private var relayoutScheduled = false
     private var mathImages: [String: UIImage] = [:]
+    /// 行内公式的字号（深浅色、强调色变了按它重新请求）
+    private var mathSizes: [String: Double] = [:]
     private var mathLoading = Set<String>()
     private var codeTokens: [String: [JSON]] = [:]
     private var conflictShownAt = Date.distantPast
@@ -105,6 +107,7 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             }
         }
         PageSessionRegistry.register(self)
+        Theme.shared.renderEnvChanged.observe(self) { [weak self] in self?.renderEnvDidChange() }
         Theme.shared.changed.observe(self) { [weak self] in
             // 外观（字体、密度、动态字体）变了：重画；正在输入时不打断
             guard let self, self.focused?.isFirstResponder != true else { return }
@@ -271,18 +274,44 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             guard case .node(let n, _) = it, n["type"].str == "mathInline" else { continue }
             let latex = n["attrs"]["latex"].str
             guard !latex.isEmpty, mathImages[latex] == nil, !mathLoading.contains(latex) else { continue }
-            mathLoading.insert(latex)
-            let dark = UITraitCollection.current.userInterfaceStyle == .dark
-            Task { [weak self] in
-                guard let s = try? await SceneCache.shared.scene("render.math", ["latex": JSON(latex), "display": false, "size": JSON(Double(font.pointSize)),
-                                                                                 "theme": JSON(dark ? "dark" : "light")]) else { return }
-                let r = UIGraphicsImageRenderer(size: CGSize(width: max(1, s.width), height: max(1, s.height)))
-                let img = r.image { ctx in s.draw(in: ctx.cgContext) }
-                guard let self else { return }
-                self.mathImages[latex] = img
-                self.refreshMath(latex)
+            requestMath(latex, size: Double(font.pointSize))
+        }
+    }
+
+    /// 请求一个行内公式的图片。主题由 SceneCache 按当前绘制环境写入；结果回来时环境已经变了就丢弃（换主题后会重新请求）。
+    private func requestMath(_ latex: String, size: Double) {
+        mathLoading.insert(latex)
+        mathSizes[latex] = size
+        let env = Theme.shared.renderEnv
+        Task { [weak self] in
+            let s = try? await SceneCache.shared.scene("render.math", ["latex": JSON(latex), "display": false, "size": JSON(size)])
+            guard let self else { return }
+            guard Theme.shared.renderEnv == env else { return }
+            self.mathLoading.remove(latex)
+            guard let s else { return }
+            let r = UIGraphicsImageRenderer(size: CGSize(width: max(1, s.width), height: max(1, s.height)))
+            self.mathImages[latex] = r.image { ctx in s.draw(in: ctx.cgContext) }
+            self.refreshMath(latex)
+        }
+    }
+
+    /// 深浅色或强调色变了：行内公式图片作废，按原字号重新请求（回来后只重画含它的叶子，不打断输入）。
+    private func renderEnvDidChange() {
+        let sizes = mathSizes
+        mathImages.removeAll()
+        mathLoading.removeAll()
+        for (latex, size) in sizes { requestMath(latex, size: size) }
+        // 提及、页面链接等行内胶囊是画成图片的，按新颜色重画可见叶子（组字中的跳过）
+        for c in tableView.visibleCells.compactMap({ $0 as? BlockCell }) {
+            for tv in c.leafViews.values where tv.markedTextRange == nil {
+                guard let i = index(of: tv.blockID), let leaf = DocModel.leaves(blocks[i].data)[safe: tv.leaf] else { continue }
+                let sel = tv.anchorHead
+                tv.attributedText = InlineCodec.attributed(Inline.items(leaf.content), style: tv.style, mathImages: mathImages)
+                if tv.isFirstResponder { tv.select(sel.0, sel.1) }
+                applyCodeColors(tv)
             }
         }
+        relayout()
     }
 
     /// 行内公式图片排好后：只重画含这个公式的文字叶子（不重载表格，保住正在输入的焦点）。
@@ -310,7 +339,8 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
         let key = lang + "|" + text
         func paint(_ toks: [JSON]) {
             guard tv.text == text, tv.markedTextRange == nil else { return }
-            let pal = Theme.shared.palette(for: tv.traitCollection)
+            // 用动态颜色（随深浅色解析），换主题后不用重新着色
+            let pal = Theme.shared.light
             let st = tv.textStorage
             let len = st.length
             st.beginEditing()
@@ -318,7 +348,8 @@ final class EditorController: NSObject, UITableViewDataSource, UITableViewDelega
             for t in toks {
                 let a = t.arrayValue
                 guard a.count >= 3, let s = a[0].int, let l = a[1].int, s >= 0, s + l <= len else { continue }
-                if let c = pal.colors["syntax." + a[2].str] { st.addAttribute(.foregroundColor, value: UIColor(c), range: NSRange(location: s, length: l)) }
+                let key = "syntax." + a[2].str
+                if pal.colors[key] != nil { st.addAttribute(.foregroundColor, value: Theme.shared.color(key), range: NSRange(location: s, length: l)) }
             }
             st.endEditing()
         }

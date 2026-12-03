@@ -260,7 +260,7 @@ func makeField(placeholder: String, text: String = "", secure: Bool = false, key
     f.backgroundColor = C.bgSoft
     f.layer.cornerRadius = 8
     f.layer.borderWidth = 1
-    f.layer.borderColor = C.borderStrong.cgColor
+    ThemedLayers.border(f.layer, C.borderStrong)
     f.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 10))
     f.leftViewMode = .always
     f.clearButtonMode = .whileEditing

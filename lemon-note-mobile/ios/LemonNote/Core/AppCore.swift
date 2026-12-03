@@ -119,7 +119,9 @@ final class AppCore {
             try client.start()
             rpc = client
             client.on("core.fatal", owner: self) { [weak self] p in self?.setState(.failed(p["message"].str)) }
-            let dark = UITraitCollection.current.userInterfaceStyle == .dark
+            // 应用实际显示的深浅色（含设置里的浅色 / 深色覆盖），不用 UITraitCollection.current（启动时它不含覆盖）
+            let dark = Theme.shared.effectiveDark
+            SceneCache.shared.setEnv(Theme.shared.renderEnv)
             hello = try await client.call("core.hello", [
                 "ui": "ios",
                 "ui_version": JSON(AppInfo.version),

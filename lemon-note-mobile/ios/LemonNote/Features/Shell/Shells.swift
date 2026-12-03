@@ -300,7 +300,7 @@ final class PadShellController: UIViewController, Shell {
         logo.addAction(UIAction { _ in Router.home() }, for: .touchUpInside)
         agentButton.addAction(UIAction { [weak self] _ in self?.toggleAgent(nil) }, for: .touchUpInside)
         agentButton.layer.borderWidth = 1
-        agentButton.layer.borderColor = C.borderStrong.cgColor
+        ThemedLayers.border(agentButton.layer, C.borderStrong)
         let items: [UIView] = [
             logo, agentButton,
             IconButton("search", label: tr("nav.search")) { Router.search() },
