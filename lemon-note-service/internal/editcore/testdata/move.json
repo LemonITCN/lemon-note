@@ -1,0 +1,886 @@
+{
+  "comment": "edit.apply 测试向量（docs/desktop.md §11.7）：input 原样发给 edit.apply，结果应与 expect 完全一致；error 表示应返回该错误码。由 cases_*_test.go 生成，勿手改。",
+  "vectors": [
+    {
+      "name": "move/up",
+      "desc": "上移",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "move_up",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    },
+    {
+      "name": "move/down",
+      "desc": "下移",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "move_down",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    },
+    {
+      "name": "move/up_first",
+      "desc": "第一块上移不动",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "move_up",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "noop": true
+      }
+    },
+    {
+      "name": "move/up_item",
+      "desc": "列表项上移",
+      "input": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "move_up",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    },
+    {
+      "name": "move/up_first_item",
+      "desc": "第一项上移：越过列表前一块",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ]
+          },
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "move_up",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "n1"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "attrs": {
+                      "id": "n2"
+                    },
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "a"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ]
+          },
+          {
+            "type": "bulletList",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "listItem",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "n1",
+          "b2"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    },
+    {
+      "name": "move/up_out_of_toggle",
+      "desc": "折叠内容第一块上移：移到折叠块前",
+      "input": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "x"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "y"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 1,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "move_up",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "x"
+              }
+            ]
+          },
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "y"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "n1",
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    },
+    {
+      "name": "move/blocks_down",
+      "desc": "块选择整体下移",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b3"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "c"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "blocks",
+          "ids": [
+            "b1",
+            "b2"
+          ]
+        },
+        "cmd": "move_down",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b3"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "c"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "blocks",
+          "ids": [
+            "b1",
+            "b2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "move/with_before",
+      "desc": "与窗口外的上一块交换",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "before": {
+          "type": "paragraph",
+          "attrs": {
+            "id": "b1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "a"
+            }
+          ]
+        },
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "move_up",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          }
+        ],
+        "changed": [],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b2",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    }
+  ]
+}

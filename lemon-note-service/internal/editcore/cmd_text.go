@@ -490,6 +490,7 @@ func (e *ed) joinForward(p path) error {
 		replaceAt(&e.doc, tp, repl...)
 		r = tp
 		rn = e.at(r)
+		n = e.at(p)
 	}
 	pc := stripSentinels(leafCells(n))
 	rc := stripSentinels(leafCells(rn))

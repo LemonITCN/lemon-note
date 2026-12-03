@@ -1,0 +1,338 @@
+{
+  "comment": "edit.apply 测试向量（docs/desktop.md §11.7）：input 原样发给 edit.apply，结果应与 expect 完全一致；error 表示应返回该错误码。由 cases_*_test.go 生成，勿手改。",
+  "vectors": [
+    {
+      "name": "set_attrs/image_src",
+      "desc": "上传完成写回图片地址",
+      "input": {
+        "blocks": [
+          {
+            "type": "image",
+            "attrs": {
+              "id": "b1",
+              "src": "x"
+            }
+          }
+        ],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "leaf": 0
+        },
+        "cmd": "set_attrs",
+        "args": {
+          "attrs": {
+            "src": "lemon://file/f1",
+            "width": 480
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "image",
+            "attrs": {
+              "id": "b1",
+              "src": "lemon://file/f1",
+              "width": 480
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "leaf": 0
+        }
+      }
+    },
+    {
+      "name": "set_attrs/code_language",
+      "desc": "改代码语言",
+      "input": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "set_attrs",
+        "args": {
+          "attrs": {
+            "language": "go"
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "codeBlock",
+            "attrs": {
+              "id": "b1",
+              "language": "go"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        }
+      }
+    },
+    {
+      "name": "set_attrs/callout_icon",
+      "desc": "标注框里改图标：作用于标注框",
+      "input": {
+        "blocks": [
+          {
+            "type": "callout",
+            "attrs": {
+              "icon": "icon:info",
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hi"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        },
+        "cmd": "set_attrs",
+        "args": {
+          "attrs": {
+            "icon": "lucide:rocket"
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "callout",
+            "attrs": {
+              "icon": "lucide:rocket",
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "hi"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        }
+      }
+    },
+    {
+      "name": "set_attrs/child_page",
+      "desc": "建好子页面后写回 pageId",
+      "input": {
+        "blocks": [
+          {
+            "type": "childPage",
+            "attrs": {
+              "id": "b1",
+              "pageId": "",
+              "title": "x"
+            }
+          }
+        ],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "leaf": 0
+        },
+        "cmd": "set_attrs",
+        "args": {
+          "attrs": {
+            "pageId": "p9"
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "childPage",
+            "attrs": {
+              "id": "b1",
+              "pageId": "p9",
+              "title": "x"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "leaf": 0
+        }
+      }
+    },
+    {
+      "name": "set_attrs/not_allowed",
+      "desc": "节点没有这个属性：报错",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "set_attrs",
+        "args": {
+          "attrs": {
+            "src": "x"
+          }
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "error": "bad_request"
+    }
+  ]
+}

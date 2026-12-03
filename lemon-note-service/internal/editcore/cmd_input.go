@@ -442,7 +442,7 @@ func (e *ed) tagEffect(n *Node, se SideEffect) {
 	setAttr(n, seKey(idx), true)
 }
 
-func seKey(i int) string { return "\x00se" + strconv.Itoa(i) }
+func seKey(i int) string { return "\x00fx" + strconv.Itoa(i) }
 
 // resolveSideEffects 把副作用里的节点标记换成块 id 与叶子序号。
 func (e *ed) resolveSideEffects() {
@@ -451,10 +451,10 @@ func (e *ed) resolveSideEffects() {
 		leaves := leafPaths(top, path{ti})
 		walkNodes(top, path{ti}, func(n *Node, p path) bool {
 			for k := range n.Attrs {
-				if !strings.HasPrefix(k, "\x00se") {
+				if !strings.HasPrefix(k, "\x00fx") {
 					continue
 				}
-				i, _ := strconv.Atoi(strings.TrimPrefix(k, "\x00se"))
+				i, _ := strconv.Atoi(strings.TrimPrefix(k, "\x00fx"))
 				delAttr(n, k)
 				if i < len(e.res.SideEffects) {
 					se := &e.res.SideEffects[i]

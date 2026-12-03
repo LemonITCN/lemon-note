@@ -31,7 +31,9 @@ func convertItem(it Node, listType string) Node {
 	if listType == tTaskList {
 		if it.Type != tTaskItem {
 			it.Type = tTaskItem
-			setAttr(&it, "checked", false)
+			if it.Attrs == nil || it.Attrs["checked"] == nil {
+				setAttr(&it, "checked", false)
+			}
 		}
 	} else if it.Type != tListItem {
 		it.Type = tListItem
@@ -69,6 +71,12 @@ func (e *ed) liftItem(item path) path {
 	lifted := it.Content
 	if len(lifted) == 0 {
 		lifted = []Node{e.withIDs(para())}
+	}
+	if len(pre) == 0 && len(post) == 0 && len(lp) == 1 {
+		// 整个列表只剩这一项：段落沿用列表的顶层 id（块链接不断）
+		if id := nodeID(l); id != "" && blockTypes[lifted[0].Type] {
+			setAttr(&lifted[0], "id", id)
+		}
 	}
 	repl = append(repl, lifted...)
 	if len(post) > 0 {
@@ -214,6 +222,11 @@ func (e *ed) unnest(u path) (path, bool) {
 		var repl []Node
 		if len(pre) > 0 {
 			repl = append(repl, Node{Type: c.Type, Attrs: cloneAttrs(c.Attrs), Content: pre})
+		}
+		if len(pre) == 0 && len(post) == 0 && len(cp) == 1 {
+			if id := nodeID(c); id != "" {
+				setAttr(&node, "id", id)
+			}
 		}
 		repl = append(repl, node)
 		if len(post) > 0 {

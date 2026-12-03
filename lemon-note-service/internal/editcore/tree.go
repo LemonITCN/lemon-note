@@ -196,7 +196,7 @@ func firstLeaf(doc *Node, p path) path {
 		return nil
 	}
 	if isLeaf(n) {
-		return p
+		return append(path{}, p...)
 	}
 	for i := range n.Content {
 		if q := firstLeaf(doc, p.child(i)); q != nil {
@@ -212,7 +212,7 @@ func lastLeaf(doc *Node, p path) path {
 		return nil
 	}
 	if isLeaf(n) {
-		return p
+		return append(path{}, p...)
 	}
 	if n.Type == tToggle && !attrBool(n, "open") && len(n.Content) > 0 {
 		return lastLeaf(doc, p.child(0))
