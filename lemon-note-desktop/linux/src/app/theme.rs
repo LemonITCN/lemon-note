@@ -361,8 +361,8 @@ window.ln-main, window.ln-window, .ln-root {{ background: {bg}; color: {text}; f
 .ln-side-item:hover .ln-row-actions, .ln-side-item.menu-open .ln-row-actions {{ opacity: 1; }}
 .ln-twisty {{ min-width: 20px; min-height: 20px; padding: 0; border-radius: 4px; color: {text3}; background: transparent; border: none; box-shadow: none; }}
 .ln-twisty:hover {{ background: {bg_active}; }}
-.ln-mini-btn {{ min-width: 22px; min-height: 22px; padding: 0; border-radius: 4px; color: {text3}; background: transparent; border: none; box-shadow: none; }}
-.ln-mini-btn:hover {{ background: {bg_active}; color: {text}; }}
+button.ln-mini-btn {{ min-width: 22px; min-height: 22px; padding: 0; border-radius: 4px; color: {text3}; background: transparent; border: none; box-shadow: none; }}
+button.ln-mini-btn:hover {{ background: {bg_active}; color: {text}; }}
 .ln-badge {{ border-radius: 8px; padding: 0 5px; font-size: {tiny}px; background: {accent}; color: white; min-height: 15px; }}
 .ln-pill {{ border-radius: 4px; padding: 0 5px; font-size: {small}px; background: {bg_active}; color: {text2}; }}
 .ln-pill.accent {{ background: {accent_soft}; color: {accent}; }}

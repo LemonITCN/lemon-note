@@ -588,6 +588,7 @@ fn tree_row(p: &PageMeta, depth: i32) -> gtk::Widget {
         actions.add_css_class("ln-row-actions");
         let pid = p.id.clone();
         let more = util::icon_button("more", &tr("common.more"));
+        more.remove_css_class("ln-flat");
         more.add_css_class("ln-mini-btn");
         more.connect_clicked(move |b| {
             if let Some(p) = ctx().page(&pid) {
@@ -597,6 +598,7 @@ fn tree_row(p: &PageMeta, depth: i32) -> gtk::Widget {
         actions.append(&more);
         if can_edit {
             let add = util::icon_button("plus", &tr("nav.addSubpage"));
+            add.remove_css_class("ln-flat");
             add.add_css_class("ln-mini-btn");
             let (sid, pid) = (p.space_id.clone(), p.id.clone());
             add.connect_clicked(move |_| {
@@ -614,6 +616,22 @@ fn tree_row(p: &PageMeta, depth: i32) -> gtk::Widget {
             });
             actions.append(&add);
         }
+        // 悬停才显示（不占标题的宽度）
+        actions.set_visible(false);
+        let motion = gtk::EventControllerMotion::new();
+        let aw = actions.downgrade();
+        motion.connect_enter(move |_, _, _| {
+            if let Some(a) = aw.upgrade() {
+                a.set_visible(true);
+            }
+        });
+        let aw = actions.downgrade();
+        motion.connect_leave(move |_| {
+            if let Some(a) = aw.upgrade() {
+                a.set_visible(false);
+            }
+        });
+        row.add_controller(motion);
         row.append(&actions);
     }
     if p.is_file() {

@@ -227,7 +227,12 @@ async fn seed(ws: &str, space: &str) -> Result<(String, String, String), String>
 }
 
 async fn open_ws(path: &Path) -> Result<String, String> {
-    let r = call("ws.open_vault", json!({"path": path.to_string_lossy(), "create": true, "activate": false})).await.map_err(|e| format!("{} ({})", e.text(), e.code))?;
+    let r = match call("ws.open_vault", json!({"path": path.to_string_lossy(), "create": true, "activate": false})).await {
+        // 测试仓库刚被另一台机器（宿主机上的转换）打开过：自测里直接接管
+        Err(e) if e.code == "vault_locked" => call("ws.open_vault", json!({"path": path.to_string_lossy(), "create": true, "activate": false, "take_over": true})).await,
+        r => r,
+    }
+    .map_err(|e| format!("{} ({})", e.text(), e.code))?;
     let id = r.get("ws").and_then(|w| w.get("id").or(Some(w))).and_then(Value::as_str).unwrap_or("").to_string();
     if id.is_empty() {
         return Err(format!("ws.open_vault 没有返回 id：{r}"));
