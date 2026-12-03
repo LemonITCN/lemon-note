@@ -485,6 +485,15 @@ final class PageViewController: FlippedView, TabContent, NSTextViewDelegate {
 
     func reveal(block: String) { editor?.reveal(block: block, flash: true) }
 
+    /// 丢掉当前编辑器（重新载入前）。
+    func resetEditor() {
+        editor?.teardown()
+        editor?.page = nil
+        editor = nil
+        scroll.documentView = nil
+        data = .null
+    }
+
     // MARK: 给右侧面板与协作者
 
     func contentChanged() { LemonNoteApp.delegate?.main?.rightPanel.contentChanged(self) }
