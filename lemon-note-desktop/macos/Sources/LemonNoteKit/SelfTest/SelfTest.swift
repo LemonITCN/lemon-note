@@ -182,20 +182,38 @@ enum SelfTest {
         report["open_close"] = ["page": JSON(big), "times": 50, "seconds": JSON(Date().timeIntervalSince(t0)), "mem_before_mb": JSON(base), "mem_after_mb": JSON(after),
                                 "mem_diff_mb": JSON(after - base), "counts_before": JSON(baseCounts.mapValues { JSON($0) }), "counts_after": JSON(afterCounts.mapValues { JSON($0) })]
         log(String(format: "open/close ×50: %.1f → %.1f MB (差 %.1f MB)", base, after, after - base))
-        // 切换工作区 20 次（只有一个工作区时在它和「无工作区」之间来回）
-        let wsIDs = Workspaces.shared.items.map { $0.id }
-        let wbase = ResourceCounter.footprintMB()
-        for i in 0..<20 {
+        // 切换工作区 20 次：只有一个工作区时先在临时目录建一个小仓库当第二个（自测夹具，测完从列表移除）
+        var temp = ""
+        if Workspaces.shared.items.count < 2 {
+            let dir = (NSTemporaryDirectory() as NSString).appendingPathComponent("lemon-note-selftest-vault")
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            if let r = try? await Core.shared.call("ws.open_vault", ["path": JSON(dir), "create": true]) { temp = r["ws"]["id"].string ?? r["ws"].str }
+            await Workspaces.shared.reload()
+        }
+        let firstID = Workspaces.shared.activeID
+        let wsIDs = [firstID] + Workspaces.shared.items.map { $0.id }.filter { $0 != firstID }.prefix(1)
+        func round(_ i: Int) async {
             let id = wsIDs[i % max(1, wsIDs.count)]
             try? await Workspaces.shared.activate(id)
-            _ = await until(10) { Workspaces.shared.session?.pages.isEmpty == false }
+            _ = await until(10) { Workspaces.shared.session != nil }
+            if let p = Workspaces.shared.session?.pages.values.first(where: { !$0.isFile })?.id { w.workbench.openPage(p) }
             await wait(0.8)
+        }
+        for i in 0..<2 { await round(i + 1) }   // 热身：两个工作区各打开一次
+        await wait(1)
+        let wbase = ResourceCounter.footprintMB()
+        for i in 0..<20 {
+            await round(i + 1)
         }
         await wait(2)
         let wafter = ResourceCounter.footprintMB()
         report["switch_ws"] = ["times": 20, "workspaces": JSON(wsIDs.count), "mem_before_mb": JSON(wbase), "mem_after_mb": JSON(wafter), "mem_diff_mb": JSON(wafter - wbase),
                                "counts_after": JSON(ResourceCounter.shared.snapshot().mapValues { JSON($0) })]
         log(String(format: "switch ws ×20: %.1f → %.1f MB (差 %.1f MB)", wbase, wafter, wafter - wbase))
+        if !temp.isEmpty {
+            try? await Workspaces.shared.activate(firstID)
+            _ = try? await Core.shared.call("ws.remove", ["ws": JSON(temp), "delete_files": false])
+        }
         let pass = (after - base) < 10 && (wafter - wbase) < 10
         report["pass"] = JSON(pass)
         report["missing_strings"] = JSON(Array(L10n.missing).sorted())

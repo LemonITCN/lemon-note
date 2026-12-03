@@ -1022,6 +1022,23 @@ Selection（偏移一律 UTF-16）：
 - 核心：引擎按 §5.2 关闭；同步、投影、渲染的 goroutine 都有退出条件；`render` 缓存有上限；大文件（附件、导入）一律流式处理。
 - 自测（§17）：脚本打开 / 关闭同一个大页面 50 次、切换工作区 20 次，前后内存差 < 10 MB。
 
+### 14.9 macOS 界面落地约定（模块 F 实现补充）
+
+契约里没写死、macOS 端实现时定下的做法，Windows / Linux 端照此对齐：
+
+- **工程**：`lemon-note-desktop/macos`（SwiftPM，产品 LemonNote，最低 macOS 12，界面库 LemonNoteKit 默认 MainActor 隔离）；打包 `lemon-note-desktop/scripts/build-macos.sh`：arm64 + x86_64 通用二进制，核心放 `Contents/Helpers/lemon-note-core`，兜底文案放 `Contents/Resources/strings/`，Bundle ID `cn.lemonit.lemonnote.desktop`（与服务器带界面版 `LemonNote.app` 区分），DMG 名 `LemonNote-Desktop-<版本>-macos-universal.dmg`；有 `MACOS_SIGN_IDENTITY` 用证书签名，否则临时签名。图标按网页版 favicon 现画。
+- **文案**：`strings/macos.<语言>.json` 只放 macOS 专属的键（`mac.*`），扁平的「键 → 字符串」；网页版与 desktop 的键由核心合并下发，界面直接用（`settings.*`、`backup.*`、`desktop.*` 等）。
+- **edit.apply 结果的应用**：返回的 `blocks` 整体替换请求里 `before + blocks + after` 的窗口（按顶层块 id 对齐），`changed` 只用于决定哪些块要重新提交；没有 `blocks` 时按 `changed` / `removed` 原地替换。
+- **块提交**：`put` 一律带 `base_data`（上次确认的块内容）与 `base_seq`；返回的 `data` 作为新的已确认内容，与提交内容不同就把编辑器里的块原地换成它（组字中推迟）。
+- **在线状态偏移**：`anchor` / `head` 按 §15.1 口径换算（文本块开头 1 + UTF-16 码元 + 行内原子 1）；跨块时另带 `anchor_block`。页面频道用核心 `page.open` / `page.close`，发送用 `presence.send`；开发桥接（无核心二进制时）用 `ws.subscribe` / `ws.unsubscribe` / `ws.send`。
+- **命令 id**：菜单与快捷键设置用核心 `cmd.list` 的命名空间 id（`nav.quick_switch` 等）；用户改的快捷键按核心 id 存进客户端设置 `shortcuts`，界面内部另有别名表把它映射到自己的处理函数。核心命令表之外的客户端命令（复制链接、导入等）沿用界面 id。
+- **最近页面**：客户端设置 `ui.recent_<ws>`（最多 30 条，快速切换空查询时列出）；侧栏展开状态 `ui.expanded_<ws>`；当前空间 `ui.space_<ws>`；标签与分屏布局存 `layouts.<ws>`（`{root: 分屏树, active}`，每个标签 `{kind: page|graph|file|welcome, target, title, pinned, state: {scroll, sel}}`）。
+- **设置窗口**：左侧顶部是工作区选择（设置作用于所选工作区，不必是当前打开的），分组「本机」（外观、编辑器、快捷键、启动与窗口、关于）/「<工作区名>」（服务器：我的账号、安全、访问令牌、日记与模板、智能体、空间、工作区与同步；本地仓库：文件与链接、日记与模板、智能体（含模型与密钥）、工作区与同步、本机 MCP）/「系统管理」（服务器管理员：用户、系统设置、智能体与模型、备份、审计日志、运行状态，与网页版逐项一致）。日记与模板设置一律走 `/api/daily/settings`、`/api/templates/settings`（本地仓库同时把格式写进 `vault.json`）。
+- **外观即时生效**：强调色、主题只重画；密度、正文字体与字号、显示块把手、默认全宽会重建当前标签内容（保留滚动与选区）。缩放命令（`view.zoom_*`）在客户端改正文字号（12–24），不做整窗缩放。
+- **重内容兜底**：核心回 `not_implemented` / 绘制失败时，思维导图与白板由界面原生排版绘制并在界面里完成编辑（数据格式与操作参数与 `mindmap.edit` / `whiteboard.edit` 完全相同，编辑结果写回同样的块属性），其余重内容（公式、Mermaid、Graphviz、图表）显示源码与「这个构建不能绘制」提示；图谱在核心没有 `graph.get` 时先取 `GET /api/graph`，`laid_out: false` 时界面做一次简单力导向。
+- **视觉**：标签栏高 36，标签宽 120–220，激活标签与内容同底色、其余透明；面包屑超过 4 级时中间折叠成「…」（点开列出）；侧栏分节「书签（含分组）/ 分享给我 / 页面」，书签分组可新建、改名、删除、拖入；右侧面板宽 320 可拖；代码着色 8 类颜色取 Palette 的 syntax 表；设置窗口内容宽 600，行高 ≥ 28，说明一律放 i 气泡。白板工具图标暂用核心图标表里最接近的（选择 select、抓手 grip、矩形 checkbox、菱形 flowchart、椭圆 dot、画笔 edit、橡皮 close），核心图标表补上专用图标后替换。
+- **资源计数**：「设置 → 关于 → 资源计数」打开后每秒刷新：存活的页面视图、块视图、叶子文本视图、Scene、位图（张数与字节）、图谱、预览、编辑器窗口与进程内存；`--selftest-ui <目录>` 打开 / 关闭最大页面 50 次、切换工作区 20 次，前后内存差写进 `<目录>/report.json`。
+
 ## 15. 网页版改动（lemon-note-console）
 
 - 块同步（`components/editor/blockSync.ts`）：提交带 `base_seq`，收到响应用合并后的 `data` 更新已确认状态；编辑中的块收到远端改动：提交本地改动后用服务器合并结果替换（保持光标，用文本差异映射光标位置），保证不丢本地输入。

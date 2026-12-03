@@ -1,5 +1,5 @@
 // 生成 macOS 应用图标 AppIcon.icns（build-macos.sh 调用）：图形与网页版 Logo.vue / favicon.svg 相同——
-// 深色圆角底 #1b1f24 上一个柠檬绿 #c6e04a 线框数据库圆柱。按 macOS 图标网格：1024 画布里图形占 824，四周留白放阴影。
+// 深色圆角底 #1f2328 上一个柠檬黄 #e8d44d 的柠檬与中线。按 macOS 图标网格：1024 画布里图形占 824，四周留白放阴影。
 //
 // 用法：swift make-macos-icon.swift <输出 .icns 路径>
 // 依赖系统自带的 iconutil；不打开任何窗口。
@@ -34,14 +34,14 @@ func render(_ px: Int) -> Data {
     ctx.saveGState()
     ctx.setShadow(offset: CGSize(width: 0, height: 10), blur: 28, color: color(0x000000, 0.35))
     ctx.addPath(shape)
-    ctx.setFillColor(color(0x1b1f24))
+    ctx.setFillColor(color(0x1f2328))
     ctx.fillPath()
     ctx.restoreGState()
     // 底板上浅下深的渐变与一圈细高光，小尺寸下也能和深色程序坞区分开
     ctx.saveGState()
     ctx.addPath(shape)
     ctx.clip()
-    let grad = CGGradient(colorsSpace: cs, colors: [color(0x2a3038), color(0x1b1f24), color(0x15181c)] as CFArray, locations: [0, 0.55, 1])!
+    let grad = CGGradient(colorsSpace: cs, colors: [color(0x2b3037), color(0x1f2328), color(0x181b1f)] as CFArray, locations: [0, 0.55, 1])!
     ctx.drawLinearGradient(grad, start: CGPoint(x: 512, y: 100), end: CGPoint(x: 512, y: 924), options: [])
     ctx.restoreGState()
     ctx.saveGState()
@@ -51,32 +51,30 @@ func render(_ px: Int) -> Data {
     ctx.strokePath()
     ctx.restoreGState()
 
-    // 圆柱：沿用 64×64 的 SVG 坐标，等比放进底板
+    // 柠檬：沿用网页版 favicon.svg（64×64）的路径，等比放进底板
+    // <path d="M20 44c-4-12 2-24 14-26 7-1 12 3 12 3s1 8-4 15c-6 8-15 11-22 8z" fill="#e8d44d"/>
+    // <path d="M22 42c6-6 12-12 20-19" stroke="#1f2328" stroke-width="2.4" stroke-linecap="round"/>
     let s = body.width / 64
     ctx.saveGState()
     ctx.translateBy(x: body.minX, y: body.minY)
     ctx.scaleBy(x: s, y: s)
-    ctx.setStrokeColor(color(0xc6e04a))
-    ctx.setLineWidth(4)
-    ctx.setLineCap(.butt)
-    ctx.setLineJoin(.round)
-    // <ellipse cx="32" cy="18" rx="16" ry="6"/>
-    ctx.strokeEllipse(in: CGRect(x: 16, y: 12, width: 32, height: 12))
-    // <path d="M16 18v28c0 3.3 7.2 6 16 6s16-2.7 16-6V18"/>
-    let p1 = CGMutablePath()
-    p1.move(to: CGPoint(x: 16, y: 18))
-    p1.addLine(to: CGPoint(x: 16, y: 46))
-    p1.addCurve(to: CGPoint(x: 32, y: 52), control1: CGPoint(x: 16, y: 49.3), control2: CGPoint(x: 23.2, y: 52))
-    p1.addCurve(to: CGPoint(x: 48, y: 46), control1: CGPoint(x: 40.8, y: 52), control2: CGPoint(x: 48, y: 49.3))
-    p1.addLine(to: CGPoint(x: 48, y: 18))
-    ctx.addPath(p1)
-    ctx.strokePath()
-    // <path d="M16 32c0 3.3 7.2 6 16 6s16-2.7 16-6"/>
-    let p2 = CGMutablePath()
-    p2.move(to: CGPoint(x: 16, y: 32))
-    p2.addCurve(to: CGPoint(x: 32, y: 38), control1: CGPoint(x: 16, y: 35.3), control2: CGPoint(x: 23.2, y: 38))
-    p2.addCurve(to: CGPoint(x: 48, y: 32), control1: CGPoint(x: 40.8, y: 38), control2: CGPoint(x: 48, y: 35.3))
-    ctx.addPath(p2)
+    let lemon = CGMutablePath()
+    lemon.move(to: CGPoint(x: 20, y: 44))
+    lemon.addCurve(to: CGPoint(x: 34, y: 18), control1: CGPoint(x: 16, y: 32), control2: CGPoint(x: 22, y: 20))
+    lemon.addCurve(to: CGPoint(x: 46, y: 21), control1: CGPoint(x: 41, y: 17), control2: CGPoint(x: 46, y: 21))
+    lemon.addCurve(to: CGPoint(x: 42, y: 36), control1: CGPoint(x: 46, y: 21), control2: CGPoint(x: 47, y: 29))
+    lemon.addCurve(to: CGPoint(x: 20, y: 44), control1: CGPoint(x: 36, y: 44), control2: CGPoint(x: 27, y: 47))
+    lemon.closeSubpath()
+    ctx.addPath(lemon)
+    ctx.setFillColor(color(0xe8d44d))
+    ctx.fillPath()
+    let vein = CGMutablePath()
+    vein.move(to: CGPoint(x: 22, y: 42))
+    vein.addCurve(to: CGPoint(x: 42, y: 23), control1: CGPoint(x: 28, y: 36), control2: CGPoint(x: 34, y: 30))
+    ctx.addPath(vein)
+    ctx.setStrokeColor(color(0x1f2328))
+    ctx.setLineWidth(2.4)
+    ctx.setLineCap(.round)
     ctx.strokePath()
     ctx.restoreGState()
 
@@ -85,7 +83,7 @@ func render(_ px: Int) -> Data {
 }
 
 let fm = FileManager.default
-let iconset = fm.temporaryDirectory.appendingPathComponent("lemi-\(UUID().uuidString).iconset")
+let iconset = fm.temporaryDirectory.appendingPathComponent("lemon-note-\(UUID().uuidString).iconset")
 try fm.createDirectory(at: iconset, withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: iconset) }
 for base in [16, 32, 128, 256, 512] {
@@ -103,6 +101,6 @@ guard p.terminationStatus == 0 else {
     exit(1)
 }
 // 另存一张 1024 的 PNG 预览（与 .icns 同目录，打包时不用）
-if ProcessInfo.processInfo.environment["LEMI_ICON_PREVIEW"] != nil {
+if ProcessInfo.processInfo.environment["LEMON_NOTE_ICON_PREVIEW"] != nil {
     try render(1024).write(to: output.deletingPathExtension().appendingPathExtension("png"))
 }
