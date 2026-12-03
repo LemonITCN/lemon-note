@@ -1,0 +1,285 @@
+{
+  "comment": "edit.apply 测试向量（docs/desktop.md §11.7）：input 原样发给 edit.apply，结果应与 expect 完全一致；error 表示应返回该错误码。由 cases_*_test.go 生成，勿手改。",
+  "vectors": [
+    {
+      "name": "toggle/indent_into_body",
+      "desc": "折叠内容里的列表项缩进",
+      "input": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "a"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "b"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 2,
+          "anchor": 0,
+          "head": 0
+        },
+        "cmd": "indent",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "bulletList",
+                    "content": [
+                      {
+                        "type": "listItem",
+                        "content": [
+                          {
+                            "type": "paragraph",
+                            "content": [
+                              {
+                                "type": "text",
+                                "text": "a"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "bulletList",
+                            "attrs": {
+                              "id": "n1"
+                            },
+                            "content": [
+                              {
+                                "type": "listItem",
+                                "content": [
+                                  {
+                                    "type": "paragraph",
+                                    "attrs": {
+                                      "id": "n2"
+                                    },
+                                    "content": [
+                                      {
+                                        "type": "text",
+                                        "text": "b"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 2,
+          "anchor": 0,
+          "head": 0
+        }
+      }
+    },
+    {
+      "name": "toggle/paste_title",
+      "desc": "折叠标题里粘贴单行",
+      "input": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "T"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "x"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "paste",
+        "args": {
+          "text": "YZ"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "toggle",
+            "attrs": {
+              "id": "b1",
+              "open": true
+            },
+            "content": [
+              {
+                "type": "toggleTitle",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "TYZ"
+                  }
+                ]
+              },
+              {
+                "type": "toggleBody",
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "x"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 3,
+          "head": 3
+        }
+      }
+    }
+  ]
+}

@@ -89,3 +89,19 @@ html[data-theme="dark"] .hljs-built_in, html[data-theme="dark"] .hljs-variable {
 /* 拖拽把手 */
 .ln-drag { transition: opacity .1s; }
 .ProseMirror-dropcursor { pointer-events: none; }
+
+/* 协作者光标与选区 */
+.ln-rcursor { position: relative; display: inline; border-left: 2px solid var(--peer); margin-left: -1px; margin-right: -1px; pointer-events: none; word-break: normal; }
+.ln-rcursor::after { content: ''; position: absolute; left: -4px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--peer); pointer-events: auto; }
+.ln-rcursor-label { position: absolute; left: -2px; bottom: 100%; margin-bottom: 1px; background: var(--peer); color: #fff; font-family: var(--font-ui); font-size: 11px; font-weight: 500; line-height: 16px;
+  padding: 0 5px; border-radius: 3px 3px 3px 0; white-space: nowrap; user-select: none; opacity: 0; transform: translateY(2px); transition: opacity .15s, transform .15s; pointer-events: none; z-index: 5; }
+.ln-rcursor.fresh .ln-rcursor-label, .ln-rcursor:hover .ln-rcursor-label, .ln-rcursor.flash .ln-rcursor-label { opacity: 1; transform: none; }
+.ln-rcursor.flash { animation: ln-rcursor-flash 1.6s; }
+@keyframes ln-rcursor-flash { 0%, 50% { box-shadow: 0 0 0 3px var(--peer); } 100% { box-shadow: none; } }
+.ln-rsel { border-radius: 2px; }
+
+/* 正文 #标签 胶囊 */
+.ln-editor .ln-tag { background: var(--accent-soft); color: var(--accent); border-radius: 10px; padding: 1px 6px; margin: 0 1px; cursor: pointer; font-size: .92em; }
+.ln-editor .ln-tag:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.ln-editor .ln-flash { animation: ln-flash 1.8s; border-radius: var(--radius-s); }
+@keyframes ln-flash { 0%, 40% { background: var(--accent-soft); } 100% { background: transparent; } }

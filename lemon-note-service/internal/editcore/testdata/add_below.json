@@ -1,0 +1,237 @@
+{
+  "comment": "edit.apply 测试向量（docs/desktop.md §11.7）：input 原样发给 edit.apply，结果应与 expect 完全一致；error 表示应返回该错误码。由 cases_*_test.go 生成，勿手改。",
+  "vectors": [
+    {
+      "name": "add_below/text",
+      "desc": "加号：下面插入「/」段落并打开斜杠菜单",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "cmd": "add_below",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "n1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "side_effects": [
+          {
+            "kind": "open_slash",
+            "block": "n1",
+            "leaf": 0,
+            "range": {
+              "from": 0,
+              "to": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "add_below/blocks",
+      "desc": "块选择时插在最后一块下面",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "blocks",
+          "ids": [
+            "b1",
+            "b2"
+          ]
+        },
+        "cmd": "add_below",
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "a"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b2"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "b"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "n1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/"
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "n1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "n1",
+          "leaf": 0,
+          "anchor": 1,
+          "head": 1
+        },
+        "side_effects": [
+          {
+            "kind": "open_slash",
+            "block": "n1",
+            "leaf": 0,
+            "range": {
+              "from": 0,
+              "to": 1
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

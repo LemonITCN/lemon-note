@@ -1,0 +1,61 @@
+{
+ "name": "引用里的空段落",
+ "desc": "引用末尾的无属性空段落保留，两段各自输入。",
+ "base": {
+  "type": "blockquote",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "a"
+    ]
+   },
+   {
+    "type": "paragraph"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    1,
+    "x"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    1,
+    0,
+    0,
+    "z"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "blockquote",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "ax"
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     "z"
+    ]
+   }
+  ]
+ }
+}

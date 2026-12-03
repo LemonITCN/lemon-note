@@ -28,17 +28,20 @@ func init() {
 		Name:  "search",
 		Title: "搜索",
 		Description: "全文搜索用户能访问的页面、数据库与数据库行（标题与正文，中英文都可以）。返回标题、id、路径与命中片段。" +
+			"给 tag 时按标签找页面（正文里的 #标签 与属性 tags，含子标签），query 可为空。" +
 			"找到后用 read_page 读取完整内容。精确查找某个词在哪些页面的哪一行，用 grep_pages。",
 		Schema: obj(map[string]any{
 			"query":         str("搜索词"),
+			"tag":           str("按标签过滤（不带 #，可写 a/b 表示子标签）"),
 			"space_id":      str("只在某个空间里搜（可选）"),
 			"under_page_id": str("只在某个页面的子孙里搜（可选）"),
 			"limit":         num("最多返回多少条（默认 20，最多 50）"),
-		}, "query"),
+		}),
 		ReadOnly: true,
 		Handler: func(env *Env, args json.RawMessage) (*Result, error) {
 			var in struct {
 				Query string `json:"query"`
+				Tag   string `json:"tag"`
 				Space string `json:"space_id"`
 				Under string `json:"under_page_id"`
 				Limit int    `json:"limit"`
@@ -48,6 +51,12 @@ func init() {
 			}
 			if in.Limit <= 0 || in.Limit > 50 {
 				in.Limit = 20
+			}
+			if strings.TrimSpace(in.Tag) != "" {
+				return env.searchByTag(in.Tag, in.Query, in.Space, in.Under, in.Limit)
+			}
+			if strings.TrimSpace(in.Query) == "" {
+				return nil, fail("query 与 tag 至少给一个")
 			}
 			var spaces []string
 			if in.Space != "" {
@@ -277,9 +286,10 @@ func init() {
 	})
 
 	Default.Register(&Tool{
-		Name:        "update_page",
-		Title:       "修改页面信息",
-		Description: "修改页面的标题、图标、封面与显示设置（锁定、全宽、小字号、字体）。数据库行的属性请用 upsert_rows。只传需要修改的字段。",
+		Name:  "update_page",
+		Title: "修改页面信息",
+		Description: "修改页面的标题、图标、封面、显示设置（锁定、全宽、小字号、字体）与页面属性（props：只改给出的属性，值为 null 表示删除；" +
+			"tags、aliases 是字符串数组）。数据库行的属性请用 upsert_rows。只传需要修改的字段。",
 		Schema: obj(map[string]any{
 			"page_id":    str("页面 id"),
 			"title":      str("新标题"),
@@ -289,17 +299,19 @@ func init() {
 			"full_width": boolean("全宽显示"),
 			"small_text": boolean("小字号"),
 			"font":       enum("字体", "default", "serif", "mono"),
+			"props":      map[string]any{"type": "object", "description": "页面属性：{名称: 值或 {type, value}}，值为 null 删除该属性；type 可选 text、list、number、checkbox、date、datetime、tags、aliases"},
 		}, "page_id"),
 		Handler: func(env *Env, args json.RawMessage) (*Result, error) {
 			var in struct {
-				PageID    string  `json:"page_id"`
-				Title     *string `json:"title"`
-				Icon      *string `json:"icon"`
-				Cover     *string `json:"cover"`
-				Locked    *bool   `json:"locked"`
-				FullWidth *bool   `json:"full_width"`
-				SmallText *bool   `json:"small_text"`
-				Font      *string `json:"font"`
+				PageID    string                     `json:"page_id"`
+				Title     *string                    `json:"title"`
+				Icon      *string                    `json:"icon"`
+				Cover     *string                    `json:"cover"`
+				Locked    *bool                      `json:"locked"`
+				FullWidth *bool                      `json:"full_width"`
+				SmallText *bool                      `json:"small_text"`
+				Font      *string                    `json:"font"`
+				Props     map[string]json.RawMessage `json:"props"`
 			}
 			if err := bind(args, &in); err != nil {
 				return nil, err
@@ -330,7 +342,17 @@ func init() {
 			}
 			_, err = env.Svc.Store.Write(env.Ctx, env.User.ID, func(tx *store.Tx) error {
 				tx.SetOrigin(env.Origin)
-				_, err := env.Svc.Pages.UpdateTx(tx, env.User.ID, meta.ID, pages.Patch{Title: in.Title, Icon: in.Icon, Cover: in.Cover, Flags: &f})
+				patch := pages.Patch{Title: in.Title, Icon: in.Icon, Cover: in.Cover, Flags: &f}
+				if len(in.Props) > 0 {
+					if p.DatabaseID != nil {
+						return fail("数据库行的属性请用 upsert_rows")
+					}
+					if _, err := pages.NormalizePageProps(in.Props, nil); err != nil {
+						return fail("属性不对：%v", err)
+					}
+					patch.PropsPatch = in.Props
+				}
+				_, err := env.Svc.Pages.UpdateTx(tx, env.User.ID, meta.ID, patch)
 				return err
 			})
 			if err != nil {

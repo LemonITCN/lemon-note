@@ -3,6 +3,7 @@ import { ref, computed, reactive } from 'vue'
 import { api } from '@/api/client'
 import type { PageMeta, Space, Role } from '@/api/types'
 import { realtime } from '@/lib/realtime'
+import { getBookmarks, addBookmark, removeBookmark, getNoteSettings, DEFAULT_NOTE_SETTINGS, type Bookmarks, type BookmarkKind, type LooseFile, type NoteSettings } from '@/api/notes'
 
 export interface SpaceEntry { space: Space; role: Role }
 
@@ -11,7 +12,12 @@ export const useWorkspace = defineStore('workspace', () => {
   const currentSpaceId = ref<string>('')
   const pages = reactive(new Map<string, PageMeta>()) // 所有已加载空间的页面
   const loadedSpaces = new Set<string>()
-  const favorites = ref<PageMeta[]>([])
+  const bookmarks = ref<Bookmarks>({ items: [], groups: [], legacy: true })
+  /** 页面书签对应的页面（兼容原来的「收藏」用法） */
+  const favorites = computed<PageMeta[]>(() => bookmarks.value.items.filter((b) => b.kind === 'page').map((b) => pages.get(b.target.page) || b.page).filter((p): p is PageMeta => !!p && !p.trashed_at))
+  /** 页面树里的散落文件（docs/desktop.md §13.7），按所在页面 id 分组，空串是空间根 */
+  const looseFiles = reactive(new Map<string, LooseFile[]>())
+  const noteSettings = reactive(new Map<string, NoteSettings>())
   const shared = ref<PageMeta[]>([])
   const expanded = reactive(new Set<string>(JSON.parse(localStorage.getItem('ln.expanded') || '[]')))
 
@@ -32,15 +38,24 @@ export const useWorkspace = defineStore('workspace', () => {
 
   async function loadTree(spaceId: string, force = false) {
     if (!spaceId || (loadedSpaces.has(spaceId) && !force)) return
-    const r = await api.get<{ pages: PageMeta[] }>(`/api/spaces/${spaceId}/tree`)
+    const r = await api.get<{ pages: PageMeta[]; files?: LooseFile[] }>(`/api/spaces/${spaceId}/tree?files=1`)
     for (const [id, p] of pages) if (p.space_id === spaceId && !p.database_id) pages.delete(id)
     for (const p of r.pages || []) pages.set(p.id, p)
+    // 散落文件：先清掉这个空间的旧记录
+    const inSpace = new Set((r.pages || []).map((p) => p.id))
+    for (const k of [...looseFiles.keys()]) if (k === spaceId || inSpace.has(k)) looseFiles.delete(k)
+    for (const f of r.files || []) {
+      const k = f.page_id || spaceId
+      if (!looseFiles.has(k)) looseFiles.set(k, [])
+      looseFiles.get(k)!.push(f)
+    }
+    for (const list of looseFiles.values()) list.sort((a, b) => a.name.localeCompare(b.name))
     loadedSpaces.add(spaceId)
   }
 
   async function loadSide() {
-    const [f, s] = await Promise.all([api.get<{ pages: PageMeta[] }>('/api/favorites'), api.get<{ pages: PageMeta[] }>('/api/shared-with-me')])
-    favorites.value = f.pages || []
+    const [f, s] = await Promise.all([getBookmarks(), api.get<{ pages: PageMeta[] }>('/api/shared-with-me')])
+    bookmarks.value = f
     shared.value = s.pages || []
   }
 
@@ -50,6 +65,10 @@ export const useWorkspace = defineStore('workspace', () => {
     realtime.on('page', ({ meta }: { meta: PageMeta }) => upsert(meta))
     realtime.on('page_removed', ({ id }: { id: string }) => pages.delete(id))
     realtime.on('shares', () => { loadSide(); loadSpaces() })
+    // 别的设备改了书签
+    realtime.on('favorites', () => loadBookmarks())
+    realtime.on('bookmarks', () => loadBookmarks())
+    realtime.on('settings', (d: any) => { if (d?.space) noteSettings.delete(d.space) })
     realtime.on('open', () => {
       // 重连后刷新，避免断线期间漏掉的变化
       for (const sid of loadedSpaces) loadTree(sid, true)
@@ -65,11 +84,11 @@ export const useWorkspace = defineStore('workspace', () => {
 
   function upsert(meta: PageMeta) {
     pages.set(meta.id, meta)
-    const fi = favorites.value.findIndex((f) => f.id === meta.id)
-    if (fi >= 0) {
-      if (meta.trashed_at) favorites.value.splice(fi, 1)
-      else favorites.value[fi] = meta
-    }
+    for (const b of bookmarks.value.items) if (b.page && b.page.id === meta.id) b.page = meta
+  }
+
+  async function loadBookmarks() {
+    try { bookmarks.value = await getBookmarks() } catch { /* 保持原样 */ }
   }
 
   function children(spaceId: string, parentId: string | undefined) {
@@ -82,7 +101,7 @@ export const useWorkspace = defineStore('workspace', () => {
 
   function hasChildren(id: string) {
     for (const p of pages.values()) if (p.parent_id === id && !p.trashed_at && !p.database_id) return true
-    return false
+    return !!looseFiles.get(id)?.length
   }
 
   function toggleExpanded(id: string, open?: boolean) {
@@ -129,16 +148,36 @@ export const useWorkspace = defineStore('workspace', () => {
     return r.meta
   }
 
+  function pageBookmark(id: string) { return bookmarks.value.items.find((b) => b.kind === 'page' && b.target.page === id) }
+
   async function setFavorite(id: string, on: boolean) {
-    if (on) await api.put(`/api/favorites/${id}`)
-    else await api.del(`/api/favorites/${id}`)
-    await loadSide()
+    if (on) await addBookmark({ kind: 'page', target: { page: id } })
+    else {
+      const b = pageBookmark(id)
+      if (b) await removeBookmark(b.id, bookmarks.value.legacy ? id : undefined)
+    }
+    await loadBookmarks()
   }
 
-  function isFavorite(id: string) { return favorites.value.some((f) => f.id === id) }
+  function isFavorite(id: string) { return !!pageBookmark(id) }
+
+  /** 收藏标题块、搜索条件、图谱视图等。 */
+  async function bookmark(kind: BookmarkKind, target: Record<string, any>, title = '') {
+    await addBookmark({ kind, target, title })
+    await loadBookmarks()
+  }
+
+  /** 空间的日记与模板设置（带缓存）。 */
+  async function settingsOf(spaceId: string, force = false): Promise<NoteSettings> {
+    if (!force && noteSettings.has(spaceId)) return noteSettings.get(spaceId)!
+    let s: NoteSettings
+    try { s = await getNoteSettings(spaceId) } catch { s = structuredClone(DEFAULT_NOTE_SETTINGS) }
+    noteSettings.set(spaceId, s)
+    return s
+  }
 
   function spaceRole(spaceId: string): Role { return spaces.value.find((s) => s.space.id === spaceId)?.role || '' }
 
-  return { spaces, currentSpaceId, currentSpace, pages, favorites, shared, expanded, init, loadSpaces, loadTree, loadSide, setSpace, upsert,
-    children, hasChildren, toggleExpanded, revealPath, createPage, movePage, trashPage, duplicatePage, setFavorite, isFavorite, spaceRole }
+  return { spaces, currentSpaceId, currentSpace, pages, favorites, bookmarks, looseFiles, noteSettings, shared, expanded, init, loadSpaces, loadTree, loadSide, loadBookmarks, setSpace, upsert,
+    children, hasChildren, toggleExpanded, revealPath, createPage, movePage, trashPage, duplicatePage, setFavorite, isFavorite, bookmark, settingsOf, spaceRole }
 })

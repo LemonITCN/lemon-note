@@ -138,7 +138,7 @@ lemon-note/
 | 表 | 说明 |
 |---|---|
 | users | 账号、口令哈希（argon2id）、系统角色（admin/member）、状态、语言、主题、两步验证（密钥加密存储）、恢复码哈希 |
-| api_tokens | 个人访问令牌：名称、哈希、前缀、权限范围、限定空间、过期时间 |
+| api_tokens | 个人访问令牌与原生客户端设备令牌（`kind = device`，60 天未用过期、使用续期，docs/desktop.md §8.1）：名称、哈希、前缀、权限范围、限定空间、过期时间 |
 | spaces | 空间：个人 / 共享，名称、图标、所有者 |
 | space_members | 共享空间成员与角色 |
 | pages | 页面与数据库（kind=page/database）；数据库行也是页面（database_id 非空）；标题、图标、封面、行属性值、排序键、各种开关、回收站标记 |
@@ -147,7 +147,8 @@ lemon-note/
 | db_views | 数据库视图：类型与配置（筛选、排序、分组、显示列、图表设置） |
 | page_versions | 页面历史版本（压缩的块与属性快照） |
 | comment_threads / comments | 评论 |
-| favorites | 收藏 |
+| favorites | 书签（原收藏）：kind（page / block / search / graph）、target（JSON）、group_id、position（docs/desktop.md §13.4） |
+| bookmark_groups | 书签分组 |
 | files | 附件元数据 |
 | page_shares | 页面分享：给用户（角色）或公开链接（令牌、口令、有效期、含子页面） |
 | notifications | 收件箱：提及、评论、分享 |
@@ -156,10 +157,13 @@ lemon-note/
 | settings | 系统级与用户级设置（键值 JSON） |
 | backup_targets / backup_runs | 备份目标（凭据加密存储）与执行记录 |
 | audit_logs | 安全审计（登录、令牌、分享、权限、备份恢复） |
+| sync_tombstones / sync_dirty / sync_state / sync_issues | 同步：删除墓碑、副本外箱、同步状态、未能同步的改动（docs/desktop.md §9） |
+
+被同步的表（users、spaces、space_members、pages、blocks、databases、db_views、page_versions、comment_threads、comments、favorites、bookmark_groups、files、page_shares、settings）都有 `clk` 列（字段时钟 JSON，`store.Tx.Put` 自动维护）；`blocks` 另有 `crdt`（块正文 CRDT，base64）与 `seq`（块的服务器序号）；`files` 另有 `loose`（散落文件）；`pages.props` 对普通页面存页面属性 `{键: {type, value}}`（docs/desktop.md §13.1）。删除同步表的行时旧行写进 `sync_tombstones`。
 
 ### 4.2 不进日志的表（本机）
 
-sessions、oauth_clients、oauth_codes、oauth_tokens、login_attempts、recent_pages、import_jobs、_outbox、meta。
+sessions、oauth_clients、oauth_codes、oauth_tokens、login_attempts、recent_pages、import_jobs、_outbox、meta、sync_log（服务器同步日志）、sync_cache（按需缓存使用记录）、link_edges（链接与标签索引，随时可从块重建）。`meta` 里另有副本 id（`replica_id`）、混合逻辑时钟（`hlc`）、同步角色（`sync_role`）、同步纪元（`sync_epoch`）。
 
 ## 5. 块模型
 
@@ -216,8 +220,9 @@ sessions、oauth_clients、oauth_codes、oauth_tokens、login_attempts、recent_
 ### 5.3 实时编辑协议
 
 - 浏览器在编辑器内容变化 400 ms 后，按块 id 与上次确认的状态比对，得出 `put`（新增或内容变了）、`del`、`move` 操作，`POST /api/pages/{id}/ops`，每个操作带 `baseVersion`。
-- 服务端逐块应用。`baseVersion` 与当前版本不同即为并发冲突：后写者胜，但被覆盖的旧内容先存进页面历史（reason=conflict），响应里标出冲突块，前端轻提示并可在历史里找回。
-- 服务端通过 WebSocket 向订阅了该页面的其他连接广播 `{type:"blocks", pageId, rev, ops, actor}`。前端只替换本地没有未提交改动的块。
+- 服务端逐块应用。块正文是字符级 CRDT（docs/desktop.md §9.7、§10）：`put` 可带 `base_seq`（上次拿到的块序号）或 `base_data`（当时看到的内容），服务器按基准做差异合并进当前状态，响应带合并后的 `data` 与新 `seq`，不再后写者胜；`conflict` 只在块被删除后又按旧版本提交时为真。没有 CRDT 适配层时（只有单独使用 store 的测试）退回原来的规则：`baseVersion` 不同时后写者胜，被覆盖的旧内容先存进页面历史（reason=conflict）。
+- 服务端通过 WebSocket 向订阅了该页面的其他连接广播 `{type:"blocks", pageId, rev, ops, actor}`（每个块带 `seq`）。前端只替换本地没有未提交改动的块。`GET /api/pages/{id}` 的块也带 `seq`。
+- 原生客户端经 `/api/sync/*` 同步整库（docs/desktop.md §9）；在线状态与光标经 WebSocket 的 `presence` 消息转发。
 - 智能体写页面走同一条路径，因此用户正在看的页面会实时出现智能体的修改。
 
 ## 6. 增强 Markdown（Lemon Markdown）
@@ -444,7 +449,7 @@ COS 与 OSS 走各自的 S3 兼容接口（虚拟主机风格），界面上是�
 - 口令 argon2id；登录按 IP 与账号双维度限流、逐步延迟；错误信息不区分「用户不存在」与「口令错误」。
 - 两步验证（TOTP + 一次性恢复码）用户自选；管理员可设「全员强制」。会话列表可查看与注销；空闲超时与绝对超时可配。
 - 会话 Cookie：HttpOnly、SameSite=Lax、HTTPS 下 Secure；所有改动类请求校验 Origin 并带 CSRF 令牌。
-- 个人访问令牌只存哈希，创建时显示一次。
+- 个人访问令牌只存哈希，创建时显示一次。原生客户端用设备令牌（`POST /api/auth/device-token`，要求已通过两步验证的会话换取），等同网页会话，在「登录设备」里可见可撤销。
 - 第三方凭据（模型密钥、备份目标凭据、Notion 密钥）用 `config/secret.key` 以 AES-256-GCM 加密后入库，接口永不回传明文。
 - 响应头：严格 CSP、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`frame-ancestors 'none'`（公开页面可配置允许嵌入）、HTTPS 下 HSTS。
 - 用户上传的文件：非图片一律 `Content-Disposition: attachment`；SVG 与 HTML 加 `Content-Security-Policy: sandbox`。
@@ -489,6 +494,11 @@ lemon-note-service/
     llm/        供应商与三种协议适配器
     agent/      agent loop、上下文、压缩、会话存储、检查点、子智能体
     tools/      工具注册表与实现（智能体与 MCP 共用）
+    sync/       同步协议服务端（hello / pull / push / blobs、sync.poke、块 CRDT 直推、在线状态）与块 CRDT 适配；client/ 子包是客户端同步引擎
+    crdt/       块文档 CRDT
+    linkindex/  链接与标签索引、反向链接、图谱数据
+    daily/      日记与模板（moment 格式化）
+    pinyin/     拼音首字母与模糊匹配（快速切换）
     mcp/        MCP 端点与 OAuth
     netsafe/    防 SSRF 拨号器、网页转 Markdown、搜索服务
     backup/     备份引擎、计划、加密、目标实现

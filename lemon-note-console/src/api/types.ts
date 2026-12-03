@@ -78,6 +78,8 @@ export interface BlockDoc {
   position: string
   data: any
   version: number
+  /** 块的同步序号（docs/desktop.md §9.7），提交时作为 base_seq 带回 */
+  seq?: number
 }
 
 export interface PageResponse {

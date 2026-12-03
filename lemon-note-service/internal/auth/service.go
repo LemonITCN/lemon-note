@@ -268,6 +268,41 @@ func SessionPublicID(id string) string { return hashToken("pub:" + id)[:16] }
 
 const TokenPrefix = "ln_pat_"
 
+// 令牌类型
+const (
+	TokenPersonal = ""       // 个人访问令牌（MCP、脚本）
+	TokenDevice   = "device" // 原生客户端的设备令牌（desktop.md §8.1）
+)
+
+// DeviceIdleExpiry 设备令牌连续多久没用就过期（每次使用续期）。
+const DeviceIdleExpiry = 60 * 24 * time.Hour
+
+// CreateDeviceToken 给原生客户端发设备令牌：读写、不限空间、60 天未用过期。返回明文（只此一次）。
+func (s *Service) CreateDeviceToken(ctx context.Context, userID, name string) (string, *model.APIToken, error) {
+	raw := TokenPrefix + ids.RandomToken(40)
+	scopes, _ := json.Marshal(TokenScopes{Write: true})
+	now := model.Now()
+	t := &model.APIToken{ID: ids.New(), UserID: userID, Name: truncate(strings.TrimSpace(name), 100), Prefix: raw[:12],
+		TokenHash: hashToken(raw), Scopes: string(scopes), SpaceIDs: "[]", CreatedAt: now, LastUsedAt: &now, Kind: TokenDevice}
+	if t.Name == "" {
+		t.Name = "Lemon Note"
+	}
+	_, err := s.st.Write(ctx, userID, func(tx *store.Tx) error { return tx.Put("api_tokens", t) })
+	if err != nil {
+		return "", nil, err
+	}
+	return raw, t, nil
+}
+
+// DeviceExpiresAt 返回设备令牌按当前使用情况的过期时间。
+func DeviceExpiresAt(t *model.APIToken) int64 {
+	last := t.CreatedAt
+	if t.LastUsedAt != nil && *t.LastUsedAt > last {
+		last = *t.LastUsedAt
+	}
+	return last + DeviceIdleExpiry.Milliseconds()
+}
+
 // TokenScopes 令牌权限范围。
 type TokenScopes struct {
 	Write bool `json:"write"`
@@ -304,6 +339,9 @@ func (s *Service) LookupToken(ctx context.Context, raw string) (*model.APIToken,
 	}
 	now := model.Now()
 	if t.RevokedAt != nil || (t.ExpiresAt != nil && *t.ExpiresAt < now) {
+		return nil, nil, ErrSessionInvalid
+	}
+	if t.Kind == TokenDevice && DeviceExpiresAt(&t) < now {
 		return nil, nil, ErrSessionInvalid
 	}
 	var u model.User
