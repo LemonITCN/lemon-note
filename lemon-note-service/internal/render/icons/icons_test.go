@@ -227,3 +227,23 @@ func TestInSyncWithWeb(t *testing.T) {
 		t.Fatalf("只从 icons.ts 里认出 %d 个图标，解析规则可能失效", n)
 	}
 }
+
+// 页面图标的 Lucide 子集（线宽 2）与文件类型图标（带颜色）。
+func TestLucideAndFileIcons(t *testing.T) {
+	ic, ok := Get("lucide:rocket")
+	if !ok || ic.SW != 2 {
+		t.Fatalf("lucide:rocket 应在且线宽为 2：%v %v", ok, ic.SW)
+	}
+	if b, _ := json.Marshal(ic); !strings.Contains(string(b), `"sw":2`) {
+		t.Fatalf("Lucide 图标的 JSON 应带 sw：%s", b)
+	}
+	if p, ok := Get("file:pdf"); !ok || p.Color == "" {
+		t.Fatal("file:pdf 应带颜色")
+	}
+	if FileKind("报告.PDF") != "file:pdf" || FileKind("x.unknown") != "file:generic" {
+		t.Error("FileKind 不对")
+	}
+	if items := Draw("lucide:rocket", 0, 0, 48, "#000"); len(items) == 0 {
+		t.Fatal("Lucide 图标应能画")
+	}
+}

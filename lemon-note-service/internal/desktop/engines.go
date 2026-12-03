@@ -175,6 +175,19 @@ func (c *Core) attachEvents(s *engineSlot) {
 		if json.Unmarshal(b, &m) != nil {
 			return
 		}
+		if m.Type == "client_tool" {
+			if callID, kind, code, ok := renderCheckCall(m.Data); ok {
+				// render_check 由核心直接检查，不转给界面
+				go func() {
+					res := renderCheck(context.Background(), kind, code)
+					if svc.Agent != nil {
+						d, _ := json.Marshal(map[string]any{"call_id": callID, "result": res})
+						svc.Agent.ResolveClient(owner.ID, d)
+					}
+				}()
+				return
+			}
+		}
 		c.emit("ws.event", map[string]any{"ws": ws, "msg": json.RawMessage(b)})
 		switch m.Type {
 		case "page", "page_removed":

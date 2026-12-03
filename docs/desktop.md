@@ -397,7 +397,7 @@ updated: 2026-12-03T11:20:00+08:00
 ### 7.6 智能体
 
 - 本地仓库的智能体在引擎里跑（同服务端 agent loop、同一套工具）。模型供应商在「设置 → 智能体 → 模型」里配置（同网页版管理员的模型页，本机所有者就是管理员）；密钥用仓库 `config/secret.key` 加密存进 `.lemon/data`——**仓库可能在同步盘上，界面在填写密钥处明确提示**，并提供「密钥只存本机」选项（存客户端 `secrets/`，不进仓库）。默认只存本机。
-- 智能体专用工具 `ui_open`、`render_check` 由核心转给界面（`ws.event` 里的 `agent.client_tool` 消息，界面执行后用 `api` 回报，同网页版）。`render_check` 由核心直接用公共引擎排版检查，不需要界面。
+- 智能体专用工具 `ui_open`、`render_check` 由核心转给界面（`ws.event` 里的 `agent.client_tool` 消息，界面执行后用 `api` 回报，同网页版）。`render_check` 由核心直接用公共引擎排版检查，不需要界面：本地仓库引擎经进程内实时连接发来的、云端工作区服务器经同步引擎实时连接发来的 `client_tool {tool: "render_check", args: {kind: mermaid|graphviz|chart, code}}` 由核心拦下，调 `render.mermaid` / `render.graphviz` / `render.chart`（chart 的 code 可以是图表块数据、`{kind, option}` 或 ECharts option），按 `client_tool_result {call_id, result: {ok, error?}}` 回报，不转给界面。
 - 云端工作区的智能体直连服务器（用服务器配置的模型，§4.3）。
 
 - 实现：`vault.secret.set {ws, api_key, local_only: 默认 true}`。只存本机时密钥存在客户端本机密钥库（键为 `<vault_id>/<供应商 id>`），仓库数据库里的密钥清空；`local_only: false` 时用仓库 `secret.key` 加密存进仓库（本机的那份删掉）。`vault.secret.get` 只回 `{has_key, local_only, enabled}`，从不返回密钥。界面在本地仓库里配置模型时用这一对方法，不用网页版的管理员接口。
@@ -853,7 +853,7 @@ Selection（偏移一律 UTF-16）：
 ### 12.2 文案、图标、颜色
 
 - 文案：`internal/desktop/strings/{desktop,macos,windows,linux}.{zh-CN,en}.json`，做法同 Lemi §8.1（公共键放 desktop，平台专属放各自文件，生成器检查键齐全）。网页版已有的界面文案（`lemon-note-console/src/i18n`）是用词基准：同一个概念三端与网页版用同一个词。
-- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。`render.Methods()` 里的 `core.icons` 目前只含网页版 icons.ts 的图标，Lucide 子集与文件类型图标由模块 C 补进生成器的输入。
+- 图标：`core.icons` 下发网页版 `components/icons/icons.ts` 里的全部图标（SVG 路径数据）、页面图标用的 Lucide 子集、文件类型图标；格式同 Lemi §8.2。实现只有一份：`internal/render/icons`（生成器读 icons.ts、`lucide.json` 子集与文件类型表；Lucide 与文件类型图标带 `sw: 2` 线宽，`icons.Draw` / `render.icon_bitmap` 照它画）；`core.icons {names?}` 另返回 `file_kinds`（扩展名 → 图标名）与 `default_file`。核心原来的 `internal/desktop/icons` 与 `core.palette` 实现已删除，颜色也只认 `render/theme`（与 `tokens.css` 逐项核对的测试在 `render/palette_css_test.go`）。
 - 颜色：`core.palette {theme?, accent?}` 返回扁平对象，三类键：
   - §14.3 的设计令牌，键名就是 `tokens.css` 的 CSS 变量名去掉 `--`：`bg` `bg-elev` `bg-soft` `bg-sunken` `bg-hover` `bg-active` `text` `text-2` `text-3` `text-inverse` `border` `border-strong` `overlay` `danger` `danger-bg` `success` `warning` `code-bg` `code-text` `accent` `accent-hover` `accent-soft`、块颜色 `c-<色>` / `cb-<色>`（gray brown orange yellow green blue purple pink red）；`rgba(…)` 一律换成 `#rrggbbaa`。阴影 `shadow-pop`、`shadow-soft` 是层数组 `[{x, y, blur, spread, color}]`，从下往上叠画。
   - 强调色 7 种：blue（默认）、green、purple、orange、pink、lemon、graphite（深色下 graphite 另有一套）；参数没给 accent 时用 `SetAccent` 记下的。另返回 `accent_name`。
@@ -886,6 +886,7 @@ Selection（偏移一律 UTF-16）：
 | `md.parse` / `md.render` | | §4.2（模块 C / I） |
 
 - 缓存：`render.*`（除 `scene_svg` / `scene_png`）与 `code.tokens` 的结果按「方法名 + 原始参数 + 生效的主题、强调色、字体度量」的 SHA-256 缓存编码好的 JSON，LRU 总量 64 MB、单条超过 8 MB 不缓存；出错不缓存；`SetEnv` 换了字体度量时整体清空。客户端缓存目录 `render/`（LRU 256 MB）由核心另做；界面收到 Scene 后只保留可见区域的（§14.8）。
+- 实现补充（模块 C）：磁盘缓存 `<缓存目录>/render/<前两位>/<sha256>.json`，键同内存缓存（方法 + 参数 + 生效的主题、强调色、字体度量指纹），按最近使用（文件 mtime，命中时更新）淘汰到上限的 90%；进磁盘的是 `render.mermaid|graphviz|math|chart|chart_svg|mindmap|markdown|icon_bitmap`，白板、图谱、代码着色随编辑变化太快不进。`core.trim_memory` 调 `render.ClearCache()` 清内存缓存，磁盘缓存不动。核心空导入 `render/graphlink`，引擎的 `/api/graph`（本地仓库、云端副本、服务端同一个二进制）都带公共引擎的布局（`laid_out: true`）；`graph.get` 再给没带颜色的节点按类型上色（页面 `text-2`、局部图谱中心 `accent`、标签 `c-green`、附件 `c-orange`、未解析 `text-3`），参数可带 `theme` / `accent`。
 
 ### 12.4 绘制指令扩展
 
@@ -1259,7 +1260,7 @@ lemon-note/
 - 构建：`lemon-note-mobile/scripts/build-mobilecore.sh [ios|android|all]`（gomobile bind；输出到 `lemon-note-mobile/build/core/`：`LemonNoteCore.xcframework` 含真机 arm64 与模拟器 arm64/x86_64，最低 iOS 16；`lemon-note-core.aar` 含 arm64-v8a、armeabi-v7a、x86_64，最低 API 26，Java 包 `cn.lemonit.note.core.mobilecore`）。`Start` 的 `configJSON`：`{"data_dir": 必填, "cache_dir"?, "lang"?: "zh-CN"|"en", "hostname"?: 设备令牌名称里的设备名}`；另认 `ui`（`ios` / `android`）、`temp_dir`（宿主临时目录）、`secrets_key`（base64 的 32 字节机密主钥，见下）；`OnMessage` 在核心的协程里调用，宿主自己切回主线程；`Stop` 刷外箱、关引擎后返回（最多 10 秒）。
 - 移动模式下桌面专属方法（`ws.open_vault`、`ws.take_over`、`ws.host`、`ws.unhost`、`ws.reveal`、`ws.open_external`、`vault.*`、`import.obsidian_to_vault`、`mcp.*`、`update.*`）回 `e.code = "unsupported"`；`core.hello` 返回 `mobile: true`。
 - 机密（统一做法，两端相同）：宿主生成 32 字节机密主钥，存在钥匙串 / Keystore（不随备份迁移），每次 `Start` 经 configJSON 的 `secrets_key` 交给核心；核心用它代替 `secrets/master.key`，以 AES-256-GCM 加密 `secrets/secrets.json` 里的设备令牌、证书指纹、只存本机的模型密钥（相当于桌面 Windows 的 DPAPI；macOS / Linux 桌面仍是 0600 的 `master.key`）。换机、重装后主钥变了，旧令牌解不开，服务器工作区回到 `auth_required`，重新登录即可。没给 `secrets_key` 时退回生成 `master.key`。不做明文 `secrets` 传入，也没有 `secrets.changed` 事件。
-- 移动端专用方法：`core.trim_memory {level?}` → `{closed: [ws], heap_mb, freed_mb}`（关闭非当前工作区的引擎、调公共引擎的 `render.trim` 释放绘制缓存、把空闲内存还给系统）；`sync.flush_all {timeout_ms?: 默认 25000}` → `{done, pending, errors: [{ws, message}]}`（把所有云端工作区的外箱推到服务器，`done` 表示全部推完；后台任务据此决定是否还要再排一次）。桌面端也可以调用。
+- 移动端专用方法：`core.trim_memory {level?}` → `{closed: [ws], heap_mb, freed_mb}`（关闭非当前工作区的引擎、调 `render.ClearCache()` 释放绘制结果的内存缓存、把空闲内存还给系统）；`sync.flush_all {timeout_ms?: 默认 25000}` → `{done, pending, errors: [{ws, message}]}`（把所有云端工作区的外箱推到服务器，`done` 表示全部推完；后台任务据此决定是否还要再排一次）。桌面端也可以调用。
 - 后台：iOS 进入后台时用 `beginBackgroundTask` 刷完外箱，另注册 `BGAppRefreshTask` 定期推送；Android 用 WorkManager（有网络约束）在联网后补传。收到内存警告（iOS `didReceiveMemoryWarning`、Android `onTrimMemory`）时核心释放渲染缓存、关闭非当前工作区的引擎。
 
 ### 19.3 界面
@@ -1284,7 +1285,7 @@ lemon-note/
   - `agent.watch` / `agent.unwatch {ws, run_id, after?, conversation_id?}`、`api.save`、`server.change_password`、`server.login` 的 `device_name`：见 §4.2；两步验证阶段名是 `totp`。
   - `ws.list` 的服务器工作区带 `server: {seq, state, stage, user, username, error}`，`server.state` 事件同形且带 `ws`。
   - 在线状态消息来自服务器，已带 `conn`（服务器发出时附上连接 id）。
-  - 移动模式下 `server.*`、`ws.add_server`、`ws.remove`、`sync.*`、`import.start`（带 `space_id`）都是完整实现；`EngineMethods()` 含编辑语义全部方法，`core.icons` / `core.palette` 是核心内置方法。
+  - 移动模式下 `server.*`、`ws.add_server`、`ws.remove`、`sync.*`、`import.start`（带 `space_id`）都是完整实现；`EngineMethods()` 含编辑语义与公共渲染引擎（`render.Methods()`，含 `core.icons` / `core.palette`）全部方法，桌面与 mobilecore 共用。
 
 ### 19.4 构建与验证
 

@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render"
 	"runtime"
 	"runtime/debug"
 	"time"
@@ -33,7 +34,7 @@ func (c *Core) desktopOnlyGuard(name string, h Handler) Handler {
 // core.trim_memory {level?: "moderate"|"critical"} → {closed: [ws], freed_mb}
 //
 // 收到内存警告时调用（iOS didReceiveMemoryWarning、Android onTrimMemory）：关闭非当前工作区的引擎，
-// 让公共引擎释放绘制缓存（注入的 render.trim，存在才调），最后把空闲内存还给系统。
+// 让公共引擎释放绘制结果的内存缓存，最后把空闲内存还给系统。
 func (c *Core) mTrimMemory(ctx context.Context, p json.RawMessage) (any, error) {
 	var in struct {
 		Level string `json:"level"`
@@ -60,9 +61,7 @@ func (c *Core) mTrimMemory(ctx context.Context, p json.RawMessage) (any, error) 
 		c.closeEngine(ws, "trim_memory")
 		closed = append(closed, ws)
 	}
-	if h := c.opts.Methods["render.trim"]; h != nil {
-		_, _ = h(ctx, json.RawMessage(`{}`))
-	}
+	render.ClearCache() // 公共引擎的结果内存缓存（磁盘缓存 render/ 不动）
 	debug.FreeOSMemory()
 	var after runtime.MemStats
 	runtime.ReadMemStats(&after)

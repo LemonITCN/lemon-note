@@ -154,6 +154,19 @@ func (c *Core) syncEvent(ws string, ev client.Event) {
 			if !forwardedServerMsgs[rest] {
 				return
 			}
+			if rest == "client_tool" {
+				raw, _ := json.Marshal(ev.Data)
+				if callID, k, code, ok := renderCheckCall(raw); ok {
+					// 服务器上的智能体要检查渲染：核心直接用公共引擎检查，经实时连接回报
+					go func() {
+						res := renderCheck(context.Background(), k, code)
+						if s := c.syncerOf(ws); s != nil {
+							s.SendWS(map[string]any{"type": "client_tool_result", "data": map[string]any{"call_id": callID, "result": res}})
+						}
+					}()
+					return
+				}
+			}
 			kind = rest
 		}
 		c.emit("ws.event", map[string]any{"ws": ws, "msg": map[string]any{"type": kind, "data": ev.Data}})

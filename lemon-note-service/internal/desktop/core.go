@@ -100,6 +100,7 @@ type Core struct {
 	engines map[string]*engineSlot
 	tasks   *taskList
 	secrets *secretStore
+	rcache  *renderCache
 	retiredSet
 	mcp     *mcpListener
 	updater *updater
@@ -163,6 +164,7 @@ func Run(ctx context.Context, opts Options) error {
 	if c.client, err = loadClientConfig(filepath.Join(dir, clientFileName)); err != nil {
 		c.log.Warn("读取客户端设置失败", "err", err)
 	}
+	c.syncRenderAccent()
 	if c.ws, err = loadWorkspaces(filepath.Join(dir, workspacesFileName)); err != nil {
 		c.log.Warn("读取工作区列表失败", "err", err)
 	}
@@ -176,6 +178,7 @@ func Run(ctx context.Context, opts Options) error {
 		c.updater.startup()
 	}
 	c.strs = newStringTable(nil)
+	c.rcache = newRenderCache(filepath.Join(c.cacheDir, "render"))
 	c.registerMethods()
 
 	ctx, cancel := context.WithCancel(ctx)
