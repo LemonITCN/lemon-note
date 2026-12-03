@@ -359,10 +359,10 @@ func (r *renderer) assemble() *scene.Scene {
 			r.drawText(&out, ge.xlabel, p.xlab[0], p.xlab[1], ge.xlabel.w, ge.fontColor)
 		}
 		if ge.headLabel != nil {
-			r.drawText(&out, ge.headLabel, p.hl[0], p.hl[1], ge.headLabel.w, ge.fontColor)
+			r.drawText(&out, ge.headLabel, p.hl[0], p.hl[1], ge.headLabel.w, ge.portColor)
 		}
 		if ge.tailLab != nil {
-			r.drawText(&out, ge.tailLab, p.tl[0], p.tl[1], ge.tailLab.w, ge.fontColor)
+			r.drawText(&out, ge.tailLab, p.tl[0], p.tl[1], ge.tailLab.w, ge.portColor)
 		}
 		items = append(items, out...)
 	}
