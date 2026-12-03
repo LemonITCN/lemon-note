@@ -46,6 +46,8 @@ func (c *Core) registerMethods() {
 		"core.set_theme":    c.mSetTheme,
 		"core.logs":         c.mLogs,
 		"qr.encode":         mQREncode,
+		"core.trim_memory":  c.mTrimMemory,
+		"sync.flush_all":    c.mSyncFlushAll,
 		"cmd.list":          c.mCmdList,
 
 		"ws.list":          c.mWSList,
@@ -109,6 +111,9 @@ func (c *Core) registerMethods() {
 		if _, dup := c.opts.Methods[name]; dup {
 			c.log.Warn("注入的方法与核心内置方法重名，以核心为准", "method", name)
 		}
+		if desktopOnly[name] {
+			h = c.desktopOnlyGuard(name, h)
+		}
 		m[name] = h
 	}
 	c.methods = m
@@ -143,8 +148,10 @@ func (c *Core) mHello(ctx context.Context, p json.RawMessage) (any, error) {
 	}
 	switch in.UI {
 	case "macos", "windows", "linux", "":
+	case "ios", "android":
+		c.mobile.Store(true)
 	default:
-		return nil, badRequest("ui 只能是 macos、windows、linux")
+		return nil, badRequest("ui 只能是 macos、windows、linux、ios、android")
 	}
 	if in.InstallKind != "" && !installKinds[in.InstallKind] {
 		return nil, badRequest("install_kind 只能是 app_bundle、installer、portable、deb、rpm、tarball（开发版不传）")
@@ -174,7 +181,7 @@ func (c *Core) mHello(ctx context.Context, p json.RawMessage) (any, error) {
 	list, active := c.ws.list()
 	out := map[string]any{"version": version.Version, "protocol": Protocol, "data_dir": c.dataDir, "cache_dir": c.cacheDir,
 		"settings": c.client.settings(), "strings_hash": ss.Hash, "lang": lang, "ui": in.UI, "install_kind": in.InstallKind,
-		"timezone": tz, "timezone_guessed": guessed, "workspaces": c.wsViews(ctx, list), "active_ws": active, "methods": c.methodNames()}
+		"timezone": tz, "timezone_guessed": guessed, "mobile": c.isMobile(), "workspaces": c.wsViews(ctx, list), "active_ws": active, "methods": c.methodNames()}
 	c.updater.helloFields(out)
 	return out, nil
 }

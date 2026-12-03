@@ -52,6 +52,9 @@ type Options struct {
 	IdleClose time.Duration
 	// Update 在线升级（§16，同 Lemi §11.4）
 	Update UpdateOptions
+	// Mobile 移动端（§19.2）：只连服务器，关闭本地仓库、文件监视、投影、本机 MCP、在线升级。
+	// core.hello 的 ui 为 ios / android 时也会进入移动模式。
+	Mobile bool
 }
 
 // Core 是一个运行中的核心。
@@ -85,6 +88,7 @@ type Core struct {
 	lang      string
 	theme     string
 	installK  string
+	mobile    atomic.Bool // 移动模式（§19.2）
 
 	ws      *workspaces
 	engMu   sync.Mutex
@@ -159,7 +163,9 @@ func Run(ctx context.Context, opts Options) error {
 	c.tasks = newTaskList(c)
 	c.mcp = newMCPListener(c)
 	c.updater = newUpdater(c)
-	c.updater.startup()
+	if !opts.Mobile {
+		c.updater.startup()
+	}
 	c.strs = newStringTable(nil)
 	c.registerMethods()
 
@@ -172,7 +178,9 @@ func Run(ctx context.Context, opts Options) error {
 	c.bg.Add(1)
 	go c.idleLoop()
 	c.startRemotes()
-	c.startMCP()
+	if !opts.Mobile {
+		c.startMCP()
+	}
 
 	readDone := make(chan error, 1)
 	go func() { readDone <- c.readLoop(ctx, opts.In) }()
