@@ -62,11 +62,6 @@ func (c *Core) serverAPI(ctx context.Context, it wsItem, call *apiCall, via stri
 
 type stub = func(ctx context.Context, p json.RawMessage) (any, error)
 
-func (c *Core) mIcons(ctx context.Context, p json.RawMessage) (any, error) { return todo("core.icons") }
-func (c *Core) mPalette(ctx context.Context, p json.RawMessage) (any, error) {
-	return todo("core.palette")
-}
-func (c *Core) mCmdList(ctx context.Context, p json.RawMessage) (any, error) { return todo("cmd.list") }
 func (c *Core) mWSAddServer(ctx context.Context, p json.RawMessage) (any, error) {
 	return todo("ws.add_server")
 }
