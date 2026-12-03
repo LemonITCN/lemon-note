@@ -64,6 +64,9 @@ type Server struct {
 	Extra []func(r chi.Router)
 	// WSHandlers 处理浏览器经 WebSocket 发来的自定义消息
 	WSHandlers map[string]func(conn *realtime.Conn, data []byte)
+	// LocalOwner 桌面仓库模式（docs/desktop.md §7.1）：请求既没有会话也没有令牌时，以本机所有者身份处理（进程内调用，免登录）。
+	// 服务端模式为 nil。
+	LocalOwner func(ctx context.Context) *model.User
 }
 
 func NewServer(d Deps) *Server {
@@ -278,6 +281,11 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		} else if c, err := r.Cookie(sessionCookie); err == nil {
 			if sess, u, err := s.Auth.LookupSession(r.Context(), c.Value); err == nil {
 				info = &AuthInfo{User: u, Session: sess, CanWrite: true}
+			}
+		}
+		if info == nil && s.LocalOwner != nil && r.Header.Get("Authorization") == "" {
+			if u := s.LocalOwner(r.Context()); u != nil {
+				info = &AuthInfo{User: u, CanWrite: true}
 			}
 		}
 		if info != nil {

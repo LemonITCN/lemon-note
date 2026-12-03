@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/dbs"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/files"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/fracidx"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/ids"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/lnmd"
@@ -51,6 +52,14 @@ type pnode struct {
 	blocks  []lnmd.Node
 	// noAutoChildren 为真时不在正文末尾自动补子页面块
 	noAutoChildren bool
+	// pageProps 普通页面的属性（§13.1 pages.props：{键: {type, value}}）
+	pageProps map[string]any
+	// comments 单独成段的 %%注释%%，建页后写成页面讨论
+	comments []string
+	// baseRow 是 .base 数据库的行（属性由数据库结构决定，不写页面属性）
+	baseRow bool
+	// views .base 转来的视图（建库后替换默认视图）
+	views []viewSpec
 
 	pos     string
 	failed  bool
@@ -81,6 +90,9 @@ type builder struct {
 	uploaded  map[string]*model.File
 	dbNodes   []*pnode
 	overLimit bool
+	// 本地导入的选项（LocalOptions）
+	keepPaths bool
+	flatten   bool
 }
 
 func (s *Service) newBuilder(ctx context.Context, j *job, actor string, tgt Target) (*builder, error) {
@@ -389,7 +401,10 @@ func (b *builder) createTx(tx *store.Tx, p prepared) error {
 	case nDB:
 		_, _, err := b.s.dbs.CreateTx(tx, b.actor, dbs.CreateInput{ID: n.id, Position: n.pos, SpaceID: b.spaceID, ParentID: b.parentOf(n),
 			Title: n.title, Icon: n.icon, Inline: n.inline, Schema: n.schema, Zh: b.zh})
-		return err
+		if err != nil {
+			return err
+		}
+		return b.applyViews(tx, n)
 	case nRow:
 		props, _ := json.Marshal(n.props)
 		if n.props == nil {
@@ -397,11 +412,21 @@ func (b *builder) createTx(tx *store.Tx, p prepared) error {
 		}
 		_, err := b.s.pages.CreateTx(tx, b.actor, pages.CreateInput{ID: n.id, SpaceID: b.spaceID, ParentID: n.parent.id, DatabaseID: n.parent.id,
 			Title: n.title, Icon: n.icon, Cover: n.cover, Props: props, Position: n.pos, Blocks: p.blocks})
-		return err
+		if err != nil {
+			return err
+		}
+		return b.putComments(tx, n)
 	default:
+		var props json.RawMessage
+		if len(n.pageProps) > 0 {
+			props, _ = json.Marshal(n.pageProps)
+		}
 		_, err := b.s.pages.CreateTx(tx, b.actor, pages.CreateInput{ID: n.id, SpaceID: b.spaceID, ParentID: b.parentOf(n), Kind: model.KindPage,
-			Title: n.title, Icon: n.icon, Cover: n.cover, Position: n.pos, Blocks: p.blocks})
-		return err
+			Title: n.title, Icon: n.icon, Cover: n.cover, Props: props, Position: n.pos, Blocks: p.blocks})
+		if err != nil {
+			return err
+		}
+		return b.putComments(tx, n)
 	}
 }
 
@@ -487,7 +512,11 @@ func (b *builder) uploadVFS(v *vfs, f *vfile, pageID string) (*model.File, error
 		return nil, nil
 	}
 	defer rc.Close()
-	m, err := b.s.files.Save(b.ctx, b.actor, b.spaceID, pageID, path.Base(f.path), rc, b.maxFile)
+	hint := files.Hint{SpaceID: b.spaceID, PageID: pageID, Name: path.Base(f.path)}
+	if b.keepPaths {
+		hint.Path = f.path
+	}
+	m, err := b.s.files.SaveHint(b.ctx, b.actor, hint, rc, b.maxFile)
 	if err != nil {
 		if fatal(err) {
 			return nil, err

@@ -1,0 +1,13 @@
+block-beta
+  columns 3
+  前端["网页前端"] space 网关(("网关"))
+  block:svc:3
+    columns 3
+    用户服务 笔记服务 同步服务
+  end
+  db[("数据库")]:3
+  前端 --> 网关
+  网关 --> 笔记服务
+  笔记服务 --> db
+  classDef hot fill:#ffe7ba,stroke:#d46b08,color:#873800
+  class 网关 hot

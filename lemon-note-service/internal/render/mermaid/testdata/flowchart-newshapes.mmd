@@ -1,0 +1,11 @@
+flowchart LR
+    A@{ shape: sm-circ, label: "开始" } --> B@{ shape: doc, label: "需求文档" }
+    B --> C@{ shape: diam, label: "评审通过？" }
+    C e1@-->|是| D@{ shape: lean-r, label: "输入数据" }
+    C e2@-->|否| E@{ shape: tri, label: "退回" }
+    D --> F@{ shape: cyl, label: "写入数据库" }
+    F --> G@{ shape: notch-rect, label: "打印卡片" }
+    G --> H@{ shape: fr-circ }
+    E --> I@{ shape: text, label: "纯文字说明" }
+    e1@{ animate: true }
+    click A "https://example.com" "打开"

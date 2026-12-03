@@ -22,8 +22,9 @@ func Parse(md string) ([]Node, error) {
 }
 
 type conv struct {
-	src []byte
-	nz  *normResult
+	src   []byte
+	nz    *normResult
+	vault bool // 仓库写法（ParseWith 的 Vault 选项）
 }
 
 // piece 是块转换的中间结果：普通节点，或一个自定义标签事件。
@@ -273,6 +274,15 @@ func (c *conv) convParagraph(n ast.Node) paraResult {
 	if len(tattrs) > 0 {
 		last := &nodes[len(nodes)-1]
 		applyTrailer(last, tattrs)
+		if c.vault && last.Type == tParagraph {
+			// 仓库写法：段落上保留 block / width / height，交给 internal/vault 转成页面链接块或嵌入的图片
+			for _, a := range tattrs {
+				switch a.key {
+				case "block", "width", "height":
+					setAttr(last, a.key, trailerValue(a))
+				}
+			}
+		}
 	}
 	res.pieces = nodesPiece(nodes...)
 	return res

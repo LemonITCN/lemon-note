@@ -1,0 +1,26 @@
+sequenceDiagram
+    box rgb(230, 244, 255) 客户端
+    participant A as 浏览器
+    participant B as 移动端
+    end
+    box 服务端
+    participant C as 网关
+    participant D@{ "type" : "database" } as 数据库
+    end
+    rect rgb(255, 245, 230)
+    A->>C: 请求
+    C->>D: 查询
+    end
+    critical 建立连接
+        B->>C: 握手
+    option 超时
+        C-->>B: 重试
+    end
+    break 鉴权失败
+        C-->>A: 401
+    end
+    par 并行通知
+        C-)A: 推送
+    and
+        C-)B: 推送
+    end

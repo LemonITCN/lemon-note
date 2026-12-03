@@ -17,3 +17,5 @@ lemon-note-service/lemon-note
 *.dmg
 *.deb
 *.AppImage
+# gomobile 产物（lemon-note-mobile/scripts/build-mobilecore.sh）
+lemon-note-mobile/build/

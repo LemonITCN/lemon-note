@@ -1,0 +1,16 @@
+flowchart TB
+    start([开始]) --> pipeline
+    subgraph pipeline [构建流水线]
+        direction LR
+        lint[代码检查] --> test[单元测试] --> build[打包]
+    end
+    pipeline --> deploy
+    subgraph deploy [发布]
+        direction LR
+        canary[灰度] --> full[全量]
+    end
+    subgraph keep [跟随整体方向]
+        direction LR
+        k1[外部相连] --> k2[第二步]
+    end
+    full --> k1

@@ -1,0 +1,19 @@
+gitGraph LR:
+    commit id: "初始化"
+    commit id: "接入登录" tag: "v0.1"
+    branch develop order: 2
+    commit id: "新增编辑器"
+    branch feature/sync order: 3
+    switch feature/sync
+    commit id: "CRDT 同步"
+    commit id: "离线合并" type: HIGHLIGHT
+    checkout develop
+    commit id: "修复崩溃" type: REVERSE
+    merge feature/sync id: "合并同步" tag: "beta"
+    checkout main
+    branch hotfix order: 1
+    commit id: "紧急修复"
+    checkout main
+    merge hotfix
+    cherry-pick id: "新增编辑器"
+    merge develop id: "发布 1.0" tag: "v1.0" type: HIGHLIGHT
