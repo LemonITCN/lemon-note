@@ -161,6 +161,16 @@ func prepare(code string) ([]srcLine, string, []string) {
 		if t == "" || strings.HasPrefix(t, "%%") {
 			continue
 		}
+		// Markdown 字符串（"` … `"）可以跨行：反引号没配对时把后面的行接上（行号仍记第一行）
+		if strings.Count(t, "`")%2 == 1 && strings.Contains(t, "\"`") {
+			first := k
+			for k+1 < end && strings.Count(t, "`")%2 == 1 {
+				k++
+				t += "\n" + strings.TrimSpace(raw[k])
+			}
+			out = append(out, srcLine{no: first + 1, s: t})
+			continue
+		}
 		// 行尾的 %% 注释（不在引号里）
 		if i := commentIndex(t); i >= 0 {
 			t = strings.TrimSpace(t[:i])

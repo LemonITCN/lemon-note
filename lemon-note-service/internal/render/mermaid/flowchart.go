@@ -14,6 +14,7 @@ import (
 
 type fnode struct {
 	id, label string
+	md        bool // label 是 Markdown 字符串（保留了 * _ 标记）
 	shape     string // rect round stadium sub cyl circle dcircle diamond hexagon para paraAlt trap trapAlt flag
 	classes   []string
 	style     map[string]string
@@ -26,6 +27,7 @@ type flink struct {
 	head, tail string // 终点、起点的标记
 	length     int
 	label      string
+	md         bool
 }
 
 type fedge struct {
@@ -51,6 +53,8 @@ type flowchart struct {
 	linkSt   map[int]map[string]string
 	linkDef  map[string]string
 	autoID   int
+	edgeIDs  map[string]bool // 连线 ID（e1@-->），单独一行的 e1@{ … } 是给连线的，忽略
+	dirOf    map[string]string // 子图里写的 direction
 }
 
 func renderFlowchart(c *ctx, lines []srcLine) (*scene.Scene, *Error) {
@@ -187,8 +191,24 @@ func (f *flowchart) statement(s string, no int) *Error {
 		f.stack = f.stack[:len(f.stack)-1]
 		return nil
 	}
-	if _, ok := hasKeyword(s, "direction"); ok {
-		return nil // 子图里的方向：统一按整张图的方向布局
+	if rest, ok := hasKeyword(s, "direction"); ok {
+		// 子图里的方向：子图与外面没有连线时单独按它排（同 mermaid），否则跟随整张图
+		if cur := f.current(); cur != "" {
+			switch d := strings.ToUpper(strings.TrimSuffix(rest, ";")); d {
+			case "TB", "TD", "BT", "LR", "RL":
+				if d == "TD" {
+					d = "TB"
+				}
+				if f.dirOf == nil {
+					f.dirOf = map[string]string{}
+				}
+				f.dirOf[cur] = d
+			}
+		}
+		return nil
+	}
+	if i := strings.Index(s, "@{"); i > 0 && strings.HasSuffix(s, "}") && f.edgeIDs[strings.TrimSpace(s[:i])] {
+		return nil // 连线的属性（动画等）：忽略
 	}
 	if rest, ok := hasKeyword(s, "classDef"); ok {
 		names, body, _ := strings.Cut(rest, " ")
@@ -304,6 +324,7 @@ func (f *flowchart) chain(s string, no int) *Error {
 		if cur.eof() {
 			return nil
 		}
+		f.skipEdgeID(cur)
 		lk, ok := parseLink(cur)
 		if !ok {
 			return &Error{Line: no, Message: "无法识别：" + strings.TrimSpace(cur.s[cur.p:])}
@@ -314,7 +335,7 @@ func (f *flowchart) chain(s string, no int) *Error {
 			if end < 0 {
 				return &Error{Line: no, Message: "连线文字缺少结尾的 |"}
 			}
-			lk.label = cleanLabel(cur.s[cur.p+1 : cur.p+1+end])
+			lk.label, lk.md = labelOf(cur.s[cur.p+1 : cur.p+1+end])
 			cur.p += end + 2
 		}
 		right, err := f.nodeGroup(cur, no)
@@ -327,6 +348,29 @@ func (f *flowchart) chain(s string, no int) *Error {
 			}
 		}
 		left = right
+	}
+}
+
+// skipEdgeID 跳过连线前的 ID（A e1@--> B 里的 e1@），记下来供单独一行的 e1@{ … } 识别。
+func (f *flowchart) skipEdgeID(cur *cursor) {
+	i := cur.p
+	for i < len(cur.s) {
+		r, size := utf8.DecodeRuneInString(cur.s[i:])
+		if !isIDRune(r) && r != '-' {
+			break
+		}
+		i += size
+	}
+	if i == cur.p || i >= len(cur.s)-1 || cur.s[i] != '@' {
+		return
+	}
+	switch cur.s[i+1] {
+	case '-', '=', '.', '~', '<', 'o', 'x':
+		if f.edgeIDs == nil {
+			f.edgeIDs = map[string]bool{}
+		}
+		f.edgeIDs[cur.s[cur.p:i]] = true
+		cur.p = i + 1
 	}
 }
 
@@ -384,6 +428,22 @@ func (f *flowchart) nodeRef(cur *cursor, no int) (string, *Error) {
 		return "", &Error{Line: no, Message: "无法识别：" + strings.TrimSpace(cur.s[cur.p:])}
 	}
 	f.mention(id)
+	// 新写法：A@{ shape: rect, label: "文字" }
+	if body, n, ok := readBraces(cur.s[cur.p:]); ok {
+		cur.p += n
+		props := parseProps(body)
+		nd := f.node(id)
+		if v, ok := props["shape"]; ok {
+			if k, ok := shapeNames[strings.ToLower(unquote(v))]; ok {
+				nd.shape = k
+			} else {
+				nd.shape = "rect"
+			}
+		}
+		if v, ok := props["label"]; ok {
+			nd.label, nd.md = labelOf(v)
+		}
+	}
 	// 形状与文字
 	for _, so := range shapeOpen {
 		if !cur.has(so.open) {
@@ -450,7 +510,10 @@ func (f *flowchart) nodeRef(cur *cursor, no int) (string, *Error) {
 		cur.p += len(so.open) + consumed
 		n := f.node(id)
 		n.shape = kind
-		n.label = cleanLabel(label)
+		if so.kind != "slash" && so.kind != "bslash" && strings.HasPrefix(strings.TrimSpace(body), `"`) {
+			label = `"` + label + `"`
+		}
+		n.label, n.md = labelOf(label)
 		break
 	}
 	if cur.has(":::") {
@@ -469,6 +532,101 @@ func (f *flowchart) nodeRef(cur *cursor, no int) (string, *Error) {
 		}
 	}
 	return id, nil
+}
+
+// labelOf 把标签原文转成显示文字；Markdown 字符串里有强调标记时保留标记并返回 md = true。
+func labelOf(raw string) (string, bool) {
+	if t, ok := mdLabel(raw); ok && isMD(t) {
+		return t, true
+	}
+	return cleanLabel(raw), false
+}
+
+// 新写法 A@{ shape: …, label: … } 的形状名 → 已有形状（mermaid 11 的形状名与别名）。
+var shapeNames = map[string]string{
+	"rect": "rect", "rectangle": "rect", "proc": "rect", "process": "rect", "doc": "doc", "document": "doc", "docs": "doc", "documents": "doc",
+	"st-doc": "doc", "stacked-document": "doc", "tag-doc": "doc", "tagged-document": "doc", "lin-doc": "doc", "lined-document": "doc",
+	"rounded": "round", "event": "round", "stadium": "stadium", "terminal": "stadium", "pill": "stadium",
+	"subproc": "sub", "subprocess": "sub", "subroutine": "sub", "fr-rect": "sub", "framed-rectangle": "sub",
+	"cyl": "cyl", "cylinder": "cyl", "database": "cyl", "db": "cyl", "h-cyl": "cyl", "das": "cyl", "horizontal-cylinder": "cyl",
+	"lin-cyl": "cyl", "disk": "cyl", "lined-cylinder": "cyl",
+	"circle": "circle", "circ": "circle", "dbl-circ": "dcircle", "double-circle": "dcircle",
+	"diam": "diamond", "diamond": "diamond", "decision": "diamond", "question": "diamond",
+	"hex": "hexagon", "hexagon": "hexagon", "prepare": "hexagon",
+	"lean-r": "para", "lean-right": "para", "in-out": "para", "lean-l": "paraAlt", "lean-left": "paraAlt", "out-in": "paraAlt",
+	"trap-b": "trap", "trapezoid-bottom": "trap", "priority": "trap", "trapezoid": "trap",
+	"trap-t": "trapAlt", "trapezoid-top": "trapAlt", "manual": "trapAlt", "inv-trapezoid": "trapAlt",
+	"odd": "flag", "flag": "flag", "paper-tape": "flag",
+	"sm-circ": "start", "small-circle": "start", "start": "start", "f-circ": "start", "filled-circle": "start", "junction": "start",
+	"fr-circ": "stop", "framed-circle": "stop", "stop": "stop",
+	"tri": "tri", "triangle": "tri", "extract": "tri", "flip-tri": "flipTri", "flipped-triangle": "flipTri", "manual-file": "flipTri",
+	"fork": "fork", "join": "fork", "text": "text",
+	"notch-rect": "card", "card": "card", "notched-rectangle": "card",
+	"lin-rect": "sub", "lined-rectangle": "sub", "lined-process": "sub", "shaded-process": "sub", "div-rect": "sub", "div-proc": "sub",
+	"divided-rectangle": "sub", "divided-process": "sub", "win-pane": "sub", "window-pane": "sub", "internal-storage": "sub",
+	"bow-rect": "stadium", "bow-tie-rectangle": "stadium", "stored-data": "stadium",
+	"curv-trap": "round", "curved-trapezoid": "round", "display": "round", "delay": "stadium", "half-rounded-rectangle": "stadium",
+	"hourglass": "rect", "collate": "rect", "bolt": "rect", "com-link": "rect", "lightning-bolt": "rect",
+	"brace": "text", "brace-l": "text", "brace-r": "text", "braces": "text", "comment": "text",
+	"flag-shape": "flag", "notch-pent": "hexagon", "loop-limit": "hexagon", "cross-circ": "circle", "summary": "circle",
+	"sl-rect": "trapAlt", "sloped-rectangle": "trapAlt", "manual-input": "trapAlt",
+}
+
+// readBraces 读 @{ … } 的内容（引号里的 } 不算），返回内容与消耗的字节数（含 @{ 与 }）。
+func readBraces(s string) (string, int, bool) {
+	if !strings.HasPrefix(s, "@{") {
+		return "", 0, false
+	}
+	inQ := byte(0)
+	for i := 2; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case inQ != 0:
+			if ch == inQ {
+				inQ = 0
+			}
+		case ch == '"' || ch == '\'':
+			inQ = ch
+		case ch == '}':
+			return s[2:i], i + 1, true
+		}
+	}
+	return "", 0, false
+}
+
+// parseProps 解析 key: value, key: "value" 这样的属性表（逗号或换行分隔，引号里的不算）。
+func parseProps(s string) map[string]string {
+	out := map[string]string{}
+	var parts []string
+	inQ := byte(0)
+	start := 0
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case inQ != 0:
+			if ch == inQ {
+				inQ = 0
+			}
+		case ch == '"' || ch == '\'':
+			inQ = ch
+		case ch == ',' || ch == '\n':
+			parts = append(parts, s[start:i])
+			start = i + 1
+		}
+	}
+	parts = append(parts, s[start:])
+	for _, p := range parts {
+		k, v, ok := strings.Cut(p, ":")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'' {
+			v = `"` + v[1:len(v)-1] + `"`
+		}
+		out[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	return out
 }
 
 // readQuoted 读开头的 "…"：返回引号里的文字与剩下的部分。
@@ -556,7 +714,7 @@ func parseLink(cur *cursor) (flink, bool) {
 			cur.p = save
 			return lk, false
 		}
-		lk.label = cleanLabel(rest[:i])
+		lk.label, lk.md = labelOf(rest[:i])
 		cur.p += i
 		dots = count('.')
 		count('-')
@@ -580,7 +738,7 @@ func parseLink(cur *cursor) (flink, bool) {
 				cur.p = save
 				return lk, false
 			}
-			lk.label = cleanLabel(rest[:i])
+			lk.label, lk.md = labelOf(rest[:i])
 			cur.p += i
 			n = count(ch)
 			h = endHead()
@@ -661,51 +819,209 @@ func (c *ctx) nodeSize(kind string, tw, th float64) (float64, float64) {
 	case "cyl":
 		ry := math.Max(4, math.Min(10, w/2/(2.5+w/50)))
 		return w, h + 2*ry
+	case "doc":
+		return w, h + 10
+	case "start", "stop":
+		return 16, 16
+	case "fork":
+		return 70, 10
+	case "tri", "flipTri":
+		hh := th + 2*padY + 24
+		return math.Max(tw*2+20, hh*1.6), hh
+	case "card":
+		return w + 12, h
+	case "text":
+		return tw + 8, th + 8
 	}
 	return w, h
 }
 
 func (f *flowchart) render(c *ctx) *scene.Scene {
+	items, w, h := f.renderScope(c, "", f.dir)
+	return c.finish(items, w, h, nil)
+}
+
+// inScope 节点（或子图）id 是否在子图 scope 里（scope 为空 = 整张图）。
+func (f *flowchart) inScope(cl, scope string) bool {
+	if scope == "" {
+		return true
+	}
+	for p := cl; p != ""; p = f.clIdx[p].parent {
+		if p == scope {
+			return true
+		}
+		if f.clIdx[p] == nil {
+			return false
+		}
+	}
+	return false
+}
+
+// endpointCluster 连线端点所在的子图：节点取它的子图，子图取它自己。
+func (f *flowchart) endpointCluster(id string) (string, bool) {
+	if _, ok := f.clIdx[id]; ok {
+		return id, true
+	}
+	if n := f.nodes[id]; n != nil {
+		return n.cluster, false
+	}
+	return "", false
+}
+
+// isolated 子图 id 里的节点是否都不与子图外面的节点相连（连到子图本身的线不算）。
+func (f *flowchart) isolated(id string) bool {
+	for _, e := range f.edges {
+		ca, aCl := f.endpointCluster(e.from)
+		cb, bCl := f.endpointCluster(e.to)
+		ina := f.inScope(ca, id) && !(aCl && e.from == id)
+		inb := f.inScope(cb, id) && !(bCl && e.to == id)
+		if ina != inb {
+			return false
+		}
+	}
+	return true
+}
+
+// clusterStyle 子图框的样式：classDef / class / style 写在子图 id 上时生效。
+func (f *flowchart) clusterStyle(c *ctx, id string) style {
+	d := c.th.Diagram
+	st := style{fill: d.ClusterFill, stroke: d.ClusterStroke, color: d.ClusterText, sw: 1}
+	if n := f.nodes[id]; n != nil {
+		for _, cl := range n.classes {
+			if m, ok := f.classDef[cl]; ok {
+				st.apply(m)
+			}
+		}
+		if n.style != nil {
+			st.apply(n.style)
+		}
+	}
+	return st
+}
+
+const flowTitleSize = 13.0
+
+// renderScope 排版子图 scope 里的内容（scope 为空 = 整张图），方向 dir；返回元素（从 0,0 起）与尺寸。
+// 写了 direction 且与外面没有连线的子图先单独排好，在这一层当作一个大节点。
+func (f *flowchart) renderScope(c *ctx, scope, dir string) ([]scene.Item, float64, float64) {
 	th := c.th
 	d := th.Diagram
-	g := &layout.Graph{Dir: f.dir, NodeSep: 50, RankSep: 50, EdgeSep: 20, ClusterPad: 12}
+	// 单独排版的子图（取最外层）
+	collapsed := map[string]bool{}
+	inCollapsed := func(cl string) bool {
+		for p := cl; p != "" && p != scope; p = f.clIdx[p].parent {
+			if collapsed[p] {
+				return true
+			}
+			if f.clIdx[p] == nil {
+				break
+			}
+		}
+		return false
+	}
+	for _, cl := range f.clusters {
+		if cl.id == scope || !f.inScope(cl.id, scope) || f.dirOf[cl.id] == "" {
+			continue
+		}
+		if inCollapsed(cl.parent) || !f.isolated(cl.id) {
+			continue
+		}
+		collapsed[cl.id] = true
+	}
+	local := func(cl string) string { // 子图 id 在这一层布局里的名字（scope 本身 = 顶层）
+		if cl == scope {
+			return ""
+		}
+		return cl
+	}
+	g := &layout.Graph{Dir: dir, NodeSep: 50, RankSep: 50, EdgeSep: 20, ClusterPad: 12}
 	type nodeInfo struct {
 		n      *fnode
 		label  string
-		tw, th float64
+		md     *mdBlock
 		st     fstyled
 		w, h   float64
+		sub    []scene.Item // 单独排版的子图内容
+		subW   float64
+		subH   float64
+		titleH float64
+		kind   string
 	}
 	infos := map[string]*nodeInfo{}
+	var order []string
 	for _, id := range f.order {
 		n := f.nodes[id]
 		if _, isCl := f.clIdx[id]; isCl {
 			continue
 		}
+		if !f.inScope(n.cluster, scope) || inCollapsed(n.cluster) {
+			continue
+		}
 		st := f.nodeStyle(c, n)
 		font := scene.Font{Size: st.fontSize, Bold: st.bold}
-		label := c.wrapText(n.label, font, c.labelWrapW(font.Size))
-		tw, tht := c.textBox(label, font)
-		w, h := c.nodeSize(n.shape, tw, tht)
-		infos[id] = &nodeInfo{n: n, label: label, tw: tw, th: tht, st: st, w: w, h: h}
-		g.Nodes = append(g.Nodes, layout.Node{ID: id, W: w, H: h, Cluster: n.cluster})
+		in := &nodeInfo{n: n, st: st, kind: n.shape}
+		var tw, tht float64
+		if n.md {
+			in.md = c.layoutMD(n.label, st.fontSize, math.Min(200, c.labelWrapW(font.Size)))
+			tw, tht = in.md.w, in.md.h
+		} else {
+			in.label = c.wrapText(n.label, font, c.labelWrapW(font.Size))
+			tw, tht = c.textBox(in.label, font)
+		}
+		in.w, in.h = c.nodeSize(n.shape, tw, tht)
+		infos[id] = in
+		order = append(order, id)
+		g.Nodes = append(g.Nodes, layout.Node{ID: id, W: in.w, H: in.h, Cluster: local(n.cluster)})
 	}
 	clTitle := map[string]string{}
 	for _, cl := range f.clusters {
-		t := cl.title
-		tw, tht := c.textBox(t, scene.Font{Size: 13})
-		clTitle[cl.id] = t
-		g.Clusters = append(g.Clusters, layout.Cluster{ID: cl.id, Parent: cl.parent, LabelW: tw + 8, LabelH: tht + 6})
+		if cl.id == scope || !f.inScope(cl.id, scope) || inCollapsed(cl.parent) {
+			continue
+		}
+		tw, tht := c.textBox(cl.title, scene.Font{Size: flowTitleSize})
+		if collapsed[cl.id] {
+			items, sw, sh := f.renderScope(c, cl.id, f.dirOf[cl.id])
+			in := &nodeInfo{kind: "cluster", sub: items, subW: sw, subH: sh, titleH: tht + 8}
+			in.w = math.Max(sw+24, tw+24)
+			in.h = sh + in.titleH + 12 + 6
+			infos[cl.id] = in
+			order = append(order, cl.id)
+			g.Nodes = append(g.Nodes, layout.Node{ID: cl.id, W: in.w, H: in.h, Cluster: local(cl.parent)})
+			continue
+		}
+		clTitle[cl.id] = cl.title
+		g.Clusters = append(g.Clusters, layout.Cluster{ID: cl.id, Parent: local(cl.parent), LabelW: tw + 8, LabelH: tht + 6})
 	}
-	edgeLabel := make([]string, len(f.edges))
+	// 这一层的连线（两端都在 scope 里、且不是 scope 本身）
+	var eidx []int
+	edgeLabel := map[int]string{}
+	edgeMD := map[int]*mdBlock{}
 	for i, e := range f.edges {
+		ca, _ := f.endpointCluster(e.from)
+		cb, _ := f.endpointCluster(e.to)
+		if e.from == scope || e.to == scope || !f.inScope(ca, scope) || !f.inScope(cb, scope) {
+			continue
+		}
+		if scope != "" && (ca == scope && e.from == scope || cb == scope && e.to == scope) {
+			continue
+		}
+		if (inCollapsed(ca) && !collapsed[e.from]) || (inCollapsed(cb) && !collapsed[e.to]) {
+			continue
+		}
 		le := layout.Edge{From: e.from, To: e.to, MinLen: e.length}
 		if e.label != "" {
-			edgeLabel[i] = c.wrapText(e.label, scene.Font{Size: 12}, c.labelWrapW(12))
-			w, h := c.textBox(edgeLabel[i], scene.Font{Size: 12})
+			var w, h float64
+			if e.md {
+				edgeMD[i] = c.layoutMD(e.label, 12, math.Min(200, c.labelWrapW(12)))
+				w, h = edgeMD[i].w, edgeMD[i].h
+			} else {
+				edgeLabel[i] = c.wrapText(e.label, scene.Font{Size: 12}, c.labelWrapW(12))
+				w, h = c.textBox(edgeLabel[i], scene.Font{Size: 12})
+			}
 			le.LabelW, le.LabelH = w+8, h+4
 		}
 		g.Edges = append(g.Edges, le)
+		eidx = append(eidx, i)
 	}
 	res := layout.Layout(g)
 	if compactSpacing(g, res) {
@@ -714,23 +1030,28 @@ func (f *flowchart) render(c *ctx) *scene.Scene {
 	b := scene.New(0, 0, "")
 	eb := scene.New(0, 0, "") // 连线先排在这里，子图标题要避开它们
 	var paths [][]scene.Seg
-	// 连线
 	shapes := map[string]*shape{}
 	for id, in := range infos {
 		rc, ok := res.Nodes[id]
 		if !ok {
 			continue
 		}
-		shapes[id] = &shape{kind: in.n.shape, cx: rc.CX(), cy: rc.CY(), w: in.w, h: in.h}
+		k := in.kind
+		if k == "cluster" {
+			k = "rect"
+		}
+		shapes[id] = &shape{kind: k, cx: rc.CX(), cy: rc.CY(), w: in.w, h: in.h}
 	}
 	type lbl struct {
 		x, y float64
 		s    string
+		md   *mdBlock
 		col  string
 	}
 	var labels []lbl
-	for i, e := range f.edges {
-		r := res.Edges[i]
+	for k, i := range eidx {
+		e := f.edges[i]
+		r := res.Edges[k]
 		if len(r.Points) < 2 || e.line == "invis" {
 			continue
 		}
@@ -743,11 +1064,11 @@ func (f *flowchart) render(c *ctx) *scene.Scene {
 			sw = 3.5
 		}
 		lst := map[string]string{}
-		for k, v := range f.linkDef {
-			lst[k] = v
+		for k2, v := range f.linkDef {
+			lst[k2] = v
 		}
-		for k, v := range f.linkSt[i] {
-			lst[k] = v
+		for k2, v := range f.linkSt[i] {
+			lst[k2] = v
 		}
 		stc := style{stroke: col, sw: sw, dash: dash, color: d.EdgeText}
 		stc.apply(lst)
@@ -784,9 +1105,9 @@ func (f *flowchart) render(c *ctx) *scene.Scene {
 		if e.tail != "" {
 			drawHead(eb, e.tail, tipStart, fromStart, col, th.Bg, sw)
 		}
-		if r.HasLabel && edgeLabel[i] != "" {
+		if r.HasLabel && (edgeLabel[i] != "" || edgeMD[i] != nil) {
 			p := nearestOnPath(pd, r.Label)
-			labels = append(labels, lbl{p[0], p[1], edgeLabel[i], stc.color})
+			labels = append(labels, lbl{p[0], p[1], edgeLabel[i], edgeMD[i], stc.color})
 		}
 	}
 	// 子图（外层先画），标题避开穿过的连线
@@ -797,42 +1118,83 @@ func (f *flowchart) render(c *ctx) *scene.Scene {
 		}
 		return n
 	}
-	cls := append([]*fcluster(nil), f.clusters...)
+	var cls []*fcluster
+	for _, cl := range f.clusters {
+		if _, ok := clTitle[cl.id]; ok {
+			cls = append(cls, cl)
+		}
+	}
 	sortStable(len(cls), func(i, j int) bool { return depth(cls[i].id) < depth(cls[j].id) }, func(i, j int) { cls[i], cls[j] = cls[j], cls[i] })
 	var late []*scene.Text // 躲不开连线的标题：画在连线上面
+	lateBg := map[*scene.Text]string{}
 	for _, cl := range cls {
 		rc, ok := res.Clusters[cl.id]
 		if !ok {
 			continue
 		}
-		b.Add(&scene.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: rc.H, R: 4, Fill: d.ClusterFill, Stroke: d.ClusterStroke, SW: 1})
-		tw, tht := c.textBox(clTitle[cl.id], scene.Font{Size: 13})
+		cs := f.clusterStyle(c, cl.id)
+		b.Add(&scene.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: rc.H, R: 4, Fill: cs.fill, Stroke: cs.stroke, SW: math.Max(cs.sw, 0.5), Dash: cs.dash})
+		tw, tht := c.textBox(clTitle[cl.id], scene.Font{Size: flowTitleSize})
 		tx, anchor, free := titleSpot(rc, tht+8, math.Min(tw, rc.W-16), paths)
-		t := &scene.Text{X: tx, Y: rc.Y + 6, S: clTitle[cl.id], Size: 13, Color: d.ClusterText, Anchor: anchor, Baseline: "top", MaxW: rc.W - 16}
+		t := &scene.Text{X: tx, Y: rc.Y + 6, S: clTitle[cl.id], Size: flowTitleSize, Color: cs.color, Anchor: anchor, Baseline: "top", MaxW: rc.W - 16}
 		if free {
 			b.Add(t)
 		} else {
 			late = append(late, t)
+			lateBg[t] = cs.fill
 		}
+	}
+	// 单独排版的子图：框、标题与内容（在连线下面）
+	for _, id := range order {
+		in := infos[id]
+		sh := shapes[id]
+		if in == nil || sh == nil || in.kind != "cluster" {
+			continue
+		}
+		cs := f.clusterStyle(c, id)
+		x0, y0 := sh.cx-sh.w/2, sh.cy-sh.h/2
+		b.Add(&scene.Rect{X: x0, Y: y0, W: sh.w, H: sh.h, R: 4, Fill: cs.fill, Stroke: cs.stroke, SW: math.Max(cs.sw, 0.5), Dash: cs.dash})
+		b.Add(&scene.Text{X: sh.cx, Y: y0 + 6, S: f.clIdx[id].title, Size: flowTitleSize, Color: cs.color, Anchor: "middle", Baseline: "top", MaxW: sh.w - 16})
+		b.Add(&scene.Group{Items: in.sub, TX: sh.cx - in.subW/2, TY: y0 + in.titleH + 6})
 	}
 	b.Add(eb.Items...)
 	for _, t := range late {
-		c.haloText(b, t, d.ClusterFill)
+		c.haloText(b, t, lateBg[t])
 	}
 	for _, l := range labels {
+		if l.md != nil {
+			b.Add(&scene.Rect{X: l.x - l.md.w/2 - 3, Y: l.y - l.md.h/2 - 1, W: l.md.w + 6, H: l.md.h + 2, R: 2, Fill: d.EdgeLabelBg})
+			c.drawMD(b, l.md, l.x, l.y, l.col)
+			continue
+		}
 		c.labelBox(b, l.x, l.y, l.s, 12, l.col, d.EdgeLabelBg)
 	}
 	// 节点
-	for _, id := range f.order {
+	for _, id := range order {
 		in := infos[id]
 		sh := shapes[id]
-		if in == nil || sh == nil {
+		if in == nil || sh == nil || in.kind == "cluster" {
 			continue
 		}
 		drawNode(b, sh, in.st)
-		b.Add(&scene.Text{X: sh.cx, Y: sh.cy, S: in.label, Size: in.st.fontSize, Color: in.st.color, Anchor: "middle", Baseline: "middle", Weight: boolWeight(in.st.bold)})
+		ty := sh.cy
+		switch sh.kind {
+		case "tri":
+			ty = sh.cy + sh.h/6
+		case "flipTri":
+			ty = sh.cy - sh.h/6
+		case "doc":
+			ty = sh.cy - 3
+		case "start", "stop", "fork":
+			continue
+		}
+		if in.md != nil {
+			c.drawMD(b, in.md, sh.cx, ty, in.st.color)
+			continue
+		}
+		b.Add(&scene.Text{X: sh.cx, Y: ty, S: in.label, Size: in.st.fontSize, Color: in.st.color, Anchor: "middle", Baseline: "middle", Weight: boolWeight(in.st.bold)})
 	}
-	return c.finish(b.Items, res.W, res.H, b.Tips)
+	return b.Items, res.W, res.H
 }
 
 func boolWeight(b bool) int {
@@ -859,6 +1221,23 @@ func drawNode(b *scene.Scene, sh *shape, st fstyled) {
 	case "dcircle":
 		b.Add(&scene.Circle{CX: sh.cx, CY: sh.cy, R: sh.w / 2, Fill: fill, Stroke: stroke, SW: sw})
 		b.Add(&scene.Circle{CX: sh.cx, CY: sh.cy, R: sh.w/2 - 5, Fill: fill, Stroke: stroke, SW: sw})
+	case "start":
+		b.Add(&scene.Circle{CX: sh.cx, CY: sh.cy, R: sh.w / 2, Fill: stroke, Stroke: stroke, SW: sw})
+	case "stop":
+		b.Add(&scene.Circle{CX: sh.cx, CY: sh.cy, R: sh.w / 2, Fill: fill, Stroke: stroke, SW: sw})
+		b.Add(&scene.Circle{CX: sh.cx, CY: sh.cy, R: sh.w/2 - 3.5, Fill: stroke})
+	case "fork":
+		b.Add(&scene.Rect{X: x0, Y: y0, W: sh.w, H: sh.h, R: 2, Fill: stroke})
+	case "text":
+		// 纯文字：不画框
+	case "doc":
+		// 文档：底边是一道波浪
+		wv := 8.0
+		yb := y0 + sh.h - wv
+		p := scene.P().M(x0, y0).L(x0+sh.w, y0).L(x0+sh.w, yb).
+			C(x0+sh.w*0.75, yb-wv*1.2, x0+sh.w*0.55, yb-wv*1.2, x0+sh.w/2, yb).
+			C(x0+sh.w*0.45, yb+wv*1.2, x0+sh.w*0.25, yb+wv*1.2, x0, yb).Z()
+		b.Add(&scene.Path{D: p.D, Fill: fill, Stroke: stroke, SW: sw, Dash: dash})
 	case "sub":
 		b.Add(&scene.Rect{X: x0, Y: y0, W: sh.w, H: sh.h, Fill: fill, Stroke: stroke, SW: sw, Dash: dash})
 		b.Add(&scene.Line{X1: x0 + 8, Y1: y0, X2: x0 + 8, Y2: y0 + sh.h, Stroke: stroke, SW: sw})

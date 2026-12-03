@@ -162,13 +162,20 @@ func (s shape) polygon() []pt {
 	case "flag":
 		k := s.h / 3
 		return []pt{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0 + k, s.cy}}
+	case "tri":
+		return []pt{{s.cx, y0}, {x1, y1}, {x0, y1}}
+	case "flipTri":
+		return []pt{{x0, y0}, {x1, y0}, {s.cx, y1}}
+	case "card":
+		k := math.Min(12, s.h/3)
+		return []pt{{x0 + k, y0}, {x1, y0}, {x1, y1}, {x0, y1}, {x0, y0 + k}}
 	}
 	return nil
 }
 
 func (s shape) contains(p pt) bool {
 	switch s.kind {
-	case "circle", "dcircle", "point", "end":
+	case "circle", "dcircle", "point", "end", "start", "stop":
 		return math.Hypot(p[0]-s.cx, p[1]-s.cy) <= s.w/2+0.01
 	}
 	return math.Abs(p[0]-s.cx) <= s.w/2+0.01 && math.Abs(p[1]-s.cy) <= s.h/2+0.01
@@ -181,7 +188,7 @@ func (s shape) boundary(p pt) pt {
 		return pt{s.cx, s.cy}
 	}
 	switch s.kind {
-	case "circle", "dcircle", "point", "end":
+	case "circle", "dcircle", "point", "end", "start", "stop":
 		r := s.w / 2
 		d := math.Hypot(dx, dy)
 		return pt{s.cx + dx/d*r, s.cy + dy/d*r}
