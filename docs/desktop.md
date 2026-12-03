@@ -489,15 +489,21 @@ Change：
   - **文本型属性**：codeBlock 正文、mermaid / graphviz 的 `code`、mathBlock 的 `latex` 都是序列文本（字符级合并）。
   - **结构型数据**：白板 `data` 按元素 id 存 LWW（以 Excalidraw 的 `version`、`versionNonce` 为序，再以 HLC 兜底），`appState` 逐键 LWW，`files` 按 id 合并；思维导图 `data` 按节点 id 存 `{parent, position(分数索引), text, style, note, collapsed}` 逐字段 LWW，物化时组树（父节点被删则子节点挂到根下，不丢）；chart `data` 整体 LWW；其他原子块属性逐键 LWW。
 - 每个元素、格式操作、寄存器写入都带服务器序号 `s`（到达服务器时分配，客户端未上传的为 0），用于 §9.7 的「物化到某个时刻」。删除记录 `del_s`。
+- 实现说明（模块 A 的决定，细节见 `internal/crdt/FORMAT.md`）：
+  - **path 改为父指针**：标记的 `path` 只存直接父容器（长度 0 或 1），容器表每项增加 `p`（它自己的父容器）。存完整祖先数组时，两人并发缩进相邻两项会把嵌套拆散（后一项的数组里还是前一项的旧位置）；父指针下缩进只改被缩进那一项的父指针，子项跟着走。容器父指针成环时，环里最后改父指针的那个挂到根。
+  - 一次本地编辑的全部寄存器写入共用一个写入 id；文本类叶子之间、原子叶子同类型之间在差异里视为同一个标记（转换类型只改寄存器，不删插标记）。
+  - 白板元素同 `version` 时 `versionNonce` 大者胜；新内容里不见了的元素写一份 `isDeleted: true`、`version + 1` 的副本（物化时不输出已删除元素），所以别人以更高版本修改的元素会复活。思维导图节点的删除标记只有晚于该节点其他字段的写入才生效（修改胜）。
+  - 已知的 RGA 固有现象：一人在叶子末尾打字、另一人同时在同一位置回车拆出新叶子并继续输入时，若前者 id 较小，他的字会排到新叶子末尾。不丢字，结果确定。
 
 ### 10.2 物化
 
 - `Materialize(doc) → ProseMirror JSON`（spec §5.2 的节点）：按序列顺序遍历标记与字符，按 `path` 把文本块放进容器，按容器表补全容器属性，最后做**确定性规范化**：listItem 第一个子节点必须是 paragraph（缺则补空段落）；表格每行补齐单元格；空容器删除；根是文本块时只取第一个标记的内容，其余标记的文字并进来（防止并发拆分造成的结构错误）……规则要穷举并有测试。任何输入都必须得到合法文档，**任何字符都不能在物化时被丢掉**。
 - `MaterializeAt(doc, s)`：只看 `s` 及以前的元素与操作（删除也只认 `del_s ≤ s` 的），给 §9.7 用。
+- 规范化规则穷举为 R1–R23（`internal/crdt/FORMAT.md` §3，每条都有测试）。其中「根是原子块却出现了字」（例如一人把空段落换成图片、另一人同时在里面打字）无法在一个节点里同时保留两者，规则是**根退化为两栏 columns**：第一栏放原根节点，第二栏放其余内容（columns 至少两栏是网页版 schema 的要求）。表格单元格按网页版 TipTap 实际的 `block+` 处理（不强制只放段落）。
 
 ### 10.3 本地编辑
 
-- `ApplyText(doc, leafPath, from, to, text, marks)`：在第 N 个文本块的 UTF-16 偏移区间做替换（核心收到原生界面细粒度输入时用，最能保留意图）。
+- `ApplyText(doc, leafPath, from, to, text, marks)`：在第 N 个文本块的 UTF-16 偏移区间做替换（核心收到原生界面细粒度输入时用，最能保留意图）。Go 接口拆成 `ApplyText`（新字格式按锚点扩展规则）与 `ApplyTextMarks`（显式给出新字格式），叶子用 §10.6 的叶子编号。
 - `ApplyJSON(doc, newPM)`：把整块新内容与当前物化结果展平成元素签名序列做 Myers 差异，生成插入、删除、格式、寄存器、容器操作（用于编辑命令、粘贴、智能体与网页版的整块提交）。差异必须是最小的：只改了一个字就只产生一个插入。
 - 每次本地编辑产生一个增量（新元素、新删除、新格式、新寄存器值），用于推送与 WebSocket 直推。
 
@@ -506,6 +512,7 @@ Change：
 - `Merge(a, b)`、`ApplyDelta(doc, delta)` 幂等、可交换。编码：紧凑二进制（变长整数、字符串表、连续字符合并为段），外层 zstd，存 `blocks.crdt`（base64 TEXT）。增量同格式。
 - 块里没有 `crdt` 的旧数据：第一次被编辑时由服务器（或核心）从 `data` 生成初始 CRDT（所有元素归属副本 `0000000000`、`s = 1`）。生成规则确定性，不同节点各自生成的结果完全一致（这样离线的两端都从旧数据起步也能合并）。
 - 墓碑回收：块里墓碑超过 2 万且最早的删除已超过 90 天时，服务器重新生成该块的 CRDT（新纪元），客户端拉到纪元变化时用「物化 → 差异」把本地未推的改动迁移到新纪元上。
+- 实现说明：初始 CRDT 的服务器序号为 1；`Compact` 的新纪元所有内容序号为原文档的 `MaxSeq`，确定性生成。文档与增量头部带「纪元 + 起源指纹」（FromPM / Compact 生成时对内容取指纹），两端各自 FromPM 的数据不同、或纪元不同时 `ApplyDelta` 返回 `ErrEpoch` 而不是把错位的增量合进去；这时以服务器的整份 CRDT 为准，用 `Rebase`（以本地已同步部分为共同基准，在临时 CRDT 里三方合并后对新纪元做一次 ApplyJSON）迁移本地改动。客户端新建的块用 `New()` + `ApplyJSON`（增量可推送），不用 FromPM。`Stats.MinDelSeq` 给出最早删除的序号，服务器据 `sync_log` 换算时间判断 90 天。
 
 ### 10.5 测试要求
 
@@ -513,6 +520,51 @@ Change：
 - 意图测试向量（`internal/crdt/testdata/*.json`）：并发在同一位置输入、一方删除段落另一方在里面打字（打的字保留）、一方加粗另一方在末尾输入、列表并发缩进、表格并发加行等，各给出确定的期望结果。
 - 差异最小性测试：随机编辑后 `ApplyJSON` 产生的元素数量 = 真实插入字数。
 - 性能：1 万字的块，单次本地按键 < 0.2 ms；合并 1000 个增量 < 50 ms；编码后大小不超过物化 JSON 的 3 倍（不含墓碑时）。
+
+### 10.6 Go 接口（`internal/crdt`）
+
+```go
+type ReplicaID string                     // 10 位小写 base32；GenesisReplica = "0000000000"
+func NewReplicaID() ReplicaID
+type Clock struct{ Lamport uint64 }       // 文档内 lamport，Doc 自己维护
+type Delta []byte                         // 编码后的增量；len == 0 表示没有变化
+type Anchor struct{ Elem string `json:"e"`; After bool `json:"a,omitempty"` } // 元素 id "<lamport>.<副本>" + 侧
+type Stats struct{ Elements, Visible, Tombstones, Formats, Registers, Pending, Bytes int; MinDelSeq, MaxSeq, Epoch uint64 }
+var ErrEpoch error                        // 增量与文档纪元 / 起源不一致
+
+func New() *Doc                                           // 空文档（新建块用：New + ApplyJSON，增量可推送）
+func FromPM(pm json.RawMessage) (*Doc, error)             // 旧数据确定性生成（§10.4），全部 s = 1
+func Decode(b []byte) (*Doc, error)                       // 也接受 DeltaSince(0) 的输出
+func (d *Doc) Encode() []byte
+func (d *Doc) Materialize() (json.RawMessage, error)
+func (d *Doc) MaterializeAt(s uint64) (json.RawMessage, error)
+func (d *Doc) ApplyJSON(rep ReplicaID, pm json.RawMessage) (Delta, error)
+func (d *Doc) ApplyJSONAt(rep ReplicaID, base uint64, pm json.RawMessage) (Delta, error) // §9.7 三方合并
+func (d *Doc) ApplyText(rep ReplicaID, leaf, from, to int, text string) (Delta, error)
+func (d *Doc) ApplyTextMarks(rep ReplicaID, leaf, from, to int, text string, marks json.RawMessage) (Delta, error)
+func (d *Doc) ApplyDelta(delta Delta) error               // 幂等、可交换
+func (d *Doc) Merge(o *Doc) error
+func (d *Doc) DeltaSince(s uint64) Delta                  // s 之后（含未编号）的全部内容；s = 0 全部
+func (d *Doc) PendingDelta() Delta                        // 未编号的全部内容
+func (d *Doc) AssignSeq(next func() uint64)               // 每次最多调用一次 next，同批共用一个序号
+func (d *Doc) MaxSeq() uint64
+func (d *Doc) Clock() Clock
+func (d *Doc) Epoch() uint64
+func (d *Doc) Genesis() uint64                            // 起源指纹，只有指纹相同的文档之间能交换增量
+func (d *Doc) AnchorAt(leaf, offset int) Anchor
+func (d *Doc) Resolve(a Anchor) (leaf, offset int)        // 元素未到达时 (-1, -1)
+func (d *Doc) Stats() Stats
+func (d *Doc) Clone() *Doc
+func Compact(d *Doc) (*Doc, error)                        // 新纪元，确定性
+func Rebase(old, fresh *Doc, rep ReplicaID) (Delta, error) // 纪元变化时迁移本地未推改动
+func TextLeaves(pm json.RawMessage) ([][]int, error)      // §10.3 叶子编号对应的子节点路径
+```
+
+- Doc 不是并发安全的，调用方加锁。
+- **叶子编号**（ApplyText、AnchorAt、editcore 的 Selection.leaf 共用）：物化结果里 paragraph、heading、toggleTitle、codeBlock（以及内容是行内节点的未知类型）按文档顺序编号；根本身是文本块时它就是 0 号。mermaid / graphviz / mathBlock 的文本属性不计入。行内节点（mention、mathInline、hardBreak）各占 1 个 UTF-16 单位。
+- `AssignSeq` 每批只调用一次 `next()`，同一批（一次推送）的全部内容共用一个序号；网页版的 `base_seq` 用块的 `MaxSeq()`。`DeltaSince(s)` 也包含尚未编号的内容。
+- 性能实测（Apple M2 Max）见模块 A 汇报；编码格式见 `internal/crdt/FORMAT.md` §2。
+- **新建块**用 `New()` 再 `ApplyJSON`（得到可推送的增量）；**旧数据**（没有 crdt 列）两端各自 `FromPM(data)`，起源指纹相同才能交换增量，不同则 ApplyDelta 返回 ErrEpoch，此时以服务器的整份 CRDT 为准再用 Rebase 迁移本地改动。
 
 ## 11. 编辑语义（`internal/editcore`，核心提供，三端共用）
 

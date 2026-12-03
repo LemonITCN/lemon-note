@@ -1,0 +1,70 @@
+{
+ "name": "加评论与在末尾输入",
+ "desc": "评论不扩展。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "note it"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "note ",
+     {
+      "type": "text",
+      "text": "it",
+      "marks": [
+       {
+        "type": "comment",
+        "attrs": {
+         "threadId": "t1"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    7,
+    7,
+    "s"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "note ",
+   {
+    "type": "text",
+    "text": "it",
+    "marks": [
+     {
+      "type": "comment",
+      "attrs": {
+       "threadId": "t1"
+      }
+     }
+    ]
+   },
+   "s"
+  ]
+ }
+}

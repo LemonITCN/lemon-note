@@ -1,0 +1,46 @@
+{
+ "name": "删除换行与紧跟着输入",
+ "desc": "删掉软换行，另一方在换行后打的字接上。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "a",
+   {
+    "type": "hardBreak"
+   },
+   "b"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    1,
+    2,
+    ""
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    2,
+    2,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "aXb"
+  ]
+ }
+}
