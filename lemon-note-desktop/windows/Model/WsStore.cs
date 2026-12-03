@@ -423,26 +423,28 @@ internal sealed class WsStore : IDisposable
         public void Dispose() { a?.Invoke(); a = null; }
     }
 
-    /// <summary>订阅频道（网页版 realtime.subscribe('page:'+id)，§14.9 约定 ws.sub / ws.unsub）；引用计数，最后一个退订才真退</summary>
+    /// <summary>订阅频道（网页版 realtime.subscribe('page:'+id)）；核心统一用 page.open / page.close {ws, page}（§4.2）；引用计数，最后一个退订才真退</summary>
     public IDisposable Subscribe(string channel)
     {
         channels.TryGetValue(channel, out var n);
         channels[channel] = n + 1;
-        if (n == 0) Core.Fire("ws.sub", Json.O("ws", Ws, "channel", channel));
+        if (n == 0) Core.Fire("page.open", Json.O("ws", Ws, "page", PageOfChannel(channel)));
         return new Unsub(() =>
         {
             if (!channels.TryGetValue(channel, out var c)) return;
             if (c <= 1)
             {
                 channels.Remove(channel);
-                if (!disposed) Core.Fire("ws.unsub", Json.O("ws", Ws, "channel", channel));
+                if (!disposed) Core.Fire("page.close", Json.O("ws", Ws, "page", PageOfChannel(channel)));
             }
             else channels[channel] = c - 1;
         });
     }
 
     /// <summary>经实时连接发消息（presence 等，网页版 realtime.send）</summary>
-    public void Send(string type, JObj data) => Core.Fire("ws.send", Json.O("ws", Ws, "msg", Json.O("type", type, "data", data)));
+    public void Send(string type, JObj data) => Core.Fire("ws.send", Json.O("ws", Ws, "type", type, "data", data));
+
+    private static string PageOfChannel(string channel) => channel.StartsWith("page:", StringComparison.Ordinal) ? channel.Substring(5) : channel;
 
     public void OnMessage(JObj msg)
     {
@@ -505,7 +507,7 @@ internal sealed class WsStore : IDisposable
         disposed = true;
         foreach (var l in handlers.Values) ResourceCounter.Remove("event", l.Count);
         handlers.Clear();
-        foreach (var ch in channels.Keys) Core.Fire("ws.unsub", Json.O("ws", Ws, "channel", ch));
+        foreach (var ch in channels.Keys) Core.Fire("page.close", Json.O("ws", Ws, "page", PageOfChannel(ch)));
         channels.Clear();
         Pages.Clear();
         Files.Clear();

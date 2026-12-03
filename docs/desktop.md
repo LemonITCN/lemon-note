@@ -1047,7 +1047,7 @@ Selection（偏移一律 UTF-16）：
 - 托盘：关闭行为选「最小化到通知区域」时关窗只隐藏，第一次弹气泡说明；托盘菜单：打开、今天的日记、快速切换、同步状态、退出。任务栏跳转列表：最近仓库（`--open-vault`）与最近页面（`--open-page <ws> <page>`），资源管理器传来的文件夹 / .md 路径直接打开。
 
 与核心的约定（界面侧）
-- 实时消息：打开页面 `ws.sub {ws, channel: "page:<id>"}`（引用计数，最后一个视图关闭才 `ws.unsub`）；发消息 `ws.send {ws, msg: {type, data}}`（`presence`、`client_tool_result`）。
+- 实时消息：打开页面 `page.open {ws, page}`（引用计数，同一页最后一个视图关闭才 `page.close`）；发消息 `ws.send {ws, type, data}`（`presence`、`client_tool_result`）。
 - 导出用 `api.save {ws, path, query, to, name}`；保存对话框已确认覆盖时先删旧文件，免得核心另存为「 (2)」。
 - 智能体运行事件用 `agent.watch {ws, run_id, after}`，事件经 `ws.event` 的 `run_event` 到达，`watch_end` 后运行还没结束就按最后的 `seq` 重新订阅；核心没有这个方法时每秒拉一次会话。
 - 登录按 `server.login` 返回的 `stage` 走：`totp` → `server.mfa`；`totp_setup` → `server.totp_setup` 取密钥与二维码（核心编好的 `qr` 原生绘制）→ `server.totp_confirm`，完成后显示恢复码；`device_name` 传计算机名。
