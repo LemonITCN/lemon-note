@@ -66,20 +66,37 @@ func Render(req Request, th *theme.Theme) Result {
 	if len(req.Latex) > maxInput {
 		return errorResult(req.Latex, size, th, &Error{Pos: maxInput, Message: "公式太长"})
 	}
-	root, err := typeset(req.Latex, req.Display, time.Now().Add(timeout))
+	root, tag, err := typeset(req.Latex, req.Display, time.Now().Add(timeout))
 	if err != nil {
 		return errorResult(req.Latex, size, th, err)
 	}
 	l := &layouter{m: th.M, size: size, color: color, danger: th.Danger, glyphs: map[string][]scene.Seg{}, display: req.Display}
 	w := l.width(root, 1)
-	l.place(root, 0, root.height, 1, alignLeft, math.NaN(), "")
-	return finish(l, w, root.height, root.depth)
+	h, d := root.height, root.depth
+	if tag != nil {
+		h, d = math.Max(h, tag.height), math.Max(d, tag.depth)
+	}
+	l.place(root, 0, h, 1, alignLeft, math.NaN(), "")
+	if tag != nil {
+		// 公式编号（\tag）：KaTeX 网页版绝对定位到行的最右端；这里排在公式右边、隔 tagGap，
+		// 包成 ID 为 "tag" 的组，界面要贴右边时可以按组单独平移
+		start := len(l.items)
+		tw := l.width(tag, 1)
+		l.place(tag, w+tagGap, h, 1, alignLeft, math.NaN(), "")
+		g := &scene.Group{Base: scene.Base{ID: "tag"}, Items: append([]scene.Item(nil), l.items[start:]...)}
+		l.items = append(l.items[:start], g)
+		w += tagGap + tw
+	}
+	return finish(l, w, h, d)
 }
+
+// tagGap 是公式与编号之间的距离（em）。
+const tagGap = 2.0
 
 // typeset 解析并构建排版树（katex-html 节点）。解析错误、资源超限与意外的内部错误都变成 *Error。
 var deadlineNone time.Time
 
-func typeset(src string, display bool, deadline time.Time) (root *dnode, err *Error) {
+func typeset(src string, display bool, deadline time.Time) (root, tag *dnode, err *Error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if pe, ok := r.(*parseError); ok {
@@ -92,12 +109,24 @@ func typeset(src string, display bool, deadline time.Time) (root *dnode, err *Er
 	p := newParser(src, display)
 	p.deadline = deadline
 	tree := p.parse()
+	var tagTree []*pnode
+	if p.gullet.macros.get("\\df@tag") != nil {
+		if !display {
+			fail(0, "\\tag 只能用在块级公式里")
+		}
+		tagTree = p.subparse([]token{{text: "\\df@tag"}})
+	}
 	style := styleText
 	if display {
 		style = styleDisplay
 	}
 	b := &builder{deadline: deadline}
-	return b.buildHTML(tree, newOptions(style)), nil
+	o := newOptions(style)
+	root = b.buildHTML(tree, o)
+	if tagTree != nil {
+		tag = makeSpan([]string{"tag"}, b.buildExpression(tagTree, o, groupTrue, [2]string{}), o)
+	}
+	return root, tag, nil
 }
 
 // finish 把摆好的元素装进场景：外框取 KaTeX 盒子与墨迹的并集，整体平移到左上角为原点。

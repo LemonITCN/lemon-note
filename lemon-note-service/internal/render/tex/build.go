@@ -603,7 +603,11 @@ func (b *builder) buildGenfrac(g *pnode, o *options) *dnode {
 	var rule *dnode
 	var ruleWidth, ruleSpacing float64
 	if g.hasBarLine {
-		rule = makeLineSpan("frac-line", o, 0)
+		th := 0.0
+		if g.barSize != nil {
+			th = calculateSize(*g.barSize, o)
+		}
+		rule = makeLineSpan("frac-line", o, th)
 		ruleWidth = rule.height
 		ruleSpacing = rule.height
 	} else {

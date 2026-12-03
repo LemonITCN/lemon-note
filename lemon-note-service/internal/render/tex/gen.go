@@ -63,6 +63,12 @@ func main() {
 		}
 	}
 	src.WriteString("}\n\n")
+	src.WriteString("// advanceRows 是 TTF 里的前进宽度与度量表宽度不一致的字形：字体编号、码点、前进宽度（em）。\n" +
+		"// 浏览器排 KaTeX 的 HTML 时按字体文件的前进宽度摆字（例如 Size2 的 ∬ ∭ 比度量表宽得多），摆放时以此为准。\nvar advanceRows = []advanceRow{\n")
+	for _, a := range readAdvances(fonts, metrics) {
+		fmt.Fprintf(&src, "{%d, %d, %s},\n", a.font, a.cp, fnum(a.adv))
+	}
+	src.WriteString("}\n\n")
 	src.WriteString("// symbolRows 是符号表：模式（0 数学 1 文本）、名字、字体（main / ams）、类别、替换字符。\nvar symbolRows = []symbolRow{\n")
 	for _, s := range syms {
 		fmt.Fprintf(&src, "{%d, %q, %q, %q, %q},\n", s.mode, s.name, s.font, s.group, s.replace)
@@ -468,6 +474,49 @@ func encodeGlyphs(fonts []string, metrics map[string]map[int][5]float64) []byte 
 	w.Write(raw.Bytes())
 	w.Close()
 	return out.Bytes()
+}
+
+type advance struct {
+	font int
+	cp   int
+	adv  float64
+}
+
+// readAdvances 找出 TTF 前进宽度与度量表宽度相差超过千分之 0.5 em 的字形。
+func readAdvances(fonts []string, metrics map[string]map[int][5]float64) []advance {
+	var out []advance
+	var buf sfnt.Buffer
+	for fi, name := range fonts {
+		data, err := os.ReadFile(filepath.Join(*katexDir, "dist", "fonts", "KaTeX_"+name+".ttf"))
+		if err != nil {
+			fail(err)
+		}
+		f, err := sfnt.Parse(data)
+		if err != nil {
+			fail(err)
+		}
+		upm := int(f.UnitsPerEm())
+		cps := make([]int, 0, len(metrics[name]))
+		for cp := range metrics[name] {
+			cps = append(cps, cp)
+		}
+		sort.Ints(cps)
+		for _, cp := range cps {
+			gi, err := f.GlyphIndex(&buf, rune(cp))
+			if err != nil || gi == 0 {
+				continue
+			}
+			adv, err := f.GlyphAdvance(&buf, gi, fixed.I(upm), 0)
+			if err != nil {
+				continue
+			}
+			a := float64(adv) / 64 / float64(upm)
+			if d := a - metrics[name][cp][4]; d > 0.0005 || d < -0.0005 {
+				out = append(out, advance{fi, cp, a})
+			}
+		}
+	}
+	return out
 }
 
 func roundHalf(v float64) float64 {

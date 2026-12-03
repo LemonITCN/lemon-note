@@ -464,14 +464,14 @@
  {
   "latex": "\\iint_D f\\,dA",
   "display": false,
-  "width": 3.32228,
+  "width": 3.66906,
   "height": 0.805,
   "depth": 0.3557
  },
  {
   "latex": "\\iint_D f\\,dA",
   "display": true,
-  "width": 3.40562,
+  "width": 3.93406,
   "height": 1.36,
   "depth": 0.9117
  },
@@ -1024,14 +1024,14 @@
  {
   "latex": "\\zeta\\eta\\theta\\iota\\kappa\\lambda\\mu\\nu\\xi\\pi\\rho\\sigma\\tau\\upsilon\\phi\\chi\\psi\\omega",
   "display": false,
-  "width": 10.1219,
+  "width": 10.1229,
   "height": 0.69444,
   "depth": 0.19444
  },
  {
   "latex": "\\zeta\\eta\\theta\\iota\\kappa\\lambda\\mu\\nu\\xi\\pi\\rho\\sigma\\tau\\upsilon\\phi\\chi\\psi\\omega",
   "display": true,
-  "width": 10.1219,
+  "width": 10.1229,
   "height": 0.69444,
   "depth": 0.19444
  },
@@ -1988,6 +1988,524 @@
   "depth": 0.95003
  },
  {
+  "latex": "\\def\\sq#1{#1^2} \\sq{x} + \\sq{y}",
+  "display": false,
+  "width": 3.11987,
+  "height": 0.81411,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\def\\sq#1{#1^2} \\sq{x} + \\sq{y}",
+  "display": true,
+  "width": 3.11987,
+  "height": 0.86411,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\newcommand{\\RR}{\\mathbb{R}} f: \\RR \\to \\RR",
+  "display": false,
+  "width": 4.43065,
+  "height": 0.69444,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\newcommand{\\RR}{\\mathbb{R}} f: \\RR \\to \\RR",
+  "display": true,
+  "width": 4.43065,
+  "height": 0.69444,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\let\\phi=\\varphi \\phi(x)",
+  "display": false,
+  "width": 2.00348,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "\\let\\phi=\\varphi \\phi(x)",
+  "display": true,
+  "width": 2.00348,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "\\def\\pair(#1,#2){\\langle #1, #2 \\rangle} \\pair(a,b)",
+  "display": false,
+  "width": 2.18002,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "\\def\\pair(#1,#2){\\langle #1, #2 \\rangle} \\pair(a,b)",
+  "display": true,
+  "width": 2.18002,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "\\genfrac(]{0pt}{2}{a+b}{c+d}",
+  "display": false,
+  "width": 1.74278,
+  "height": 0.7975,
+  "depth": 0.40251
+ },
+ {
+  "latex": "\\genfrac(]{0pt}{2}{a+b}{c+d}",
+  "display": true,
+  "width": 1.74278,
+  "height": 0.7975,
+  "depth": 0.40251
+ },
+ {
+  "latex": "{a \\above 1pt b}",
+  "display": false,
+  "width": 0.61001,
+  "height": 0.70139,
+  "depth": 0.38611
+ },
+ {
+  "latex": "{a \\above 1pt b}",
+  "display": true,
+  "width": 0.76859,
+  "height": 1.10756,
+  "depth": 0.79444
+ },
+ {
+  "latex": "\\tbinom{n}{k} + {n \\choose k}",
+  "display": false,
+  "width": 3.89586,
+  "height": 0.85,
+  "depth": 0.35001
+ },
+ {
+  "latex": "\\tbinom{n}{k} + {n \\choose k}",
+  "display": true,
+  "width": 4.63147,
+  "height": 1.45,
+  "depth": 0.95003
+ },
+ {
+  "latex": "\\bcancel{x} + \\xcancel{y} + \\sout{z}",
+  "display": false,
+  "width": 4.05108,
+  "height": 0.58333,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\bcancel{x} + \\xcancel{y} + \\sout{z}",
+  "display": true,
+  "width": 4.05108,
+  "height": 0.58333,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\fbox{box} + \\colorbox{yellow}{y}",
+  "display": false,
+  "width": 4.5333,
+  "height": 1.03444,
+  "depth": 0.49444
+ },
+ {
+  "latex": "\\fbox{box} + \\colorbox{yellow}{y}",
+  "display": true,
+  "width": 4.5333,
+  "height": 1.03444,
+  "depth": 0.49444
+ },
+ {
+  "latex": "\\fcolorbox{red}{white}{x}",
+  "display": false,
+  "width": 1.12778,
+  "height": 0.77056,
+  "depth": 0.34
+ },
+ {
+  "latex": "\\fcolorbox{red}{white}{x}",
+  "display": true,
+  "width": 1.12778,
+  "height": 0.77056,
+  "depth": 0.34
+ },
+ {
+  "latex": "\\LaTeX \\text{ and } \\KaTeX",
+  "display": false,
+  "width": 7.45606,
+  "height": 0.69444,
+  "depth": 0.2155
+ },
+ {
+  "latex": "\\LaTeX \\text{ and } \\KaTeX",
+  "display": true,
+  "width": 7.45606,
+  "height": 0.69444,
+  "depth": 0.2155
+ },
+ {
+  "latex": "\\begin{alignedat}{2} x &= 1 &\\quad y &= 2 \\\\ z &= 3 &\\quad w &= 4 \\end{alignedat}",
+  "display": false,
+  "width": 5.98112,
+  "height": 1.6,
+  "depth": 1.1
+ },
+ {
+  "latex": "\\begin{alignedat}{2} x &= 1 &\\quad y &= 2 \\\\ z &= 3 &\\quad w &= 4 \\end{alignedat}",
+  "display": true,
+  "width": 5.98112,
+  "height": 1.6,
+  "depth": 1.1
+ },
+ {
+  "latex": "\\begin{rcases} a & b \\\\ c & d \\end{rcases} \\Rightarrow e",
+  "display": false,
+  "width": 4.99587,
+  "height": 1.75,
+  "depth": 1.25003
+ },
+ {
+  "latex": "\\begin{rcases} a & b \\\\ c & d \\end{rcases} \\Rightarrow e",
+  "display": true,
+  "width": 4.99587,
+  "height": 1.75,
+  "depth": 1.25003
+ },
+ {
+  "latex": "\\begin{matrix*}[r] -1 & 2 \\\\ 3 & -4 \\end{matrix*}",
+  "display": false,
+  "width": 3.55556,
+  "height": 1.45,
+  "depth": 0.95
+ },
+ {
+  "latex": "\\begin{matrix*}[r] -1 & 2 \\\\ 3 & -4 \\end{matrix*}",
+  "display": true,
+  "width": 3.55556,
+  "height": 1.45,
+  "depth": 0.95
+ },
+ {
+  "latex": "\\begin{array}{c:c} a & b \\\\ \\hdashline c & d \\end{array}",
+  "display": false,
+  "width": 3.04908,
+  "height": 1.45,
+  "depth": 0.95
+ },
+ {
+  "latex": "\\begin{array}{c:c} a & b \\\\ \\hdashline c & d \\end{array}",
+  "display": true,
+  "width": 3.04908,
+  "height": 1.45,
+  "depth": 0.95
+ },
+ {
+  "latex": "\\begin{Bmatrix} 1 & 0 \\\\ 0 & 1 \\end{Bmatrix}",
+  "display": false,
+  "width": 3.5,
+  "height": 1.45,
+  "depth": 0.95003
+ },
+ {
+  "latex": "\\begin{Bmatrix} 1 & 0 \\\\ 0 & 1 \\end{Bmatrix}",
+  "display": true,
+  "width": 3.5,
+  "height": 1.45,
+  "depth": 0.95003
+ },
+ {
+  "latex": "\\sum_{\\begin{subarray}{l} i<n \\\\ j<m \\end{subarray}} a_{ij}",
+  "display": false,
+  "width": 3.90773,
+  "height": 0.75,
+  "depth": 0.84064
+ },
+ {
+  "latex": "\\sum_{\\begin{subarray}{l} i<n \\\\ j<m \\end{subarray}} a_{ij}",
+  "display": true,
+  "width": 2.80217,
+  "height": 1.05001,
+  "depth": 2.00144
+ },
+ {
+  "latex": "A \\xleftrightarrow{abc} B \\xRightarrow{f} C",
+  "display": false,
+  "width": 6.73213,
+  "height": 1.12711,
+  "depth": 0.03
+ },
+ {
+  "latex": "A \\xleftrightarrow{abc} B \\xRightarrow{f} C",
+  "display": true,
+  "width": 6.73213,
+  "height": 1.12711,
+  "depth": 0.03
+ },
+ {
+  "latex": "a \\hookrightarrow b \\twoheadrightarrow c \\leadsto d",
+  "display": false,
+  "width": 6.70381,
+  "height": 0.69444,
+  "depth": 0.01354
+ },
+ {
+  "latex": "a \\hookrightarrow b \\twoheadrightarrow c \\leadsto d",
+  "display": true,
+  "width": 6.70381,
+  "height": 0.69444,
+  "depth": 0.01354
+ },
+ {
+  "latex": "x \\coloneqq y \\approxeq z \\simeq w",
+  "display": false,
+  "width": 6.56077,
+  "height": 0.58167,
+  "depth": 0.19444
+ },
+ {
+  "latex": "x \\coloneqq y \\approxeq z \\simeq w",
+  "display": true,
+  "width": 6.56077,
+  "height": 0.58167,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\overset{\\text{def}}{\\Longleftrightarrow}",
+  "display": false,
+  "width": 1.858,
+  "height": 1.31111,
+  "depth": 0.024
+ },
+ {
+  "latex": "\\overset{\\text{def}}{\\Longleftrightarrow}",
+  "display": true,
+  "width": 1.858,
+  "height": 1.31111,
+  "depth": 0.024
+ },
+ {
+  "latex": "\\mathop{\\mathrm{lcm}}_{i} x_i",
+  "display": false,
+  "width": 2.87611,
+  "height": 0.69444,
+  "depth": 0.15
+ },
+ {
+  "latex": "\\mathop{\\mathrm{lcm}}_{i} x_i",
+  "display": true,
+  "width": 2.87611,
+  "height": 0.69444,
+  "depth": 0.15
+ },
+ {
+  "latex": "\\smash{\\frac{a}{b}} + \\raisebox{0.5em}{x}",
+  "display": false,
+  "width": 2.13777,
+  "height": 0.93056,
+  "depth": 0.08333
+ },
+ {
+  "latex": "\\smash{\\frac{a}{b}} + \\raisebox{0.5em}{x}",
+  "display": true,
+  "width": 2.29635,
+  "height": 0.93056,
+  "depth": 0.08333
+ },
+ {
+  "latex": "\\mathrlap{x}y + \\mathclap{z}",
+  "display": false,
+  "width": 1.74834,
+  "height": 0.58333,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\mathrlap{x}y + \\mathclap{z}",
+  "display": true,
+  "width": 1.74834,
+  "height": 0.58333,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\rule{1em}{0.5em} \\rule[-0.2em]{2pt}{1em}",
+  "display": false,
+  "width": 1.2,
+  "height": 0.8,
+  "depth": 0.2
+ },
+ {
+  "latex": "\\rule{1em}{0.5em} \\rule[-0.2em]{2pt}{1em}",
+  "display": true,
+  "width": 1.2,
+  "height": 0.8,
+  "depth": 0.2
+ },
+ {
+  "latex": "\\pmb{x} + \\mathring{a} + \\utilde{AB}",
+  "display": false,
+  "width": 5.10316,
+  "height": 0.69444,
+  "depth": 0.406
+ },
+ {
+  "latex": "\\pmb{x} + \\mathring{a} + \\utilde{AB}",
+  "display": true,
+  "width": 5.10316,
+  "height": 0.69444,
+  "depth": 0.406
+ },
+ {
+  "latex": "\\textsf{sans} \\texttt{mono} \\emph{em}",
+  "display": false,
+  "width": 5.14166,
+  "height": 0.44444,
+  "depth": 0
+ },
+ {
+  "latex": "\\textsf{sans} \\texttt{mono} \\emph{em}",
+  "display": true,
+  "width": 5.14166,
+  "height": 0.44444,
+  "depth": 0
+ },
+ {
+  "latex": "\\vec{\\boldsymbol{v}} \\cdot \\hat{\\mathbf{n}}",
+  "display": false,
+  "width": 1.96477,
+  "height": 0.72744,
+  "depth": 0
+ },
+ {
+  "latex": "\\vec{\\boldsymbol{v}} \\cdot \\hat{\\mathbf{n}}",
+  "display": true,
+  "width": 1.96477,
+  "height": 0.72744,
+  "depth": 0
+ },
+ {
+  "latex": "\\iiint_V \\nabla \\cdot \\mathbf{F}\\, dV",
+  "display": false,
+  "width": 5.71841,
+  "height": 0.805,
+  "depth": 0.3557
+ },
+ {
+  "latex": "\\iiint_V \\nabla \\cdot \\mathbf{F}\\, dV",
+  "display": true,
+  "width": 6.14441,
+  "height": 1.36,
+  "depth": 0.9117
+ },
+ {
+  "latex": "\\oiint_S \\mathbf{E} \\cdot d\\mathbf{A}",
+  "display": false,
+  "width": 4.3729,
+  "height": 0.805,
+  "depth": 0.3557
+ },
+ {
+  "latex": "\\oiint_S \\mathbf{E} \\cdot d\\mathbf{A}",
+  "display": true,
+  "width": 4.6379,
+  "height": 1.36,
+  "depth": 0.9117
+ },
+ {
+  "latex": "\\lVert x \\rVert_2 \\lvert y \\rvert",
+  "display": false,
+  "width": 3.05325,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "\\lVert x \\rVert_2 \\lvert y \\rvert",
+  "display": true,
+  "width": 3.05325,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "\\Pr(X = k) = \\binom{n}{k} p^k (1-p)^{n-k}",
+  "display": false,
+  "width": 12.65637,
+  "height": 0.85,
+  "depth": 0.35001
+ },
+ {
+  "latex": "\\Pr(X = k) = \\binom{n}{k} p^k (1-p)^{n-k}",
+  "display": true,
+  "width": 13.39198,
+  "height": 1.45,
+  "depth": 0.95003
+ },
+ {
+  "latex": "\\lim_{h \\to 0} \\frac{f(x+h) - f(x)}{h}",
+  "display": false,
+  "width": 7.51627,
+  "height": 1.01,
+  "depth": 0.345
+ },
+ {
+  "latex": "\\lim_{h \\to 0} \\frac{f(x+h) - f(x)}{h}",
+  "display": true,
+  "width": 8.77361,
+  "height": 1.427,
+  "depth": 0.75211
+ },
+ {
+  "latex": "\\mathcal{O}(n \\log n)",
+  "display": false,
+  "width": 4.4272,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "\\mathcal{O}(n \\log n)",
+  "display": true,
+  "width": 4.4272,
+  "height": 0.75,
+  "depth": 0.25
+ },
+ {
+  "latex": "α + β ≤ γ",
+  "display": false,
+  "width": 4.39066,
+  "height": 0.69444,
+  "depth": 0.19444
+ },
+ {
+  "latex": "α + β ≤ γ",
+  "display": true,
+  "width": 4.39066,
+  "height": 0.69444,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\vcenter{\\hbox{x}} y",
+  "display": false,
+  "width": 1.05394,
+  "height": 0.46528,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\vcenter{\\hbox{x}} y",
+  "display": true,
+  "width": 1.05394,
+  "height": 0.46528,
+  "depth": 0.19444
+ },
+ {
+  "latex": "\\left( \\begin{array}{cc} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{array} \\right)",
+  "display": false,
+  "width": 8.31123,
+  "height": 1.45,
+  "depth": 0.95003
+ },
+ {
+  "latex": "\\left( \\begin{array}{cc} \\cos\\theta & -\\sin\\theta \\\\ \\sin\\theta & \\cos\\theta \\end{array} \\right)",
+  "display": true,
+  "width": 8.31123,
+  "height": 1.45,
+  "depth": 0.95003
+ },
+ {
   "latex": "\\begin{align*} x &= 1 \\\\ y &= 2 \\end{align*}",
   "display": true,
   "width": 2.40491,
@@ -2007,5 +2525,26 @@
   "width": 2.29114,
   "height": 1.6,
   "depth": 1.1
+ },
+ {
+  "latex": "\\begin{align} x &= 1 \\\\ y &= 2 \\end{align}",
+  "display": true,
+  "width": 2.40491,
+  "height": 1.6,
+  "depth": 1.1
+ },
+ {
+  "latex": "\\begin{alignat*}{2} a &= b & c &= d \\end{alignat*}",
+  "display": true,
+  "width": 4.57777,
+  "height": 0.85,
+  "depth": 0.35
+ },
+ {
+  "latex": "\\begin{equation*} E = mc^2 \\end{equation*}",
+  "display": true,
+  "width": 3.83999,
+  "height": 0.86205,
+  "depth": 0.36205
  }
 ]

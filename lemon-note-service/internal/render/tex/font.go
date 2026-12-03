@@ -24,6 +24,13 @@ type metricRow struct {
 	depth, height, italic, skew, wid float64
 }
 
+// advanceRow 是一条前进宽度（生成数据的行格式）。
+type advanceRow struct {
+	font uint8
+	cp   int32
+	adv  float64
+}
+
 // symbolRow 是符号表的一行（生成数据的行格式）。
 type symbolRow struct {
 	mode                       uint8
@@ -47,6 +54,7 @@ type fontData struct {
 	symbols [2]map[string]symInfo           // 0 数学 1 文本
 	glyphs  map[string][]scene.Seg          // "字体:十六进制码点" → 轮廓
 	paths   map[string][]scene.Seg          // 已解析的静态 SVG 路径
+	advance map[string]map[rune]float64     // 字体文件的前进宽度与度量表不同的字形
 }
 
 var (
@@ -66,6 +74,14 @@ func fd() *fontData {
 				d.metrics[name] = m
 			}
 			m[rune(r.cp)] = charMetrics{r.depth, r.height, r.italic, r.skew, r.wid}
+		}
+		d.advance = map[string]map[rune]float64{}
+		for _, r := range advanceRows {
+			name := fontNames[r.font]
+			if d.advance[name] == nil {
+				d.advance[name] = map[rune]float64{}
+			}
+			d.advance[name][rune(r.cp)] = r.adv
 		}
 		d.symbols[0] = map[string]symInfo{}
 		d.symbols[1] = map[string]symInfo{}
@@ -179,6 +195,14 @@ func getCharacterMetrics(ch string, font string, mode int) (charMetrics, bool) {
 		m, ok = fm['M']
 	}
 	return m, ok
+}
+
+// advanceOf 返回字形在字体文件里的前进宽度（em）：浏览器按它摆字，与度量表不同时以它为准。
+func advanceOf(font string, c rune, m charMetrics) float64 {
+	if a, ok := fd().advance[font][c]; ok {
+		return a
+	}
+	return m.width
 }
 
 // hasGlyph 报告字体里是否真有这个字（借用度量的不算）。

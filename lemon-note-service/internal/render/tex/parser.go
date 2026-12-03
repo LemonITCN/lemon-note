@@ -48,6 +48,7 @@ type pnode struct {
 	choices                  [4][]*pnode
 	newLine                  bool // cr
 	crSize                   *measurement
+	barSize                  *measurement // genfrac：\genfrac / \above 指定的分数线粗
 	sizeVal                  measurement // size
 	isBlank                  bool
 	str                      string // raw / url
@@ -213,6 +214,7 @@ func (p *parser) handleInfixNodes(body []*pnode) []*pnode {
 	if over == -1 {
 		return body
 	}
+	overNode := body[over]
 	numerBody := body[:over]
 	denomBody := body[over+1:]
 	var numer, denom *pnode
@@ -226,7 +228,11 @@ func (p *parser) handleInfixNodes(body []*pnode) []*pnode {
 	} else {
 		denom = &pnode{typ: "ordgroup", mode: p.mode, body: denomBody}
 	}
-	return []*pnode{p.callFunction(fn, []*pnode{numer, denom}, nil, token{pos: body[over].pos}, "")}
+	if fn == "\\\\abovefrac" {
+		bs := overNode.barSize
+		return []*pnode{{typ: "genfrac", mode: p.mode, numer: numer, denom: denom, hasBarLine: bs != nil && bs.number > 0, barSize: bs, pos: overNode.pos}}
+	}
+	return []*pnode{p.callFunction(fn, []*pnode{numer, denom}, nil, token{pos: overNode.pos}, "")}
 }
 
 func (p *parser) handleSupSubscript(name string) *pnode {
