@@ -414,12 +414,16 @@ func (r *renderer) clusterBoxes() {
 		if b.empty() {
 			continue
 		}
-		top := 8.0
+		top, bot := 8.0, 8.0
 		if c.label != nil {
-			top += c.label.h + 4
+			if c.labelLoc == 'b' {
+				bot += c.label.h + 4
+			} else {
+				top += c.label.h + 4
+			}
 		}
 		c.x, c.y = b.x0-8, b.y0-top
-		c.w, c.h = b.x1-b.x0+16, b.y1-b.y0+top+8
+		c.w, c.h = b.x1-b.x0+16, b.y1-b.y0+top+bot
 		if c.label != nil && c.w < c.label.w+16 {
 			c.x -= (c.label.w + 16 - c.w) / 2
 			c.w = c.label.w + 16

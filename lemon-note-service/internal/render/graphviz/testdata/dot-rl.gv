@@ -1,0 +1,8 @@
+digraph rl {
+  rankdir=RL
+  edge [arrowhead=vee]
+  a -> b -> c
+  a -> c [label="跨层", minlen=2]
+  b -> d [taillabel="1", headlabel="n"]
+  subgraph cluster_k { label="右到左"; c; d }
+}

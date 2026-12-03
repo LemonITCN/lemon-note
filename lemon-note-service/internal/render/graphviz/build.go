@@ -400,19 +400,15 @@ func (r *renderer) buildCluster(s *subgraph, parent *gcluster, depth int) *gclus
 	} else if hasColor(a, "color") {
 		gc.pen = r.color(a["color"], r.ink)
 	}
-	if hasColor(a, "fillcolor") && (gc.st.filled || hasColor(a, "fillcolor")) {
-		if gc.st.filled {
-			gc.fill = r.color(a["fillcolor"], "")
-		}
-	}
-	if gc.fill == "" && gc.st.filled {
-		if hasColor(a, "color") {
-			gc.fill = r.color(a["color"], r.defFill)
-		} else {
-			gc.fill = r.defFill
-		}
-	}
-	if gc.fill == "" && hasColor(a, "bgcolor") {
+	// 填充：filled 时依次取 fillcolor、color、默认浅灰；没有 filled 时取 bgcolor
+	switch {
+	case gc.st.filled && hasColor(a, "fillcolor"):
+		gc.fill = r.color(a["fillcolor"], "")
+	case gc.st.filled && hasColor(a, "color"):
+		gc.fill = r.color(a["color"], "")
+	case gc.st.filled:
+		gc.fill = r.defFill
+	case hasColor(a, "bgcolor"):
 		gc.fill = r.color(a["bgcolor"], "")
 	}
 	gc.fontColor = r.textColor(a, gc.fill)

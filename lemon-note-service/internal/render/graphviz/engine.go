@@ -138,19 +138,53 @@ func (r *renderer) straightEdges() {
 	r.spreadMulti()
 }
 
-// loopRoute 自环：从节点右上出发、绕到右侧、回到右下。
+// loopRoute 自环：在右、上、左、下四个方向里选离别的连线最远的一侧（同样远时优先右侧，同 Graphviz），
+// 从节点边框出发绕一圈回来。
 func (r *renderer) loopRoute(ge *gedge, k int) {
 	gn := ge.t
+	dirs := [][2]float64{{1, 0}, {0, -1}, {-1, 0}, {0, 1}}
+	best, bestScore := 0, -1.0
+	for i, d := range dirs {
+		score := math.Pi
+		for _, o := range r.edges {
+			var other *gnode
+			switch {
+			case o.t == o.h:
+				continue
+			case o.t == gn:
+				other = o.h
+			case o.h == gn:
+				other = o.t
+			default:
+				continue
+			}
+			ox, oy := other.x-gn.x, other.y-gn.y
+			if ox == 0 && oy == 0 {
+				continue
+			}
+			a := math.Abs(math.Atan2(d[0]*oy-d[1]*ox, d[0]*ox+d[1]*oy))
+			score = math.Min(score, a)
+		}
+		if score > bestScore+1e-6 {
+			best, bestScore = i, score
+		}
+	}
+	u := dirs[best]
+	v := [2]float64{-u[1], u[0]}
 	d := 22 + 14*float64(k)
-	hh := math.Min(gn.h/4, 12)
-	x0 := gn.x + gn.g.boundaryPoint(0, 0, 1, 0)[0]
-	a := gn.g.boundaryPoint(gn.x, gn.y, gn.w/2, -hh)
-	b := gn.g.boundaryPoint(gn.x, gn.y, gn.w/2, hh)
-	ge.pts = []pt{a, {x0 + d, gn.y - hh - 6}, {x0 + d, gn.y + hh + 6}, b}
+	half := math.Abs(u[0])*gn.h/2 + math.Abs(u[1])*gn.w/2 // 垂直于出射方向的半宽
+	hh := math.Min(half/2, 12)
+	e := gn.g.boundaryPoint(0, 0, u[0], u[1])
+	ext := math.Hypot(e[0], e[1])
+	at := func(along, side float64) pt { return pt{gn.x + u[0]*along + v[0]*side, gn.y + u[1]*along + v[1]*side} }
+	a := gn.g.boundaryPoint(gn.x, gn.y, u[0]*ext-v[0]*hh, u[1]*ext-v[1]*hh)
+	b := gn.g.boundaryPoint(gn.x, gn.y, u[0]*ext+v[0]*hh, u[1]*ext+v[1]*hh)
+	ge.pts = []pt{a, at(ext+d, -hh-6), at(ext+d, hh+6), b}
 	ge.loop = true
 	ge.curved = true
 	if ge.label != nil {
-		ge.labelPos = pt{x0 + d + 4 + ge.label.w/2, gn.y}
+		lh := math.Abs(u[0])*ge.label.w/2 + math.Abs(u[1])*ge.label.h/2
+		ge.labelPos = at(ext+d+4+lh, 0)
 		ge.hasLabelPos = true
 	}
 }

@@ -63,7 +63,11 @@ func (r *renderer) layoutFdp() {
 				continue
 			}
 			seen[k] = true
-			es = append(es, fdpEdge{k.a, k.b, ge.length})
+			l := ge.length
+			if ge.label != nil {
+				l += math.Max(ge.label.w, ge.label.h)
+			}
+			es = append(es, fdpEdge{k.a, k.b, l})
 		}
 		r.frLayout(items, es)
 		// 合成：本层的包围盒

@@ -306,7 +306,7 @@ func (r *renderer) decorate(out *[]scene.Item, gn *gnode, ps []pt, pen string, s
 		line(pt{x1, y0}, pt{x1 + k, y0 - k})
 	case "component":
 		for _, yy := range []float64{y0 + (y1-y0)*0.25, y0 + (y1-y0)*0.6} {
-			*out = append(*out, &scene.Rect{X: x0 - 4, Y: yy, W: 8, H: 6, Fill: r.paperOr(gn.fill), Stroke: pen, SW: sw})
+			*out = append(*out, &scene.Rect{X: x0 - 4, Y: yy, W: 8, H: 6, Fill: gn.fill, Stroke: pen, SW: sw})
 		}
 	case "diagonals":
 		k := 0.2
@@ -327,9 +327,6 @@ func (r *renderer) decorate(out *[]scene.Item, gn *gnode, ps []pt, pen string, s
 		line(pt{x0 + d, y1}, pt{x0, y1 - d})
 	}
 }
-
-// paperOr 装饰块的底色：节点有填充用填充色，否则透明。
-func (r *renderer) paperOr(fill string) string { return fill }
 
 func (r *renderer) drawRecord(out *[]scene.Item, f *rfield, x0, y0 float64, pen string, sw float64, color string) {
 	if f.text != nil {
@@ -398,13 +395,11 @@ func (r *renderer) drawHTML(out *[]scene.Item, l *hlabel, x, y float64, color, p
 				ccolor = scene.Contrast(bg, "#000000", color)
 			}
 			if c.content.text != nil {
-				in := c.border + c.padding
-				space := c.w - 2*in
 				tx := x + cx + c.content.w/2
 				if c.align == "" || c.align == "center" {
 					tx = x + c.x + c.w/2
 				}
-				r.drawTextIn(out, c.content.text, tx, y+cy+c.content.h/2, c.content.w, space, c.align, ccolor)
+				r.drawText(out, c.content.text, tx, y+cy+c.content.h/2, c.content.w, ccolor)
 			} else {
 				r.drawHTML(out, c.content, x+cx, y+cy, ccolor, cpen, fixed)
 			}
@@ -431,11 +426,6 @@ func (r *renderer) drawHTML(out *[]scene.Item, l *hlabel, x, y float64, color, p
 		}
 		*out = append(*out, &scene.Line{X1: xx, Y1: y + t.border, X2: xx, Y2: y + t.h - t.border, Stroke: tpen, SW: 1})
 	}
-}
-
-// drawTextIn 画单元格文字：块宽 w，单元格可用宽 space（\l \r 与 balign 对齐到单元格内边）。
-func (r *renderer) drawTextIn(out *[]scene.Item, tb *textBlock, cx, cy, w, space float64, align, color string) {
-	r.drawText(out, tb, cx, cy, w, color)
 }
 
 func (r *renderer) drawXLabel(out *[]scene.Item, gn *gnode) {

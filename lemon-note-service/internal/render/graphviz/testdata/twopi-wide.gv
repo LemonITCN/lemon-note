@@ -1,0 +1,9 @@
+graph {
+  layout=twopi
+  ranksep=0.6
+  node [shape=box, style=rounded]
+  核心 -- {甲 乙 丙 丁 戊 己 庚}
+  甲 -- {甲一 甲二 甲三}
+  丙 -- {丙一 丙二}
+  庚 -- {庚一 庚二 庚三 庚四}
+}

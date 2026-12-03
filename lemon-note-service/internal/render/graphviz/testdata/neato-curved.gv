@@ -1,0 +1,10 @@
+digraph {
+  layout=neato
+  splines=curved
+  node [shape=circle, fixedsize=true, width=0.5]
+  a -> b -> c -> a
+  a -> b [color=blue]
+  c -> d [dir=both, arrowtail=dot]
+  d -> d
+  d -> e [headlabel="H", taillabel="T", label="中点"]
+}

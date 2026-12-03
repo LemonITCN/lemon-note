@@ -12,7 +12,15 @@ import (
 // edgeLen 是 neato / fdp 里一条连线的理想长度：len 属性（缺省 1 英寸）与两端节点半径之和取大，
 // 保证相邻节点不至于叠在一起。
 func (r *renderer) edgeLen(ge *gedge) float64 {
-	return math.Max(ge.length, (ge.t.radius()+ge.h.radius())*0.9+18)
+	l := math.Max(ge.length, (ge.t.radius()+ge.h.radius())*0.9+18)
+	// 有文字的连线再加上文字的尺寸，文字放得下
+	if ge.label != nil {
+		l += math.Max(ge.label.w, ge.label.h)
+	}
+	if ge.headLabel != nil || ge.tailLab != nil {
+		l += 20
+	}
+	return l
 }
 
 type wadj struct {

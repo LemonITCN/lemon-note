@@ -30,6 +30,8 @@ func (r *renderer) layoutDot() {
 	g.RankSep = math.Max(0.02, num(rs, 0.5)) * inch
 	horiz := r.rankdir == "LR" || r.rankdir == "RL"
 	for _, c := range r.clusters {
+		// layout 包把子图标题放在框的上边：labelloc=b 也画在上边
+		c.labelLoc = 't'
 		lc := layout.Cluster{ID: clID[c]}
 		if c.parent != nil {
 			lc.Parent = clID[c.parent]
@@ -131,6 +133,9 @@ func (r *renderer) layoutDot() {
 		}
 		if route.HasLabel && ge.label != nil {
 			ge.labelPos, ge.hasLabelPos = route.Label, true
+		}
+		if route.Loop && ge.label != nil {
+			ge.labelPos, ge.hasLabelPos = loopLabelPos(ge), true
 		}
 	}
 	r.bendFlat()
@@ -332,4 +337,24 @@ func (r *renderer) layeredSize() int {
 		}
 	}
 	return total
+}
+
+// loopLabelPos 自环文字放在环的外侧：从节点中心朝环的中点方向，越过环最远处再留 4。
+func loopLabelPos(ge *gedge) pt {
+	gn := ge.t
+	n := len(ge.pts)
+	var mx, my float64
+	for _, p := range ge.pts[1 : n-1] {
+		mx += p[0]
+		my += p[1]
+	}
+	mx /= float64(n - 2)
+	my /= float64(n - 2)
+	ux, uy := unit(pt{gn.x, gn.y}, pt{mx, my})
+	far := 0.0
+	for _, p := range ge.pts {
+		far = math.Max(far, (p[0]-gn.x)*ux+(p[1]-gn.y)*uy)
+	}
+	ext := math.Abs(ux)*ge.label.w/2 + math.Abs(uy)*ge.label.h/2
+	return pt{gn.x + ux*(far+4+ext), gn.y + uy*(far+4+ext)}
 }
