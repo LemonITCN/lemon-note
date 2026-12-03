@@ -759,11 +759,20 @@ func (v *Vault) writePage(ctx context.Context, p *model.Page, lc *linkCtx) error
 	if r.Kind != kindPage && r.Kind != kindNote {
 		return nil
 	}
+	base, err := v.blockDataMap(ctx, p.ID)
+	if err != nil {
+		return err
+	}
 	content, err := v.renderPage(ctx, p, lc.withFrom(dirOf(r.Path)), pageStem(r))
 	if err != nil {
 		return err
 	}
-	return v.writeIfChanged(ctx, r.Path, v.lineEnding(content), fileRec{Path: r.Path, PageID: p.ID, Kind: r.Kind})
+	if err := v.writeIfChanged(ctx, r.Path, v.lineEnding(content), fileRec{Path: r.Path, PageID: p.ID, Kind: r.Kind}); err != nil {
+		return err
+	}
+	// 记下这一版文件对应的块内容：之后读回外部改动时用它作三方合并的基准
+	v.saveBase(ctx, p.ID, base)
+	return nil
 }
 
 func dirOf(rel string) string {
