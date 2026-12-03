@@ -2,29 +2,6 @@ import AppKit
 
 // 临时占位：逐个替换成真实实现。
 
-final class PageViewController: FlippedView, TabContent {
-    let tab: TabItem
-    init(tab: TabItem) { self.tab = tab; super.init(frame: .zero) }
-    required init?(coder: NSCoder) { fatalError() }
-    var pageID: String { tab.target }
-    var titleText: String { tab.title }
-    func saveState() {}
-    func teardown() {}
-    func focusContent() {}
-    func flush() {}
-    func reveal(block: String) {}
-    func showFind(replace: Bool) {}
-    func toggleBookmark() {}
-    func copyLink() {}
-    func showHistory() {}
-    func showMoveTo() {}
-    func duplicatePage() {}
-    func toggleFlag(_ k: String) {}
-    func trashPage() {}
-    func showShare() {}
-    func addPageToChat() {}
-}
-
 final class GraphTabView: FlippedView, TabContent {
     let tab: TabItem
     init(tab: TabItem) { self.tab = tab; super.init(frame: .zero) }
@@ -58,6 +35,10 @@ final class RightPanel: ColorView {
     func reset() {}
     func select(_ t: String) { current = t }
     func follow(page: String) {}
+    func pageLoaded(_ p: PageViewController) {}
+    func contentChanged(_ p: PageViewController) {}
+    func scrolled(_ p: PageViewController) {}
+    func startComment(page: String, quote: String, block: String, _ done: @escaping (String) -> Void) {}
 }
 
 final class AgentPanel: ColorView {
@@ -72,7 +53,7 @@ enum TaskCenter { static let shared = TC(); final class TC { func update(_ p: JS
 enum LoginSheet { static func show(ws: WorkspaceInfo, in w: NSWindow?) {} }
 enum QuickSwitcher { static func show(in m: MainWindowController) {} }
 enum CommandPalette { static func show(in m: MainWindowController) {} }
-enum SearchPanel { static func show(in m: MainWindowController) {} }
+enum SearchPanel { static func show(in m: MainWindowController, query: String = "") {} }
 enum Daily { static func open(date: Date, in m: MainWindowController) async {}; static func step(_ d: Int, in m: MainWindowController) async {} }
 enum TemplatePicker { static func show(insertInto: PageViewController?, in m: MainWindowController) {} }
 enum ExportSheet { static func show(page: String, title: String, in w: NSWindow?) {} }
@@ -89,22 +70,6 @@ enum WorkspaceActions {
     static func importObsidian(window: NSWindow?) async {}
 }
 final class PreferencesWindowController { static func show(page: String) {} }
-enum SelfTest {
-    static func fail(_ s: String) {}
-    static func run(outDir: String, window: MainWindowController) async {}
-    static func screenshots(outDir: String, window: MainWindowController) async {}
-}
-final class PageEditorView: NSView {
-    func headings() -> [(Int, String, String)] { [] }
-    func contextItems(for v: LeafTextView) -> [NSMenuItem] { [] }
-    func reveal(block: String, flash: Bool) {}
-    @objc func copyAsMarkdown(_ s: Any?) {}
-    @objc func findNext(_ s: Any?) {}
-    @objc func findPrevious(_ s: Any?) {}
-    @objc func moveBlockUp(_ s: Any?) {}
-    @objc func moveBlockDown(_ s: Any?) {}
-    @objc func duplicateBlocks(_ s: Any?) {}
-}
 enum MindmapFallback { static func edit(_ p: JSON) -> JSON { p["data"] } }
 enum WhiteboardFallback { static func edit(_ p: JSON) -> JSON { ["data": p["data"]] }; static func hit(_ p: JSON) -> JSON { [:] } }
 enum MindmapEditor { static func open(data: JSON, editable: Bool, in w: NSWindow?, _ done: @escaping (JSON) -> Void) {} }
@@ -114,3 +79,23 @@ enum WhiteboardGeometry {
     static func drawPreview(_ els: [JSON], in r: NSRect, ctx: CGContext) {}
 }
 final class DatabaseAtom: AtomBase { override func height(forWidth w: CGFloat) -> CGFloat { 40 } }
+
+final class DatabaseView: FlippedView {
+    var header: NSView?
+    var contentX: CGFloat = 0
+    var contentWidth: CGFloat = 0
+    var headerHeight: CGFloat = 0
+    var editable = false
+    init(databaseID: String, editable: Bool, full: Bool) { super.init(frame: .zero) }
+    required init?(coder: NSCoder) { fatalError() }
+    func teardown() {}
+}
+final class RowPropsView: FlippedView {
+    var onHeightChange: (() -> Void)?
+    init(databaseID: String, rowID: String, editable: Bool) { super.init(frame: .zero) }
+    required init?(coder: NSCoder) { fatalError() }
+    func height(forWidth w: CGFloat) -> CGFloat { 0 }
+    func teardown() {}
+}
+enum HistoryWindow { static func show(page: PageViewController) {} }
+enum ShareSheet { static func show(pageID: String, title: String, role: String, in w: NSWindow?) {} }

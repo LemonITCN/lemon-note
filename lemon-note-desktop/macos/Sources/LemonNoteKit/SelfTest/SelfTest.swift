@@ -1,0 +1,164 @@
+import AppKit
+
+/// 自测（§14.8、§17）：
+/// - `--selftest-ui <输出目录>`：打开测试仓库、遍历页面、打开 / 关闭同一个大页面 50 次、切换工作区 20 次，输出资源计数与内存差，写 report.json；
+/// - `--screenshots <输出目录>`：离屏渲染主要界面导出 PNG（cacheDisplay，不截屏、不上屏）。
+/// 窗口绝不上屏（激活策略 .prohibited）。
+enum SelfTest {
+    static func log(_ s: String) { FileHandle.standardError.write(Data(("[selftest] " + s + "\n").utf8)) }
+
+    static func fail(_ s: String) {
+        log("FAIL " + s)
+        exit(2)
+    }
+
+    static func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
+
+    /// 等到条件成立（最多 timeout 秒）。
+    static func until(_ timeout: Double, _ cond: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if cond() { return true }
+            await wait(0.05)
+        }
+        return cond()
+    }
+
+    /// 把视图渲染成 PNG（离屏，§17：不用截屏工具）。
+    static func png(_ v: NSView, to path: String, dark: Bool = false) {
+        let app = NSAppearance(named: dark ? .darkAqua : .aqua)
+        v.window?.appearance = app
+        v.appearance = app
+        v.layoutSubtreeIfNeeded()
+        v.displayIfNeeded()
+        guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+        app?.performAsCurrentDrawingAppearance { v.cacheDisplay(in: v.bounds, to: rep) }
+        if let d = rep.representation(using: .png, properties: [:]) { try? d.write(to: URL(fileURLWithPath: path)) }
+    }
+
+    static func activateFirst(_ w: MainWindowController) async -> Bool {
+        let ws = Workspaces.shared
+        let target = ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_WS"].flatMap { id in ws.items.first { $0.id == id || $0.path == id }?.id } ?? ws.items.first?.id
+        guard let id = target else { return false }
+        do { try await ws.activate(id) } catch { log("activate: \(errorText(error))"); return false }
+        return await until(10) { ws.session?.pages.isEmpty == false }
+    }
+
+    /// 页面树里正文最长的页面（大页面测试用）。
+    static func bigPage() async -> String? {
+        guard let s = Workspaces.shared.session else { return nil }
+        if let p = ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_PAGE"] { return p }
+        var best: (String, Int)?
+        for m in s.pages.values.filter({ !$0.isFile && !$0.isDatabase && $0.databaseID.isEmpty }).prefix(80) {
+            guard let r = try? await API.get("/api/pages/\(m.id)") else { continue }
+            let n = r["blocks"].arrayValue.count
+            if n > (best?.1 ?? -1) { best = (m.id, n) }
+        }
+        return best?.0
+    }
+
+    // MARK: 截图
+
+    static func screenshots(outDir: String, window w: MainWindowController) async {
+        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        let root = w.window!.contentView!
+        w.window?.setContentSize(NSSize(width: 1320, height: 840))
+        guard await activateFirst(w) else { fail("no workspace") ; return }
+        await wait(1)
+        let pages = ProcessInfo.processInfo.environment["LEMON_NOTE_SHOT_PAGES"]?.split(separator: ",").map(String.init) ?? []
+        var list = pages
+        if list.isEmpty, let big = await bigPage() { list.append(big) }
+        for (i, id) in list.enumerated() {
+            w.workbench.openPage(id)
+            await wait(2.5)
+            png(root, to: "\(outDir)/page-\(i + 1).png")
+            png(root, to: "\(outDir)/page-\(i + 1)-dark.png", dark: true)
+            log("page \(id) → page-\(i + 1).png")
+        }
+        if let extra = ProcessInfo.processInfo.environment["LEMON_NOTE_SHOT_EXTRA"] {
+            for k in extra.split(separator: ",") {
+                switch k {
+                case "graph": w.workbench.openGraph(); await wait(2); png(root, to: "\(outDir)/graph.png")
+                case "right":
+                    for t in ["outline", "backlinks", "info", "comments", "graph"] { w.showRightPanel(t); await wait(1.2); png(root, to: "\(outDir)/right-\(t).png") }
+                case "agent": w.toggleAgent(); await wait(1.5); png(root, to: "\(outDir)/agent.png"); w.toggleAgent()
+                case "split": w.workbench.split(.horizontal); await wait(1.5); png(root, to: "\(outDir)/split.png")
+                default: break
+                }
+            }
+        }
+        log("done")
+        exit(0)
+    }
+
+    // MARK: 内存与资源（§14.8）
+
+    static func run(outDir: String, window w: MainWindowController) async {
+        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        w.window?.setContentSize(NSSize(width: 1320, height: 840))
+        guard await activateFirst(w) else { fail("no workspace"); return }
+        await wait(1)
+        var report: JSON = ["ui": "macos", "version": JSON(AppInfo.version)]
+        // 遍历页面：每个都打开一次（检查不崩、能加载）
+        let s = Workspaces.shared.session!
+        let all = s.pages.values.filter { !$0.isFile }.map { $0.id }.sorted()
+        var opened = 0
+        for id in all.prefix(Int(ProcessInfo.processInfo.environment["LEMON_NOTE_TEST_LIMIT"] ?? "60") ?? 60) {
+            w.workbench.openPage(id)
+            await wait(0.25)
+            opened += 1
+        }
+        report["pages_opened"] = JSON(opened)
+        w.workbench.closeActiveTab()
+        await wait(0.5)
+        guard let big = await bigPage() else { fail("no page"); return }
+        // 先热身一次，再量基线
+        w.workbench.openPage(big, newTab: true)
+        await wait(1.5)
+        w.workbench.closeActiveTab()
+        await wait(1)
+        autoreleasepool {}
+        let base = ResourceCounter.footprintMB()
+        let baseCounts = ResourceCounter.shared.snapshot()
+        let t0 = Date()
+        for i in 0..<50 {
+            w.workbench.openPage(big, newTab: true)
+            await wait(0.6)
+            // 滚到底再回来，让虚拟化建 / 拆块视图
+            if let pv = w.workbench.activePage, let sv = pv.subviews.compactMap({ $0 as? NSScrollView }).first {
+                sv.contentView.scroll(to: NSPoint(x: 0, y: (sv.documentView?.frame.height ?? 0)))
+                await wait(0.1)
+                sv.contentView.scroll(to: .zero)
+            }
+            w.workbench.closeActiveTab()
+            await wait(0.3)
+            if i % 10 == 9 { log("open/close \(i + 1)/50  mem \(String(format: "%.1f", ResourceCounter.footprintMB())) MB") }
+        }
+        await wait(2)
+        let after = ResourceCounter.footprintMB()
+        let afterCounts = ResourceCounter.shared.snapshot()
+        report["open_close"] = ["page": JSON(big), "times": 50, "seconds": JSON(Date().timeIntervalSince(t0)), "mem_before_mb": JSON(base), "mem_after_mb": JSON(after),
+                                "mem_diff_mb": JSON(after - base), "counts_before": JSON(baseCounts.mapValues { JSON($0) }), "counts_after": JSON(afterCounts.mapValues { JSON($0) })]
+        log(String(format: "open/close ×50: %.1f → %.1f MB (差 %.1f MB)", base, after, after - base))
+        // 切换工作区 20 次（只有一个工作区时在它和「无工作区」之间来回）
+        let wsIDs = Workspaces.shared.items.map { $0.id }
+        let wbase = ResourceCounter.footprintMB()
+        for i in 0..<20 {
+            let id = wsIDs[i % max(1, wsIDs.count)]
+            try? await Workspaces.shared.activate(id)
+            _ = await until(10) { Workspaces.shared.session?.pages.isEmpty == false }
+            await wait(0.8)
+        }
+        await wait(2)
+        let wafter = ResourceCounter.footprintMB()
+        report["switch_ws"] = ["times": 20, "workspaces": JSON(wsIDs.count), "mem_before_mb": JSON(wbase), "mem_after_mb": JSON(wafter), "mem_diff_mb": JSON(wafter - wbase),
+                               "counts_after": JSON(ResourceCounter.shared.snapshot().mapValues { JSON($0) })]
+        log(String(format: "switch ws ×20: %.1f → %.1f MB (差 %.1f MB)", wbase, wafter, wafter - wbase))
+        let pass = (after - base) < 10 && (wafter - wbase) < 10
+        report["pass"] = JSON(pass)
+        report["missing_strings"] = JSON(Array(L10n.missing).sorted())
+        try? report.pretty().write(toFile: outDir + "/report.json", atomically: true, encoding: .utf8)
+        log(pass ? "PASS" : "FAIL（内存差超过 10 MB）")
+        exit(pass ? 0 : 1)
+    }
+}

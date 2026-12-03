@@ -75,6 +75,9 @@ class AtomBase: FlippedView, AtomView {
 
     func click(_ event: NSEvent) {}
 
+    /// 打开编辑（回车、斜杠菜单插入后）：默认触发上传占位条，各子类覆盖。
+    func openEditor() { subviews.compactMap { $0 as? PlaceholderBar }.first?.onClick?() }
+
     /// 选本机文件上传（§4.2 api.upload）。
     func pickAndUpload(types: [String], _ done: @escaping (JSON) -> Void) {
         let p = NSOpenPanel()
@@ -529,6 +532,8 @@ class LinkCardAtom: AtomBase {
     }
 
     func fetchMeta(_ u: String) {}
+
+    override func openEditor() { if let f = field { window?.makeFirstResponder(f) } }
 
     override func layout() { super.layout(); field?.frame = NSRect(x: 0, y: 8, width: min(bounds.width, 480), height: 26) }
 

@@ -109,6 +109,8 @@ final class SourceSceneAtom: AtomBase, NSTextViewDelegate {
         }
     }
 
+    override func openEditor() { if editor == nil { toggleEditor() } else { window?.makeFirstResponder(editorText) } }
+
     private func toggleEditor() {
         guard editable else { return }
         if let e = editor {
@@ -289,6 +291,8 @@ final class MindmapAtom: AtomBase {
         }
     }
 
+    override func openEditor() { click(NSEvent()) }
+
     override func click(_ event: NSEvent) {
         guard let b = block else { return }
         MindmapEditor.open(data: node["attrs"]["data"], editable: editable, in: window) { [weak self] newData in
@@ -392,6 +396,8 @@ final class WhiteboardAtom: AtomBase {
             (t as NSString).draw(at: NSPoint(x: br.minX + 7, y: br.minY + 3), withAttributes: a)
         }
     }
+
+    override func openEditor() { click(NSEvent()) }
 
     override func click(_ event: NSEvent) {
         WhiteboardEditor.open(data: node["attrs"]["data"], title: node["attrs"]["title"].str, editable: editable, pageID: pageID, in: window) { [weak self] d in
