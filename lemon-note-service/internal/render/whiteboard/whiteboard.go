@@ -4,10 +4,6 @@ package whiteboard
 
 import (
 	"encoding/json"
-	"errors"
-
-	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/scene"
-	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/theme"
 )
 
 // Viewport 是视口：画布坐标 (X, Y) 显示在左上角，Zoom 倍，界面区域 W × H（逻辑像素）。
@@ -27,11 +23,6 @@ type RenderRequest struct {
 	Editing  string          `json:"editing"`
 }
 
-// Render 渲染白板。
-func Render(req RenderRequest, th *theme.Theme) (*scene.Scene, error) {
-	return scene.New(1, 1, ""), nil
-}
-
 // HitRequest 是 whiteboard.hit 的参数（画布坐标）。
 type HitRequest struct {
 	Data      json.RawMessage `json:"data"`
@@ -39,6 +30,9 @@ type HitRequest struct {
 	Y         float64         `json:"y"`
 	Tolerance float64         `json:"tolerance"`
 	Selected  []string        `json:"selected"`
+	// 以下为补充字段：Zoom 是当前缩放（控制点大小按屏幕像素算，默认 1）；IncludeLocked 为真时锁定的元素也能命中（右键菜单解锁用）。
+	Zoom          float64 `json:"zoom,omitempty"`
+	IncludeLocked bool    `json:"include_locked,omitempty"`
 }
 
 // HitResult 是命中结果：ID 为空表示没有命中；Handle 是选中框的控制点（n、s、e、w、ne、nw、se、sw、rotation）或线的端点（start、end、point:<i>）。
@@ -46,9 +40,6 @@ type HitResult struct {
 	ID     string `json:"id"`
 	Handle string `json:"handle,omitempty"`
 }
-
-// Hit 命中测试。
-func Hit(req HitRequest) (HitResult, error) { return HitResult{}, nil }
 
 // EditRequest 是 whiteboard.edit 的参数。
 type EditRequest struct {
@@ -62,6 +53,3 @@ type EditResult struct {
 	Data    json.RawMessage `json:"data"`
 	Changed []string        `json:"changed"`
 }
-
-// Edit 编辑白板。
-func Edit(req EditRequest) (*EditResult, error) { return nil, errors.New("尚未实现") }
