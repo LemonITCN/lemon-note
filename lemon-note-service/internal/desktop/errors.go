@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render"
 	"io/fs"
 	"os"
 )
@@ -71,6 +72,10 @@ func toRPCError(err error) *Error {
 	var rc interface{ RPCCode() string }
 	if errors.As(err, &rc) {
 		return &Error{Code: rc.RPCCode(), Message: err.Error()}
+	}
+	var re *render.Error
+	if errors.As(err, &re) {
+		return &Error{Code: re.Code, Message: re.Message, Status: re.Status, Extra: re.Extra}
 	}
 	var tu *TLSUntrustedError
 	if errors.As(err, &tu) {

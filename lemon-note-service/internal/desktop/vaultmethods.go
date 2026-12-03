@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/desktop/icons"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/icons"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/vault"
 )
 
@@ -23,6 +23,7 @@ func (c *Core) mVaultSettingsGet(ctx context.Context, p json.RawMessage) (any, e
 	if err != nil {
 		return nil, err
 	}
+	v.ProjectDailyTemplates(ctx) // 日记 / 模板以引擎为准（§6.7）
 	return map[string]any{"settings": v.Settings(), "vault_id": v.Info.VaultID, "path": v.Root, "owner_name": v.Info.OwnerName,
 		"settings_conflicts": nonNil(v.Conflicts)}, nil
 }
@@ -42,6 +43,50 @@ func (c *Core) mVaultSettingsSet(ctx context.Context, p json.RawMessage) (any, e
 	v, _, err := c.vaultOf(ctx, in.WS)
 	if err != nil {
 		return nil, err
+	}
+	// 日记 / 模板设置的真源是引擎（§6.7）：先写进引擎，vault.json 里这两项由投影写出
+	var patch map[string]json.RawMessage
+	if err := json.Unmarshal(in.Settings, &patch); err != nil {
+		return nil, badRequest("settings 格式不正确")
+	}
+	if patch["daily"] != nil || patch["templates"] != nil {
+		cur := v.Settings()
+		d, t := cur.Daily, cur.Templates
+		var dp, tp map[string]any
+		_ = json.Unmarshal(patch["daily"], &dp)
+		_ = json.Unmarshal(patch["templates"], &tp)
+		// 只给了路径没给 id：按路径找页面（旧 id 作废）
+		if _, ok := dp["folder"]; ok {
+			if _, id := dp["parent_id"]; !id {
+				d.ParentID = ""
+			}
+		}
+		if _, ok := dp["template"]; ok {
+			if _, id := dp["template_id"]; !id {
+				d.TemplateID = ""
+			}
+		}
+		if _, ok := tp["folder"]; ok {
+			if _, id := tp["parent_id"]; !id {
+				t.ParentID = ""
+			}
+		}
+		if patch["daily"] != nil {
+			if err := json.Unmarshal(patch["daily"], &d); err != nil {
+				return nil, badRequest("daily 的值不正确：%v", err)
+			}
+		}
+		if patch["templates"] != nil {
+			if err := json.Unmarshal(patch["templates"], &t); err != nil {
+				return nil, badRequest("templates 的值不正确：%v", err)
+			}
+		}
+		if err := v.SetDailyTemplates(ctx, d, t); err != nil {
+			return nil, badRequest("%v", err)
+		}
+		delete(patch, "daily")
+		delete(patch, "templates")
+		in.Settings, _ = json.Marshal(patch)
 	}
 	var perr error
 	s, err := v.SetSettings(func(s *vault.Settings) {

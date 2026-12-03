@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render"
 	"sort"
 	"strings"
 	"time"
@@ -17,8 +18,9 @@ var injectedMethods = []string{
 	"edit.html_to_blocks", "edit.merge3",
 	"md.parse", "md.render",
 	"render.mermaid", "render.graphviz", "render.math", "render.chart", "render.mindmap", "render.whiteboard", "render.graph", "render.icon_bitmap",
+	"render.chart_svg", "render.scene_svg", "render.scene_png", "render.markdown", "selftest.samples",
 	"mindmap.edit", "whiteboard.edit", "whiteboard.hit",
-	"code.tokens",
+	"code.tokens", "core.icons", "core.palette",
 }
 
 func notImplemented(name string) Handler {
@@ -34,14 +36,15 @@ func (c *Core) registerMethods() {
 	}
 	for name, h := range c.opts.Methods {
 		if h != nil {
+			if diskCachedRender[name] && c.rcache != nil {
+				h = c.rcache.wrap(name, h)
+			}
 			m[name] = h
 		}
 	}
 	builtin := map[string]Handler{
 		"core.hello":             c.mHello,
 		"core.strings":           c.mStrings,
-		"core.icons":             c.mIcons,
-		"core.palette":           c.mPalette,
 		"core.settings.get":      c.mSettingsGet,
 		"core.settings.set":      c.mSettingsSet,
 		"core.set_theme":         c.mSetTheme,
@@ -139,7 +142,8 @@ func (c *Core) methodNames() []string {
 	return out
 }
 
-var installKinds = map[string]bool{"app_bundle": true, "installer": true, "portable": true, "deb": true, "rpm": true, "tarball": true}
+var installKinds = map[string]bool{installAppBundle: true, installInstaller: true, installPortable: true, installDeb: true, installRPM: true,
+	installTarball: true, installAppImage: true}
 
 // core.hello {ui, ui_version, os_version, lang, theme, metrics, install_kind?} →
 // {version, protocol, data_dir, cache_dir, settings, strings_hash, lang, timezone, workspaces, active_ws, methods, updated?, update_error?}
@@ -164,7 +168,7 @@ func (c *Core) mHello(ctx context.Context, p json.RawMessage) (any, error) {
 		return nil, badRequest("ui 只能是 macos、windows、linux、ios、android")
 	}
 	if in.InstallKind != "" && !installKinds[in.InstallKind] {
-		return nil, badRequest("install_kind 只能是 app_bundle、installer、portable、deb、rpm、tarball（开发版不传）")
+		return nil, badRequest("install_kind 只能是 app_bundle、installer、portable、deb、rpm、tarball、appimage（开发版不传）")
 	}
 	theme := in.Theme
 	if theme != "dark" {
@@ -178,6 +182,9 @@ func (c *Core) mHello(ctx context.Context, p json.RawMessage) (any, error) {
 	}
 	c.theme = theme
 	c.envMu.Unlock()
+	render.SetEnv(theme, in.Metrics)
+	c.rcache.setMetrics(in.Metrics)
+	c.syncRenderAccent()
 	if c.opts.SetEnv != nil {
 		c.opts.SetEnv(theme, in.Metrics)
 	}
@@ -241,7 +248,20 @@ func (c *Core) mSettingsSet(ctx context.Context, p json.RawMessage) (any, error)
 	if err := bind(p, &patch); err != nil {
 		return nil, err
 	}
-	return c.client.setSettings(patch, c.uiName())
+	out, err := c.client.setSettings(patch, c.uiName())
+	if err == nil {
+		c.syncRenderAccent() // 换了强调色：公共引擎没给 accent 的方法（core.palette 等）跟着换
+	}
+	return out, err
+}
+
+// syncRenderAccent 把客户端设置里的强调色（appearance.accent）交给公共引擎。
+func (c *Core) syncRenderAccent() {
+	if ap, ok := c.client.get("appearance").(map[string]any); ok {
+		if a, _ := ap["accent"].(string); a != "" {
+			render.SetAccent(a)
+		}
+	}
 }
 
 // core.set_theme {theme, metrics?} → {}
@@ -260,6 +280,8 @@ func (c *Core) mSetTheme(ctx context.Context, p json.RawMessage) (any, error) {
 	c.envMu.Lock()
 	c.theme = theme
 	c.envMu.Unlock()
+	render.SetEnv(theme, in.Metrics)
+	c.rcache.setMetrics(in.Metrics)
 	if c.opts.SetEnv != nil {
 		c.opts.SetEnv(theme, in.Metrics)
 	}

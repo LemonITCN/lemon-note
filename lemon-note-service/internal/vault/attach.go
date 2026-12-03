@@ -16,6 +16,7 @@ import (
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/app"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/datadir"
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/files"
+	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/model"
 )
 
 // 仓库附件适配器（§6.5）：files 表照记元数据与 sha256，内容就是仓库里的那个文件（不复制到 .lemon/data/blobs）；
@@ -61,6 +62,17 @@ func (a *attachStore) Put(r io.Reader, hint files.Hint, maxSize int64) (string, 
 		return "", 0, fmt.Errorf("文件超过大小上限 %d 字节", maxSize)
 	}
 	sha := hex.EncodeToString(h.Sum(nil))
+	if hint.Path == "" && v.pageOutside(hint.PageID) {
+		// 投影范围外的页面（托管仓库里同一账号其他空间的内容）：附件放本机缓存，不进仓库文件夹
+		dst := filepath.Join(v.outsideDir(), sha)
+		if st, err := os.Stat(dst); err == nil && st.Size() == n {
+			return sha, n, nil
+		}
+		if err := datadir.MoveIntoPlace(tmp, dst, 0o644); err != nil {
+			return "", 0, err
+		}
+		return sha, n, nil
+	}
 	v.fsMu.Lock()
 	defer v.fsMu.Unlock()
 	rel := a.target(hint)
@@ -158,6 +170,9 @@ func (a *attachStore) freeAttachName(rel string) string {
 func (a *attachStore) Open(sha string) (*os.File, error) {
 	rec, ok := a.v.ix.bySha(sha)
 	if !ok {
+		if p, ok := a.v.outsideFile(sha); ok {
+			return os.Open(p)
+		}
 		return nil, ErrMissing
 	}
 	f, err := os.Open(a.v.abs(rec.Path))
@@ -171,7 +186,7 @@ func (a *attachStore) Open(sha string) (*os.File, error) {
 func (v *Vault) FilePath(sha string) (string, bool) {
 	rec, ok := v.ix.bySha(sha)
 	if !ok {
-		return "", false
+		return v.outsideFile(sha)
 	}
 	p := v.abs(rec.Path)
 	if _, err := os.Stat(p); err != nil {
@@ -267,4 +282,38 @@ func (v *Vault) pageFolderOf(id string) string {
 		return pageDir(r)
 	}
 	return v.pageFolder(id)
+}
+
+// outsideDir 投影范围外的附件放在本机缓存里（不同步、可以随时重新下载）：<缓存>/engines/<仓库 id>/outside-blobs/<sha256>。
+// 托管仓库的同步引擎拉的是整个账号能看到的内容（§8.4），其他空间的附件不该塞进仓库文件夹。
+func (v *Vault) outsideDir() string {
+	if v.opts.CacheRoot == "" {
+		return filepath.Join(v.Root, MetaDir, "cache", "outside-blobs")
+	}
+	return filepath.Join(v.opts.CacheRoot, "engines", v.Info.VaultID, "outside-blobs")
+}
+
+func (v *Vault) outsideFile(sha string) (string, bool) {
+	if len(sha) != 64 || strings.ContainsAny(sha, "/\\.") {
+		return "", false
+	}
+	p := filepath.Join(v.outsideDir(), sha)
+	if _, err := os.Stat(p); err != nil {
+		return "", false
+	}
+	return p, true
+}
+
+// pageOutside 页面在投影范围之外（只有托管仓库会有：同一账号其他空间、托管页面以外的页面）。
+// 不认识的页面当作范围内（沿用原来的放法）。
+func (v *Vault) pageOutside(pageID string) bool {
+	if pageID == "" || v.svc == nil || v.opts.MultiSpace || v.Settings().Remote == nil {
+		return false
+	}
+	m, ok := v.svc.Cat.Page(pageID)
+	if !ok {
+		return false
+	}
+	_, in := v.scopeOf(&model.Page{ID: m.ID, SpaceID: m.SpaceID})
+	return !in
 }

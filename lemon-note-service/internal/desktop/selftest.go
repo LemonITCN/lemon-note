@@ -13,7 +13,7 @@ import (
 )
 
 // SelfTest（docs/desktop.md §17）：在临时目录里起一个核心，经真实的 NDJSON 管道把 RPC 方法冒烟一遍：
-// 握手、文案、图标、颜色、设置、命令表、新建仓库、经 api 建页读页、仓库设置、关闭。任何一步失败返回错误。
+// 握手、文案、图标、颜色、设置、命令表、新建仓库、经 api 建页读页、仓库设置、公共引擎的绘制、关闭。任何一步失败返回错误。
 func SelfTest(ctx context.Context, log io.Writer, methods map[string]Handler) error {
 	tmp, err := os.MkdirTemp("", "lemon-note-selftest-*")
 	if err != nil {
@@ -168,6 +168,12 @@ func (s *selftester) run(vaultDir string) error {
 		p any
 	}{
 		{"edit.slash_items", map[string]any{"lang": "zh-CN"}},
+		{"render.mermaid", map[string]any{"code": "graph TD\n  A[自测] --> B[通过]"}},
+		{"render.graphviz", map[string]any{"code": "digraph { 自测 -> 通过 }"}},
+		{"render.math", map[string]any{"latex": `x = \frac{-b \pm \sqrt{b^2-4ac}}{2a}`, "display": true}},
+		{"render.mindmap", map[string]any{"root": map[string]any{"id": "r", "text": "自测", "children": []any{map[string]any{"id": "a", "text": "分支"}}}}},
+		{"render.icon_bitmap", map[string]any{"name": "lucide:rocket", "size": 16, "scale": 2}},
+		{"code.tokens", map[string]any{"lang": "go", "text": "package main\nfunc main() {}"}},
 		{"api", map[string]any{"ws": ws, "path": "/api/search", "query": map[string]any{"q": "自测", "mode": "titles"}}},
 		{"vault.conflicts", map[string]any{"ws": ws}},
 		{"vault.recovery", map[string]any{"ws": ws}},

@@ -1,6 +1,6 @@
 // Package icons 是三端共用的图标集（docs/desktop.md §12.2，格式同 Lemi §8.2）：与网页版同一套（lemon-note-console/src/components/icons/icons.ts，
 // 24×24、描边风格），由生成器把 SVG 转成绝对坐标的 M / L / C / Z 路径命令，三端不需要 SVG 解析器；
-// 彩色图标（Icon.Color 非空）目前没有，格式保留。
+// 另有页面图标用的 Lucide 子集（lucide.json，ISC 许可，名字前缀 lucide:，线宽 2）与文件类型图标（前缀 file:，带颜色，见 FileKind）。
 package icons
 
 //go:generate go run gen/main.go
@@ -8,8 +8,10 @@ package icons
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/LemonITCN/lemon-note/lemon-note-service/internal/render/scene"
@@ -26,13 +28,15 @@ type genPart struct {
 
 type genIcon struct {
 	color string
+	sw    float64
 	parts []genPart
 }
 
 // Icon 是一个图标。坐标在 W×H（24×24）视窗里。
 type Icon struct {
 	W, H  float64
-	Color string // 彩色图标的颜色；空 = 用当前文字色
+	Color string  // 彩色图标的颜色；空 = 用当前文字色
+	SW    float64 // 描边线宽（24 视窗下）；0 = StrokeWidth（Lucide 图标是 2）
 	Parts []Part
 }
 
@@ -57,7 +61,7 @@ var (
 func load() {
 	all = make(map[string]Icon, len(generated))
 	for name, g := range generated {
-		ic := Icon{W: 24, H: 24, Color: g.color}
+		ic := Icon{W: 24, H: 24, Color: g.color, SW: g.sw}
 		for _, p := range g.parts {
 			d, err := parseCmds(p.d)
 			if err != nil {
@@ -143,7 +147,7 @@ func parseCmds(s string) ([]scene.Seg, error) {
 	return out, nil
 }
 
-// MarshalJSON 输出 §8.2 的图标格式：{"w":24,"h":24,"color"?,"parts":[{"d":[["M",x,y],…],"stroke":true,"fill":false,"opacity"?,"dash"?,"color"?}]}。
+// MarshalJSON 输出 §8.2 的图标格式：{"w":24,"h":24,"color"?,"sw"?,"parts":[{"d":[["M",x,y],…],"stroke":true,"fill":false,"opacity"?,"dash"?,"color"?}]}。
 func (ic Icon) MarshalJSON() ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString(`{"w":`)
@@ -153,6 +157,10 @@ func (ic Icon) MarshalJSON() ([]byte, error) {
 	if ic.Color != "" {
 		b.WriteString(`,"color":`)
 		b.WriteString(strconv.Quote(ic.Color))
+	}
+	if ic.SW > 0 {
+		b.WriteString(`,"sw":`)
+		b.WriteString(scene.FormatNum(ic.SW))
 	}
 	b.WriteString(`,"parts":[`)
 	for i, p := range ic.Parts {
@@ -238,7 +246,11 @@ func Draw(name string, x, y, size float64, color string) []scene.Item {
 		}
 		if p.Stroke {
 			path.Stroke = col
-			path.SW = StrokeWidth * k
+			sw := StrokeWidth
+			if ic.SW > 0 {
+				sw = ic.SW
+			}
+			path.SW = sw * k
 			if len(p.Dash) > 0 {
 				path.Dash = make([]float64, len(p.Dash))
 				for i, v := range p.Dash {
@@ -247,6 +259,48 @@ func Draw(name string, x, y, size float64, color string) []scene.Item {
 			}
 		}
 		out = append(out, path)
+	}
+	return out
+}
+
+// FileKind 按扩展名给出文件类型图标名（file:<类型>，§6.6 散落文件与附件）。
+func FileKind(name string) string {
+	ext := strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
+	switch ext {
+	case "pdf":
+		return "file:pdf"
+	case "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "heic", "avif", "tif", "tiff", "ico":
+		return "file:image"
+	case "mp4", "mov", "webm", "mkv", "m4v", "avi":
+		return "file:video"
+	case "mp3", "wav", "m4a", "flac", "aac", "ogg", "opus":
+		return "file:audio"
+	case "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz":
+		return "file:archive"
+	case "doc", "docx", "pages", "odt", "rtf":
+		return "file:doc"
+	case "xls", "xlsx", "numbers", "ods", "csv", "tsv":
+		return "file:sheet"
+	case "ppt", "pptx", "key", "odp":
+		return "file:slide"
+	case "json", "yaml", "yml", "toml", "xml":
+		return "file:json"
+	case "md", "markdown":
+		return "file:markdown"
+	case "txt", "log":
+		return "file:text"
+	case "go", "js", "ts", "py", "java", "c", "cpp", "h", "rs", "swift", "kt", "cs", "rb", "php", "sh", "sql", "html", "css", "vue":
+		return "file:code"
+	}
+	return "file:generic"
+}
+
+// FileKinds 常见扩展名 → 文件类型图标名（core.icons 一起下发，界面不用自己维护这张表）。
+func FileKinds() map[string]string {
+	out := map[string]string{}
+	for _, ext := range []string{"pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "heic", "mp4", "mov", "webm", "mp3", "wav", "m4a", "zip", "rar", "7z", "gz",
+		"doc", "docx", "pages", "xls", "xlsx", "numbers", "csv", "ppt", "pptx", "key", "json", "yaml", "md", "txt", "go", "js", "ts", "py", "html", "css"} {
+		out[ext] = FileKind("x." + ext)
 	}
 	return out
 }

@@ -248,8 +248,27 @@ func (t themeParam) get() *theme.Theme { return Theme(t.Theme, t.Accent) }
 
 // ---------- core ----------
 
-func coreIcons(_ context.Context, _ json.RawMessage) (any, error) {
-	return map[string]any{"icons": icons.All()}, nil
+// coreIcons：{names?} → {icons: {名字: Icon}, file_kinds: {扩展名: 图标名}, default_file}。不带 names 返回全部
+// （网页版图标集 + lucide: 页面图标 + file: 文件类型图标，界面启动时取一次缓存）。
+func coreIcons(_ context.Context, p json.RawMessage) (any, error) {
+	var in struct {
+		Names []string `json:"names"`
+	}
+	if err := bind(p, &in); err != nil {
+		return nil, err
+	}
+	var out map[string]icons.Icon
+	if len(in.Names) == 0 {
+		out = icons.All()
+	} else {
+		out = map[string]icons.Icon{}
+		for _, n := range in.Names {
+			if ic, ok := icons.Get(n); ok {
+				out[n] = ic
+			}
+		}
+	}
+	return map[string]any{"icons": out, "file_kinds": icons.FileKinds(), "default_file": "file:generic"}, nil
 }
 
 // corePalette：{theme?, accent?} → §14.3 的全部颜色令牌（见 theme.Palette）。
@@ -851,3 +870,6 @@ func (c *lru) put(k [32]byte, v any) {
 		delete(c.m, last.Value.(*lruEntry).k)
 	}
 }
+
+// ClearCache 清空结果的内存缓存（核心收到系统内存警告时调用，core.trim_memory）。
+func ClearCache() { cache.clear() }
