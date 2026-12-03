@@ -37,6 +37,7 @@ type ctx struct {
 	maxW  float64 // 调用方给的最大宽度（0 = 不限）
 	title string  // front matter 里的标题
 	kind  string  // 图类型
+	raw   []string // 原始代码按行（缩进敏感的思维导图要用）
 }
 
 // Render 解析并排版 Mermaid 代码。场景背景为空（透明）；W/H 为自然大小，界面放不下时自己整体缩放。
@@ -50,7 +51,7 @@ func Render(code string, th *theme.Theme, maxWidth float64) (*scene.Scene, *Erro
 	p.Error, p.ErrorBg = th.Diagram.Error, th.Diagram.ErrorBg
 	mt := *th
 	mt.Diagram = p.DiagramColors
-	c := &ctx{th: &mt, p: p, maxW: maxWidth, title: title}
+	c := &ctx{th: &mt, p: p, maxW: maxWidth, title: title, raw: raw}
 	if len(lines) == 0 {
 		e := &Error{Line: 1, Message: "图的代码为空"}
 		return errorScene(c, e, raw, false), e
@@ -75,6 +76,14 @@ func Render(code string, th *theme.Theme, maxWidth float64) (*scene.Scene, *Erro
 		sc, err = renderPie(c, lines)
 	case "gantt":
 		sc, err = renderGantt(c, lines)
+	case "journey":
+		sc, err = renderJourney(c, lines)
+	case "mindmap":
+		sc, err = renderMindmap(c, lines)
+	case "timeline":
+		sc, err = renderTimeline(c, lines)
+	case "quadrantchart":
+		sc, err = renderQuadrant(c, lines)
 	default:
 		e := &Error{Line: head.no, Message: "不支持的图类型：" + kw}
 		return errorScene(c, e, raw, true), e
