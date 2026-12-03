@@ -685,16 +685,13 @@ jobs:
             echo "没有配置 RELEASE_SIGNING_KEY：核心不带发布公钥，客户端在线升级关闭"
           fi
       - name: 构建 deb、rpm、tar.gz、AppImage
-        # 打包脚本归 Linux 客户端模块（lemon-note-desktop/scripts/build-linux.sh）；它进 main 之前这一步只提示、不出资产
+        # 打包脚本归 Linux 客户端模块（lemon-note-desktop/scripts/build-linux.sh）；GitHub 运行器上不用容器（容器镜像走国内源），直接装系统依赖编译
         run: |
           S=lemon-note-desktop/scripts/build-linux.sh
-          if [ ! -f "$S" ]; then
-            echo "::notice::还没有 Linux 原生客户端的打包脚本（${S}），跳过"
-            exit 0
-          fi
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential pkg-config libgtk-4-dev rpm >/dev/null
-          OUT="$PWD/out" bash "$S"
+          sudo apt-get install -y -qq build-essential pkg-config libgtk-4-dev librsvg2-bin dpkg-dev rpm >/dev/null
+          rustup toolchain install stable --profile minimal
+          OUT="$PWD/out" bash "$S" --no-docker --arch ${{ matrix.arch }}
           V="$(scripts/version.sh)"
           V="${V#v}"
           for e in deb rpm tar.gz; do
