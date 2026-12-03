@@ -1,24 +1,31 @@
 import Foundation
 
 /// 极简的观察者：订阅方以自身为 owner，owner 释放后自动失效（主线程使用）。
+/// 弱引用盒子（非泛型）。订阅者的弱引用放在这里而不是泛型结构体里：
+/// Xcode 26.6（Swift 6.3.3）release 优化时内联「泛型结构体数组里带 weak 字段」的析构会让编译器崩溃（signal 11）。
+private final class WeakOwner {
+    weak var value: AnyObject?
+    init(_ value: AnyObject) { self.value = value }
+}
+
 public final class Signal<T> {
-    private struct Sub { weak var owner: AnyObject?; let fn: (T) -> Void }
+    private struct Sub { let owner: WeakOwner; let fn: (T) -> Void }
     private var subs: [Sub] = []
 
     public init() {}
 
     public func on(_ owner: AnyObject, _ fn: @escaping (T) -> Void) {
-        subs.removeAll { $0.owner == nil }
-        subs.append(Sub(owner: owner, fn: fn))
+        subs.removeAll { $0.owner.value == nil }
+        subs.append(Sub(owner: WeakOwner(owner), fn: fn))
     }
 
     public func off(_ owner: AnyObject) {
-        subs.removeAll { $0.owner == nil || $0.owner === owner }
+        subs.removeAll { $0.owner.value == nil || $0.owner.value === owner }
     }
 
     public func emit(_ v: T) {
         let list = subs
-        for s in list where s.owner != nil { s.fn(v) }
+        for s in list where s.owner.value != nil { s.fn(v) }
     }
 }
 
