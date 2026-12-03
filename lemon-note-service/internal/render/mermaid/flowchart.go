@@ -1043,10 +1043,11 @@ func (f *flowchart) renderScope(c *ctx, scope, dir string) ([]scene.Item, float6
 		shapes[id] = &shape{kind: k, cx: rc.CX(), cy: rc.CY(), w: in.w, h: in.h}
 	}
 	type lbl struct {
-		x, y float64
-		s    string
-		md   *mdBlock
-		col  string
+		x, y   float64
+		ox, oy float64
+		s      string
+		md     *mdBlock
+		col    string
 	}
 	var labels []lbl
 	for k, i := range eidx {
@@ -1107,7 +1108,7 @@ func (f *flowchart) renderScope(c *ctx, scope, dir string) ([]scene.Item, float6
 		}
 		if r.HasLabel && (edgeLabel[i] != "" || edgeMD[i] != nil) {
 			p := nearestOnPath(pd, r.Label)
-			labels = append(labels, lbl{p[0], p[1], edgeLabel[i], edgeMD[i], stc.color})
+			labels = append(labels, lbl{p[0], p[1], r.Label[0], r.Label[1], edgeLabel[i], edgeMD[i], stc.color})
 		}
 	}
 	// 子图（外层先画），标题避开穿过的连线
@@ -1160,6 +1161,22 @@ func (f *flowchart) renderScope(c *ctx, scope, dir string) ([]scene.Item, float6
 	b.Add(eb.Items...)
 	for _, t := range late {
 		c.haloText(b, t, lateBg[t])
+	}
+	{
+		pos, orig, size := make([]pt, len(labels)), make([]pt, len(labels)), make([]pt, len(labels))
+		for i, l := range labels {
+			pos[i], orig[i] = pt{l.x, l.y}, pt{l.ox, l.oy}
+			if l.md != nil {
+				size[i] = pt{l.md.w + 6, l.md.h + 2}
+			} else {
+				w, h := c.textBox(l.s, scene.Font{Size: 12})
+				size[i] = pt{w + 6, h + 2}
+			}
+		}
+		declutter(pos, orig, size)
+		for i := range labels {
+			labels[i].x, labels[i].y = pos[i][0], pos[i][1]
+		}
 	}
 	for _, l := range labels {
 		if l.md != nil {

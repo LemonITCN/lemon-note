@@ -593,3 +593,26 @@ func (c *ctx) finish(items []scene.Item, w, h float64, tips []scene.Tip) *scene.
 	sc.Add(g)
 	return sc
 }
+
+// declutter 连线文字贴到曲线上后可能互相压住（两条来回的线文字挨得很近时）：压住的那几个退回布局给的位置
+// （布局保证文字之间不重叠）。pos 是贴线后的中心，orig 是布局给的中心，size 是文字框宽高。
+func declutter(pos, orig, size []pt) {
+	n := len(pos)
+	hit := func(i, j int) bool {
+		return math.Abs(pos[i][0]-pos[j][0]) < (size[i][0]+size[j][0])/2+2 && math.Abs(pos[i][1]-pos[j][1]) < (size[i][1]+size[j][1])/2+1
+	}
+	for round := 0; round < 3; round++ {
+		changed := false
+		for i := 0; i < n; i++ {
+			for j := i + 1; j < n; j++ {
+				if hit(i, j) && (pos[i] != orig[i] || pos[j] != orig[j]) {
+					pos[i], pos[j] = orig[i], orig[j]
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			return
+		}
+	}
+}
