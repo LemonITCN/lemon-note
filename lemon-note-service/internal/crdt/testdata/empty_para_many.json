@@ -1,0 +1,102 @@
+{
+ "name": "连续多个空段落与插入",
+ "desc": "",
+ "base": {
+  "type": "blockquote",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph"
+   },
+   {
+    "type": "paragraph"
+   },
+   {
+    "type": "paragraph"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    0,
+    0,
+    "1"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    2,
+    0,
+    0,
+    "3"
+   ]
+  },
+  {
+   "sync": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "r": "a",
+   "json": {
+    "type": "blockquote",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "1"
+      ]
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph"
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       "3"
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "blockquote",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "1"
+    ]
+   },
+   {
+    "type": "paragraph"
+   },
+   {
+    "type": "paragraph"
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     "3"
+    ]
+   }
+  ]
+ }
+}
