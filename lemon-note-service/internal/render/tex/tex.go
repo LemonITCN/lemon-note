@@ -40,7 +40,7 @@ type Result struct {
 	Baseline float64
 	Error    *Error
 
-	Width, Height, Depth float64 // KaTeX 盒子：宽、基线以上、基线以下（像素）
+	Width, Height, Depth float64 // KaTeX 盒子：宽（含 \tag 编号）、基线以上、基线以下（像素）
 	Left                 float64 // KaTeX 盒子左边在 Scene 里的横坐标（墨迹伸到左边外面时大于 0）
 }
 
