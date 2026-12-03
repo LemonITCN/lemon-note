@@ -42,10 +42,11 @@ case "${TARGET}" in
 esac
 
 mkdir -p "${OUT}"
-VERSION="$(cd "${ROOT}" && git rev-list --count HEAD 2>/dev/null || echo 0)"
-for f in app/build/outputs/apk/*/*.apk app/build/outputs/bundle/*/*.aab; do
-  [ -f "${f}" ] || continue
-  base="$(basename "${f}")"
-  cp "${f}" "${OUT}/LemonNote-0.1.${VERSION}-android-${base#app-}"
-done
+# 资产名 LemonNote-<版本>-android.<apk|aab>（§16）；版本取 LEMON_NOTE_VERSION_NAME（CI 用 scripts/version.sh），本机按提交数
+VERSION="${LEMON_NOTE_VERSION_NAME:-0.1.$(cd "${ROOT}" && git rev-list --count HEAD 2>/dev/null || echo 0)}"
+case "${TARGET}" in
+  debug) cp app/build/outputs/apk/debug/app-debug.apk "${OUT}/LemonNote-${VERSION}-android-debug.apk" ;;
+  release) cp app/build/outputs/apk/release/app-release.apk "${OUT}/LemonNote-${VERSION}-android.apk" ;;
+  bundle) cp app/build/outputs/bundle/release/app-release.aab "${OUT}/LemonNote-${VERSION}-android.aab" ;;
+esac
 ls -la "${OUT}" 2>/dev/null || true
