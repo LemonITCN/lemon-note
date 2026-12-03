@@ -314,9 +314,9 @@ fn wire_events(main: &Rc<MainWindow>) {
         ctx().apply_ws_state(p);
         let ws = api::s(p, "ws").to_string();
         if api::s(p, "state") == "error" && ws == ctx().active() {
-            let e = api::s(p, "error");
+            let e = p.get("error").map(|e| if e.is_string() { e.as_str().unwrap_or("").to_string() } else { api::s(e, "message").to_string() }).unwrap_or_default();
             if !e.is_empty() {
-                util::toast_error(e);
+                util::toast_error(&e);
             }
         }
     });

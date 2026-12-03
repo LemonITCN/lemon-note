@@ -23,7 +23,10 @@ pub struct Workspace {
     pub opened_at: i64,
     /// closed | starting | ready | error
     pub state: String,
-    pub error: String,
+    /// `{code, message}`（核心的 RPC 错误）
+    pub error: Value,
+    pub mcp_enabled: bool,
+    pub exists: Option<bool>,
     pub sync: Value,
     pub spaces: Value,
     pub user: Value,
@@ -53,6 +56,14 @@ impl Workspace {
 
     pub fn pending(&self) -> i64 {
         self.sync.get("pending").and_then(Value::as_i64).unwrap_or(0)
+    }
+
+    pub fn error_text(&self) -> String {
+        match &self.error {
+            Value::String(s) => s.clone(),
+            Value::Object(o) => o.get("message").and_then(Value::as_str).or_else(|| o.get("code").and_then(Value::as_str)).unwrap_or("").to_string(),
+            _ => String::new(),
+        }
     }
 
     /// 本地仓库托管到了服务器（vault.json.settings.remote）。

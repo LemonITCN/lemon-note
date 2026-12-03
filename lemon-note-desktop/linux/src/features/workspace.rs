@@ -108,7 +108,7 @@ pub fn switcher_popup(anchor: &gtk::Button) {
         if w.state == "error" {
             let e = icons::image("warning", 14);
             e.add_css_class("ln-danger");
-            e.set_tooltip_text(Some(&w.error));
+            e.set_tooltip_text(Some(&w.error_text()));
             h.append(&e);
         }
         if w.id == active {
@@ -360,7 +360,7 @@ pub fn open_vault_path(path: PathBuf, create: bool) {
                 }
             }
             Err(e) if e.code == "vault_locked" => {
-                let host = api::s(&e.extra, "host").to_string();
+                let host = api::s(&e.extra, "hostname").to_string();
                 if dialogs::confirm(None, &tr("linux.ws.locked"), &trf!("linux.ws.locked_msg", host = host), &tr("linux.ws.take_over"), true).await {
                     match call("ws.open_vault", json!({"path": p, "create": create, "take_over": true})).await {
                         Ok(r) => {

@@ -254,7 +254,7 @@ impl Ctx {
             let mut l = self.workspaces.borrow_mut();
             if let Some(w) = l.iter_mut().find(|w| w.id == id) {
                 w.state = api::s(p, "state").to_string();
-                w.error = api::s(p, "error").to_string();
+                w.error = p.get("error").cloned().unwrap_or(Value::Null);
             }
         }
         self.notify(Topic::Workspaces);
