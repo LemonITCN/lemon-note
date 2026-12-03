@@ -1,0 +1,84 @@
+{
+ "name": "白板同一元素按版本号合并",
+ "desc": "版本高的胜，与写入先后无关。",
+ "base": {
+  "type": "whiteboard",
+  "attrs": {
+   "data": {
+    "elements": [
+     {
+      "id": "e1",
+      "type": "rectangle",
+      "x": 0,
+      "y": 0,
+      "version": 1,
+      "versionNonce": 1
+     }
+    ]
+   },
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "whiteboard",
+    "attrs": {
+     "data": {
+      "elements": [
+       {
+        "id": "e1",
+        "type": "rectangle",
+        "x": 10,
+        "y": 0,
+        "version": 3,
+        "versionNonce": 1
+       }
+      ]
+     },
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "whiteboard",
+    "attrs": {
+     "data": {
+      "elements": [
+       {
+        "id": "e1",
+        "type": "rectangle",
+        "x": 20,
+        "y": 0,
+        "version": 2,
+        "versionNonce": 1
+       }
+      ]
+     },
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "whiteboard",
+  "attrs": {
+   "data": {
+    "elements": [
+     {
+      "id": "e1",
+      "type": "rectangle",
+      "x": 10,
+      "y": 0,
+      "version": 3,
+      "versionNonce": 1
+     }
+    ]
+   },
+   "id": "b1"
+  }
+ }
+}

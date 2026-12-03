@@ -1,0 +1,139 @@
+{
+  "comment": "edit.apply 测试向量（docs/desktop.md §11.7）：input 原样发给 edit.apply，结果应与 expect 完全一致；error 表示应返回该错误码。由 cases_*_test.go 生成，勿手改。",
+  "vectors": [
+    {
+      "name": "set_align/center",
+      "desc": "段落居中",
+      "input": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "ab"
+              }
+            ]
+          }
+        ],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        },
+        "cmd": "set_align",
+        "args": {
+          "align": "center"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "b1",
+              "textAlign": "center"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "ab"
+              }
+            ]
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "text",
+          "block": "b1",
+          "leaf": 0,
+          "anchor": 2,
+          "head": 2
+        }
+      }
+    },
+    {
+      "name": "set_align/image",
+      "desc": "图片对齐",
+      "input": {
+        "blocks": [
+          {
+            "type": "image",
+            "attrs": {
+              "alt": "x",
+              "id": "b1",
+              "src": "a.png"
+            }
+          }
+        ],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        },
+        "cmd": "set_align",
+        "args": {
+          "align": "right"
+        },
+        "new_ids": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5",
+          "n6",
+          "n7",
+          "n8",
+          "n9",
+          "n10",
+          "n11",
+          "n12"
+        ]
+      },
+      "expect": {
+        "blocks": [
+          {
+            "type": "image",
+            "attrs": {
+              "align": "right",
+              "alt": "x",
+              "id": "b1",
+              "src": "a.png"
+            }
+          }
+        ],
+        "changed": [
+          "b1"
+        ],
+        "removed": [],
+        "sel": {
+          "kind": "node",
+          "block": "b1",
+          "path": []
+        }
+      }
+    }
+  ]
+}

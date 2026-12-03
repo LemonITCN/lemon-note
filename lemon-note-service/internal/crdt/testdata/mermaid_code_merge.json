@@ -1,0 +1,40 @@
+{
+ "name": "Mermaid 代码字符级合并",
+ "desc": "",
+ "base": {
+  "type": "mermaid",
+  "attrs": {
+   "code": "graph TD",
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "mermaid",
+    "attrs": {
+     "code": "graph TD; A",
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "mermaid",
+    "attrs": {
+     "code": "%% x\ngraph TD",
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "mermaid",
+  "attrs": {
+   "code": "%% x\ngraph TD; A",
+   "id": "b1"
+  }
+ }
+}

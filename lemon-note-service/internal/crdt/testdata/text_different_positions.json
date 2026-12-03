@@ -1,0 +1,42 @@
+{
+ "name": "并发在不同位置输入",
+ "desc": "一人在开头、一人在末尾输入。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "hello"
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "text": [
+    0,
+    0,
+    0,
+    "A"
+   ]
+  },
+  {
+   "r": "b",
+   "text": [
+    0,
+    5,
+    5,
+    "B"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "AhelloB"
+  ]
+ }
+}

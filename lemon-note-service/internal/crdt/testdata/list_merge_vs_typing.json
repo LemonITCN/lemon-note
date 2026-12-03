@@ -1,0 +1,86 @@
+{
+ "name": "一方合并列表项另一方在后一项打字",
+ "desc": "合并后打的字在合并结果末尾。",
+ "base": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "ab"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "cd"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "bulletList",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "listItem",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "abcd"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    1,
+    2,
+    2,
+    "X"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "bulletList",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "listItem",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "abcdX"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

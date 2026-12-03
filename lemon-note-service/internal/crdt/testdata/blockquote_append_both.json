@@ -1,0 +1,92 @@
+{
+ "name": "引用块末尾并发加段落",
+ "desc": "两段都保留，b 在前。",
+ "base": {
+  "type": "blockquote",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "q"
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "blockquote",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "q"
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       "a"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "blockquote",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "q"
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       "b"
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "expect": {
+  "type": "blockquote",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "paragraph",
+    "content": [
+     "q"
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     "b"
+    ]
+   },
+   {
+    "type": "paragraph",
+    "content": [
+     "a"
+    ]
+   }
+  ]
+ }
+}

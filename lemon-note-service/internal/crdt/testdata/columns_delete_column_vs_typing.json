@@ -1,0 +1,119 @@
+{
+ "name": "删一栏与在那栏打字",
+ "desc": "打的字并进前一栏。",
+ "base": {
+  "type": "columns",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "L"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "M"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "R"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "columns",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     {
+      "type": "column",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "L"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         "R"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "r": "b",
+   "text": [
+    1,
+    1,
+    1,
+    "!"
+   ]
+  }
+ ],
+ "expect": {
+  "type": "columns",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "L!"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "column",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       "R"
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

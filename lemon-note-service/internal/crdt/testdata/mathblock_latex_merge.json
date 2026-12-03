@@ -1,0 +1,40 @@
+{
+ "name": "公式块字符级合并",
+ "desc": "",
+ "base": {
+  "type": "mathBlock",
+  "attrs": {
+   "latex": "x^2",
+   "id": "b1"
+  }
+ },
+ "steps": [
+  {
+   "r": "a",
+   "json": {
+    "type": "mathBlock",
+    "attrs": {
+     "latex": "x^2+y",
+     "id": "b1"
+    }
+   }
+  },
+  {
+   "r": "b",
+   "json": {
+    "type": "mathBlock",
+    "attrs": {
+     "latex": "\\frac{1}{2}x^2",
+     "id": "b1"
+    }
+   }
+  }
+ ],
+ "expect": {
+  "type": "mathBlock",
+  "attrs": {
+   "latex": "\\frac{1}{2}x^2+y",
+   "id": "b1"
+  }
+ }
+}

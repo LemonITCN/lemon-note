@@ -8,9 +8,9 @@ import (
 
 // 寄存器字段名。
 const (
-	fType  = "t"      // 节点类型
-	fPath  = "p"      // 标记的祖先容器 key 列表
-	fModel = "c"      // 未知类型的内容模型：inline / atom
+	fType  = "t"     // 节点类型
+	fPath  = "p"     // 直接父容器（长度 0 或 1 的 key 列表；空 = 根）
+	fModel = "c"     // 未知类型的内容模型：inline / atom
 	fAttr  = "a\x00" // 前缀：逐键属性
 )
 
@@ -25,14 +25,12 @@ type vitem struct {
 
 // vleaf 是物化后的叶子。
 type vleaf struct {
-	kind  int
-	mk    *elem // 叶子标记；nil = 规范化补出来的叶子
-	owner eid   // 属性寄存器拥有者（根叶子为 rootOwner）；mk 为 nil 且非根时无意义
-	items []vitem
-	node  *vnode
-	// 寄存器里的原始 path（只对有 mk 的非根叶子有意义）
-	rawPath []eid
-	simple  bool // 内容与一个原始叶子一一对应（见 leafInfo.simple）
+	kind   int
+	mk     *elem // 叶子标记；nil = 规范化补出来的叶子
+	owner  eid   // 属性寄存器拥有者（根叶子为 rootOwner）；mk 为 nil 且非根时无意义
+	items  []vitem
+	node   *vnode
+	simple bool // 内容与一个原始叶子一一对应（见 leafInfo.simple）
 }
 
 // vnode 是物化树的节点。
@@ -55,7 +53,8 @@ type view struct {
 	leaves []*vleaf // 文档顺序
 	edit   []*vleaf // §10.3 叶子编号
 	marks  [][]markVal
-	hasMk  bool
+	cpar   map[eid]eid   // 容器的有效父容器
+	chains map[eid][]eid // 父容器 → 容器链缓存
 }
 
 // markVal 是某个字符上一种格式的胜出操作。
@@ -212,7 +211,7 @@ func (v *view) leafNodes(r *rawLeaf) []*vnode {
 		typ, kind = "paragraph", lkInline
 	}
 	n := &vnode{typ: typ, attrs: d.attrsAt(r.mk.id, v.cut)}
-	lf := &vleaf{kind: kind, mk: r.mk, owner: r.mk.id, node: n, rawPath: d.pathAt(r.mk.id, v.cut)}
+	lf := &vleaf{kind: kind, mk: r.mk, owner: r.mk.id, node: n}
 	n.leaf = lf
 	if kind == lkAtom {
 		if len(r.items) > 0 {
@@ -235,26 +234,109 @@ func synthContainer(typ string) *vnode {
 	return &vnode{typ: typ, attrs: map[string]string{}, synthetic: true}
 }
 
-// buildContainerTree 按标记的 path 把叶子放进容器。
+// parentOf 返回拥有者（标记或容器）寄存器里的直接父容器；零值表示根。
+func (d *Doc) parentOf(ownerID eid, cut uint64) eid {
+	p := d.pathAt(ownerID, cut)
+	if len(p) == 0 {
+		return eid{}
+	}
+	return p[len(p)-1]
+}
+
+// isContainerKey 判断 key 在 cut 时是不是一个容器（有类型寄存器、不是元素也不是根）。
+func (d *Doc) isContainerKey(key eid, cut uint64) bool {
+	if key.zero() {
+		return false
+	}
+	if _, isElem := d.byID[key]; isElem {
+		return false
+	}
+	_, ok := d.containerType(key, cut)
+	return ok
+}
+
+// containerParents 计算所有容器的有效父容器：父容器不存在时挂到根；成环时环里最后一次
+// 改父容器的那个（写入 id 最大）挂到根。结果与遍历顺序无关。
+func (d *Doc) containerParents(cut uint64) map[eid]eid {
+	par := map[eid]eid{}
+	for id := range d.owners {
+		if !d.isContainerKey(id, cut) {
+			continue
+		}
+		p := d.parentOf(id, cut)
+		if !d.isContainerKey(p, cut) || p == id {
+			p = eid{}
+		}
+		par[id] = p
+	}
+	state := map[eid]int{} // 0 未访问 1 访问中 2 完成
+	for _, start := range sortedEIDs(par) {
+		if state[start] == 2 {
+			continue
+		}
+		var stack []eid
+		cur := start
+		for !cur.zero() && state[cur] == 0 {
+			state[cur] = 1
+			stack = append(stack, cur)
+			cur = par[cur]
+		}
+		if !cur.zero() && state[cur] == 1 {
+			// 找到环：cur 到栈顶。
+			i := len(stack) - 1
+			for stack[i] != cur {
+				i--
+			}
+			cycle := stack[i:]
+			var victim eid
+			var best *write
+			for _, c := range cycle {
+				w := d.get(c, fPath, cut)
+				if best == nil || (w != nil && best.id.less(w.id)) || (w != nil && w.id == best.id && victim.less(c)) {
+					best, victim = w, c
+				}
+			}
+			par[victim] = eid{}
+		}
+		for _, c := range stack {
+			state[c] = 2
+		}
+	}
+	return par
+}
+
+// chainOf 返回叶子的容器链（从根往下，不含根）。
+func (v *view) chainOf(mk *elem) []eid {
+	p := v.d.parentOf(mk.id, v.cut)
+	if _, ok := v.cpar[p]; !ok {
+		return nil
+	}
+	if c, ok := v.chains[p]; ok {
+		return c
+	}
+	var rev []eid
+	for k := p; !k.zero(); k = v.cpar[k] {
+		rev = append(rev, k)
+	}
+	out := make([]eid, len(rev))
+	for i, k := range rev {
+		out[len(rev)-1-i] = k
+	}
+	v.chains[p] = out
+	return out
+}
+
+// buildContainerTree 按标记的父容器链把叶子放进容器。
 func (v *view) buildContainerTree(root *vnode, raws []*rawLeaf) {
 	d := v.d
+	v.cpar = d.containerParents(v.cut)
+	v.chains = map[eid][]eid{}
 	stack := []*vnode{root}
 	var keys []eid
 	for _, r := range raws {
 		var path []eid
 		if r.mk != nil {
-			raw := d.pathAt(r.mk.id, v.cut)
-			seen := map[eid]bool{}
-			for _, k := range raw {
-				if seen[k] {
-					continue
-				}
-				if _, ok := d.containerType(k, v.cut); !ok {
-					continue
-				}
-				seen[k] = true
-				path = append(path, k)
-			}
+			path = v.chainOf(r.mk)
 		}
 		k := 0
 		for k < len(keys) && k < len(path) && keys[k] == path[k] {
@@ -325,22 +407,32 @@ func (v *view) buildLeafRoot(root *vnode, raws []*rawLeaf) {
 	}
 	lf := &vleaf{kind: rootKind, owner: rootOwner, node: first}
 	first.leaf = lf
+	// 找第一个与根同类（文本 / 原子）的原始叶子当作根节点本身。
 	rest := raws
-	if len(raws) > 0 && raws[0].mk != nil {
-		t, _ := d.strField(raws[0].mk.id, fType, v.cut)
-		k0 := d.kindOfType(t, raws[0].mk.id, v.cut)
-		if (isTextLeafKind(k0) && isTextLeafKind(rootKind)) || (k0 == lkAtom && rootKind == lkAtom) {
-			lf.mk = raws[0].mk
-			if rootKind != lkAtom {
-				lf.items = raws[0].items
-				lf.simple = true
-				rest = raws[1:]
-			} else if len(raws[0].items) == 0 {
-				rest = raws[1:]
-			} else {
-				rest = append([]*rawLeaf{{items: raws[0].items}}, raws[1:]...)
+	for i, r := range raws {
+		var k int
+		if r.mk == nil {
+			if i != 0 || !isTextLeafKind(rootKind) {
+				continue
 			}
+			k = lkInline
+		} else {
+			t, _ := d.strField(r.mk.id, fType, v.cut)
+			k = d.kindOfType(t, r.mk.id, v.cut)
 		}
+		if isTextLeafKind(k) != isTextLeafKind(rootKind) {
+			continue
+		}
+		lf.mk = r.mk
+		rest = append([]*rawLeaf{}, raws[:i]...)
+		if rootKind != lkAtom {
+			lf.items = r.items
+			lf.simple = true
+		} else if len(r.items) > 0 {
+			rest = append(rest, &rawLeaf{items: r.items})
+		}
+		rest = append(rest, raws[i+1:]...)
+		break
 	}
 	root.typ = "columns"
 	id, hasID := root.attrs["id"]

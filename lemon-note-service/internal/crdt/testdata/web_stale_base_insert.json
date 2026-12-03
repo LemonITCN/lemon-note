@@ -1,0 +1,54 @@
+{
+ "name": "网页版按旧基准提交不覆盖别人的字",
+ "desc": "服务器已合入 a 的字，网页版以旧版本为基准追加，两者都保留。",
+ "base": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abc"
+  ]
+ },
+ "steps": [
+  {
+   "r": "s",
+   "snap": "v1"
+  },
+  {
+   "r": "a",
+   "text": [
+    0,
+    3,
+    3,
+    "X"
+   ]
+  },
+  {
+   "r": "a",
+   "push": true
+  },
+  {
+   "r": "s",
+   "json": {
+    "type": "paragraph",
+    "attrs": {
+     "id": "b1"
+    },
+    "content": [
+     "abcY"
+    ]
+   },
+   "at": "v1"
+  }
+ ],
+ "expect": {
+  "type": "paragraph",
+  "attrs": {
+   "id": "b1"
+  },
+  "content": [
+   "abcYX"
+  ]
+ }
+}
