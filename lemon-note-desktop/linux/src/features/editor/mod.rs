@@ -31,6 +31,28 @@ impl PageEditor {
     pub fn dirty(&self) -> bool {
         false
     }
+    /// 大纲：(级别 1-3, 文字, 块 id)。
+    pub fn outline(&self) -> Vec<(u8, String, String)> {
+        vec![]
+    }
+    /// 字数、字符数（同 Obsidian 字数统计）。
+    pub fn stats(&self) -> (usize, usize) {
+        (0, 0)
+    }
+    /// 当前光标所在的顶层块。
+    pub fn current_block_id(&self) -> Option<String> {
+        None
+    }
+    /// 给新建的批注线程打上标记（原文变了就不打，返回 false）。
+    pub fn apply_comment(&self, _block_id: &str, _quote: &str, _thread_id: &str) -> bool {
+        false
+    }
+    /// 线程删除后去掉正文里对应的标记。
+    pub fn remove_comment(&self, _thread_id: &str) {}
+    /// 滚到线程的批注位置。
+    pub fn reveal_comment(&self, _thread_id: &str) {}
+    /// 在光标处（没有就末尾）插入块（模板、粘贴）。
+    pub fn insert_blocks(&self, _blocks: &[Value]) {}
 }
 
 pub fn move_block_to_page(_page: &str, _block: &str, _target: &str) {}

@@ -27,3 +27,6 @@ impl RightPanel {
 impl RightPanel {
     pub fn refresh_soon(&self) {}
 }
+
+/// 编辑器里选中文字点「评论」：打开右侧面板的评论页并开始一条批注草稿。
+pub fn start_comment(_page: &str, _block_id: &str, _quote: &str) {}
