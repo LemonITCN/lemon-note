@@ -237,7 +237,7 @@ internal static class AccountPages
         });
     }
 
-    private static void ShowCodes(List<string> codes)
+    internal static void ShowCodes(List<string> codes)
     {
         var d = new Dialog(L.T("settings.recoveryCodes"), 440);
         var grid = new UniformGridPanel(2);

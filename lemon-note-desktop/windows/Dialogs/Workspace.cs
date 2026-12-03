@@ -254,7 +254,10 @@ internal static class WorkspaceActions
 }
 
 /// <summary>
-/// 服务器工作区登录（§8.1，照 Lemi 的远程服务器登录）：账号口令 → 两步验证（验证码或恢复码）；证书不受信任（tls_untrusted）时显示指纹请用户确认后 server.trust。
+/// 服务器工作区登录（§8.1，照 Lemi 的远程服务器登录）：server.login {ws, username, password, device_name} → {stage}。
+/// stage = totp：输入验证器里的验证码或恢复码（server.mfa）；stage = totp_setup：管理员要求两步验证而账号还没绑定，
+/// 先 server.totp_setup 取密钥与二维码（核心编好的 qr，原生绘制），输入验证码 server.totp_confirm 后显示恢复码；stage = done 完成。
+/// 证书不受信任（tls_untrusted）时显示指纹，用户确认后 server.trust 再重试。
 /// </summary>
 internal static class LoginDialog
 {
@@ -262,39 +265,67 @@ internal static class LoginDialog
     {
         var w = Workspaces.Get(ws);
         var d = new Dialog(L.T("login.title") + (w != null ? " · " + w.DisplayName : ""), 420);
-        var user = new Field("", L.T("login.username"));
+        var user = new Field(w?.Raw.Obj("server")?.Str("username") ?? "", L.T("login.username"));
         var pwd = new PasswordField(L.T("login.password"));
         var code = new Field("", L.T("login.mfaHint"), mono: true);
+        var setupBox = new StackPanel { Visibility = Visibility.Collapsed };
         var step = "password";
         Btn? submit = null;
         void Render()
         {
             user.Visibility = step == "password" ? Visibility.Visible : Visibility.Collapsed;
             pwd.Visibility = user.Visibility;
-            code.Visibility = step == "mfa" ? Visibility.Visible : Visibility.Collapsed;
-            d.Heading = step == "mfa" ? L.T("login.mfaTitle") : L.T("login.title");
-            if (submit?.Child is TextBlock t) t.Text = step == "mfa" ? L.T("login.verify") : L.T("login.submit");
+            code.Visibility = step is "totp" or "totp_setup" ? Visibility.Visible : Visibility.Collapsed;
+            setupBox.Visibility = step == "totp_setup" ? Visibility.Visible : Visibility.Collapsed;
+            d.Heading = step == "password" ? L.T("login.title") : step == "totp_setup" ? L.T("settings.twoFactor") : L.T("login.mfaTitle");
+            if (submit?.Child is TextBlock t) t.Text = step == "password" ? L.T("login.submit") : step == "totp_setup" ? L.T("settings.enable") : L.T("login.verify");
+        }
+        async Task Next(JObj r)
+        {
+            var stage = r.Str("stage", "done");
+            if (stage == "totp" || stage == "mfa")
+            {
+                step = "totp";
+                code.Text = "";
+                Render();
+                code.FocusInput();
+                return;
+            }
+            if (stage == "totp_setup")
+            {
+                var setup = await Core.Obj("server.totp_setup", Json.O("ws", ws));
+                setupBox.Children.Clear();
+                setupBox.Children.Add(K.Text(L.T("settings.scanQr"), 13.5, TK.Text2, wrap: true));
+                if (setup.Obj("qr") is { } qr) setupBox.Children.Add(K.Margin(K.Left(new QrView(qr, 180)), 0, 8, 0, 8));
+                var secret = setup.Str("secret");
+                if (secret.Length > 0) setupBox.Children.Add(SK.Copyable(secret));
+                step = "totp_setup";
+                code.Text = "";
+                code.Placeholder = L.T("settings.enterCode");
+                Render();
+                code.FocusInput();
+                return;
+            }
+            d.Accept();
+            var codes = r.Strs("recovery_codes");
+            if (codes.Count > 0) AccountPages.ShowCodes(codes);
+            await Workspaces.Store(ws).Reload();
+            await Workspaces.Refresh();
         }
         async Task Submit()
         {
             d.ClearError();
             try
             {
-                if (step == "password")
+                var r = step switch
                 {
-                    var r = await Core.Obj("server.login", Json.O("ws", ws, "username", user.Text.Trim(), "password", pwd.Password));
-                    if (r.Bool("mfa_required"))
-                    {
-                        step = "mfa";
-                        Render();
-                        code.FocusInput();
-                        return;
-                    }
-                }
-                else await Core.Obj("server.mfa", Json.O("ws", ws, "code", code.Text.Trim()));
-                d.Accept();
-                await Workspaces.Store(ws).Reload();
-                await Workspaces.Refresh();
+                    "password" => await Core.Obj("server.login", Json.O("ws", ws, "username", user.Text.Trim(), "password", pwd.Password, "device_name", Environment.MachineName)),
+                    "totp_setup" => await Core.Obj("server.totp_confirm", Json.O("ws", ws, "code", code.Text.Trim())),
+                    _ => await Core.Obj("server.mfa", Json.O("ws", ws, "code", code.Text.Trim())),
+                };
+                // 老版本核心以 mfa_required 表示需要两步验证
+                if (r.Bool("mfa_required")) r["stage"] = "totp";
+                await Next(r);
             }
             catch (CoreError e) when (e.Code == "tls_untrusted")
             {
@@ -303,7 +334,7 @@ internal static class LoginDialog
                 {
                     try
                     {
-                        await Core.Call("server.trust", Json.O("ws", ws, "fingerprint", fp));
+                        await Core.Call("server.trust", Json.O("ws", ws, "url", w?.Url ?? "", "fingerprint", fp));
                         await Submit();
                     }
                     catch (Exception ex) { d.ShowError(ex); }
@@ -311,14 +342,14 @@ internal static class LoginDialog
             }
             catch (CoreError e) when (e.Code == "mfa_required")
             {
-                step = "mfa";
+                step = "totp";
                 Render();
             }
             catch (Exception e) { d.ShowError(e is CoreError { Code: "not_implemented" } ? L.T("win.dlg.coreNotReady") : Errors.Text(e)); }
         }
         pwd.Submitted += () => Ui.Run(Submit);
         code.Submitted += () => Ui.Run(Submit);
-        d.SetBody(K.Col(10, user, pwd, code));
+        d.SetBody(K.Col(10, user, pwd, setupBox, code));
         d.AddButton(L.T("common.cancel"), d.Cancel);
         submit = d.AddButton(L.T("login.submit"), () => Ui.Run(Submit), BtnKind.Primary);
         Render();

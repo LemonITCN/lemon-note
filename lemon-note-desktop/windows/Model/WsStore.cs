@@ -395,7 +395,7 @@ internal sealed class WsStore : IDisposable
     }
 
     /// <summary>经实时连接发消息（presence 等，网页版 realtime.send）</summary>
-    public void Send(string type, JObj data) => Core.Fire("ws.send", Json.O("ws", Ws, "type", type, "data", data));
+    public void Send(string type, JObj data) => Core.Fire("ws.send", Json.O("ws", Ws, "msg", Json.O("type", type, "data", data)));
 
     public void OnMessage(JObj msg)
     {

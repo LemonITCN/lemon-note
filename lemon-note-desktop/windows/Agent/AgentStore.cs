@@ -13,7 +13,7 @@ internal sealed class LiveTool
 
 /// <summary>
 /// 一个工作区的智能体会话状态（照搬网页版 stores/agent.ts）：会话列表、当前会话、消息、运行事件流、引用草稿、审批与提问、计划、上下文用量、检查点。
-/// 运行事件走 SSE（/api/agent/runs/{id}/events，经 Api.Stream）；核心还没实现流式接口时每秒轮询会话直到运行结束。
+/// 运行事件经 agent.watch 订阅（核心读 SSE /api/agent/runs/{id}/events，经 ws.event 的 run_event 推来）；核心没有这个方法时每秒轮询会话直到运行结束。
 /// 全部在界面线程上读写；Dispose 时取消流与定时器（§14.8）。
 /// </summary>
 internal sealed class AgentStore : IDisposable
@@ -285,34 +285,56 @@ internal sealed class AgentStore : IDisposable
         Ui.Run(() => StreamLoop(runId, skipUserEcho, cts.Token));
     }
 
-    /// <summary>读事件流；断开时（运行还没结束）按最后的序号续传，最多重试几次；核心不支持流式时改轮询</summary>
+    /// <summary>
+    /// 订阅运行事件：agent.watch {ws, run_id, after}（核心读 SSE /api/agent/runs/{id}/events，从 after 之后补发再实时推），
+    /// 事件经 ws.event 的 run_event 到达，流结束时核心推 type = watch_end。运行还没结束就断了时按最后的序号重新订阅，
+    /// 连续失败几次或核心没有这个方法时改每秒轮询会话。
+    /// </summary>
     private async Task StreamLoop(string runId, bool skipUserEcho, CancellationToken ct)
     {
         var failures = 0;
+        var store = Workspaces.Store(Ws);
         while (!ct.IsCancellationRequested && Running && RunId == runId && !disposed)
         {
+            var ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sub = store.On("run_event", d =>
+            {
+                if (d.Str("run_id") != runId || ct.IsCancellationRequested) return;
+                if (d.Str("type") == "watch_end")
+                {
+                    ended.TrySetResult(true);
+                    return;
+                }
+                OnStreamEvent(d, skipUserEcho);
+            });
+            var reg = ct.Register(() => ended.TrySetCanceled());
             try
             {
-                await Api.Stream(Ws, $"/api/agent/runs/{runId}/events?after={lastSeq}", lastSeq > 0 ? lastSeq.ToString() : "", (id, ev, data) =>
-                {
-                    if (ct.IsCancellationRequested) return;
-                    OnStreamEvent(data, skipUserEcho);
-                }, ct);
+                await Core.Call("agent.watch", Json.O("ws", Ws, "run_id", runId, "after", lastSeq), ct);
                 failures = 0;
+                await ended.Task;
                 if (!Running || ct.IsCancellationRequested) return;
                 // 流正常结束但没收到 run_done：稍后从最后的序号续上
                 await Task.Delay(800, ct);
             }
-            catch (OperationCanceledException) { return; }
-            catch (CoreError e) when (e.IsCanceled) { return; }
-            catch (CoreError e) when (e.Code is "not_implemented" or "bad_request" or "core_not_ready" && failures == 0)
+            catch (OperationCanceledException)
             {
-                // 核心还没有流式接口：每秒轮询会话
-                Log.Info("智能体事件流不可用（" + e.Code + "），改为轮询");
+                Core.Fire("agent.unwatch", Json.O("ws", Ws, "run_id", runId));
+                return;
+            }
+            catch (CoreError e) when (e.IsCanceled)
+            {
+                Core.Fire("agent.unwatch", Json.O("ws", Ws, "run_id", runId));
+                return;
+            }
+            catch (CoreError e) when (e.Code is "not_implemented" or "unsupported" or "core_not_ready" && failures == 0)
+            {
+                // 核心没有事件订阅：每秒轮询会话
+                Log.Info("智能体事件订阅不可用（" + e.Code + "），改为轮询");
                 StartPolling();
                 return;
             }
-            catch (CoreError e) when (e.Status == 404)
+            catch (CoreError e) when (e.Status == 404 || e.Code == "not_found")
             {
                 // 运行已经结束（服务器只保留进行中的运行）
                 FinishFromServer();
@@ -321,7 +343,7 @@ internal sealed class AgentStore : IDisposable
             catch (Exception e)
             {
                 failures++;
-                Log.Info("智能体事件流断开：" + e.Message);
+                Log.Info("智能体事件订阅断开：" + e.Message);
                 if (failures > 5)
                 {
                     StartPolling();
@@ -330,12 +352,16 @@ internal sealed class AgentStore : IDisposable
                 try { await Task.Delay(Math.Min(8000, 1000 * failures), ct); }
                 catch (OperationCanceledException) { return; }
             }
+            finally
+            {
+                reg.Dispose();
+                sub.Dispose();
+            }
         }
     }
 
-    private void OnStreamEvent(string data, bool skipUserEcho)
+    private void OnStreamEvent(JObj ev, bool skipUserEcho)
     {
-        if (!Json.TryParse(data, out var v) || v is not JObj ev) return;
         var seq = ev.Long("seq");
         if (seq > 0 && seq <= lastSeq) return;
         if (seq > 0) lastSeq = seq;

@@ -124,12 +124,16 @@ internal static class ExportDialog
             if (path == null) return;
             try
             {
-                // 核心把响应体写到本机文件（api 的 save_to，§14.9）；不支持时退回取文本写文件
+                // 核心把响应体流式写到本机文件夹（api.save {ws, path, query, to, name} → {path, size}）；核心没有这个方法时退回取文本写文件
+                // 保存对话框里已经确认覆盖：先删掉旧文件，免得核心按重名另存为「 (2)」
+                if (File.Exists(path)) File.Delete(path);
                 try
                 {
-                    await Core.Call("api", Json.O("ws", ws, "method", "GET", "path", $"/api/pages/{pageId}/export", "query", Json.O("format", format.Value, "children", children.IsChecked == true ? "1" : "0"), "save_to", path));
+                    var r = await Core.Obj("api.save", Json.O("ws", ws, "path", $"/api/pages/{pageId}/export", "query", Json.O("format", format.Value, "children", children.IsChecked == true ? "1" : "0"),
+                        "to", IOPath.GetDirectoryName(path), "name", IOPath.GetFileName(path)));
+                    if (r.Str("path").Length > 0) path = r.Str("path");
                 }
-                catch (CoreError e) when (e.Code is "bad_request" or "not_implemented")
+                catch (CoreError e) when (e.Code is "not_implemented" or "unsupported")
                 {
                     var r = await Api.Raw(ws, "GET", $"/api/pages/{pageId}/export", null, Json.O("format", format.Value, "children", "0"));
                     File.WriteAllText(path, r as string ?? Json.Stringify(r), new System.Text.UTF8Encoding(false));

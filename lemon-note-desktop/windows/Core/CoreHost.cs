@@ -351,26 +351,6 @@ internal static class Api
     {
         _ = Raw(ws, method, path, body).ContinueWith(t => { if (t.Exception != null) Log.Info($"{method} {path} 失败：{t.Exception.InnerException?.Message}"); }, TaskScheduler.Default);
     }
-
-    /// <summary>
-    /// 流式接口（智能体运行事件的 SSE，网页版用 EventSource 读 /api/agent/runs/{id}/events）。
-    /// 契约 §4.2 没有写流式接口，界面约定：api.stream {ws, path, stream, last_event_id?} 是一个长请求，
-    /// 期间核心推事件 api.stream {stream, id, event, data}，流结束时请求返回（{} 或错误）；取消用 cancel。见 §14.9。
-    /// </summary>
-    public static async Task Stream(string ws, string path, string lastEventId, Action<string, string, string> onEvent, CancellationToken ct)
-    {
-        var stream = "s" + Interlocked.Increment(ref streamSeq);
-        using var sub = Core.On("api.stream", p =>
-        {
-            if (p.Str("stream") != stream) return;
-            onEvent(p.Str("id"), p.Str("event", "message"), p["data"] is string s ? s : Json.Stringify(p["data"]));
-        });
-        var args = Json.O("ws", ws, "path", path, "stream", stream);
-        if (lastEventId.Length > 0) args["last_event_id"] = lastEventId;
-        await Core.Call("api.stream", args, ct);
-    }
-
-    private static long streamSeq;
 }
 
 /// <summary>文件操作的进度（file.progress / update.download 用 op 标识，同 Lemi）</summary>
