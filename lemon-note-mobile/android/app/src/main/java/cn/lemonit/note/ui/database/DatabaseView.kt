@@ -534,7 +534,7 @@ private fun ChartView(db: DbState, canEdit: Boolean) {
                 "type" to cfg.str("type", "bar"),
                 "source" to mapOf("kind" to "database", "databaseId" to db.dbId, "viewId" to db.viewId, "x" to cfg.str("x"), "y" to y),
             )
-            RenderedScene("render.chart", mapOf("data" to data, "ws" to db.store.ws.id, "theme" to themeName(), "width" to w, "height" to (w * 0.62).toInt()), Modifier.fillMaxWidth()) { e ->
+            cn.lemonit.note.render.ChartScene(db.store, data, w, (w * 0.62).toInt(), Modifier.fillMaxWidth()) { e ->
                 Faint(if (e.notImplemented) s["android.render.unavailable"] else e.message, Modifier.padding(12.dp))
             }
         }

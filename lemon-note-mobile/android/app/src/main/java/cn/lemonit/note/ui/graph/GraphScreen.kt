@@ -54,14 +54,15 @@ import kotlinx.coroutines.launch
 /** 图谱数据（§12.9 graph.get）：节点坐标与大小由核心布局，界面只画。 */
 class GraphData(val nodes: List<GNode>, val edges: List<Pair<Int, Int>>, val bounds: FloatArray)
 
-class GNode(val id: String, val title: String, val kind: String, var x: Float, var y: Float, val r: Float, val color: Int?)
+/** labelZoom：缩放比例（屏幕逻辑像素 / 图谱坐标单位）≥ 它时才画标题，0 表示总是画（§12.3）。 */
+class GNode(val id: String, val title: String, val kind: String, var x: Float, var y: Float, val r: Float, val color: Int?, val labelZoom: Float = 0f)
 
 fun parseGraph(o: cn.lemonit.note.core.JObj): GraphData {
     val nodes = o.arr("nodes").map {
         val n = it.asObj()
         // 半径缺省按连接数（§13.7.1 nodes[].links）
         val r = if (n.containsKey("r")) n.dbl("r").toFloat() else (3.0 + kotlin.math.sqrt(n.dbl("links"))).toFloat()
-        GNode(n.str("id"), n.str("title"), n.str("kind", "page"), n.dbl("x").toFloat(), n.dbl("y").toFloat(), r, Colors.parse(n.str("color")))
+        GNode(n.str("id"), n.str("title"), n.str("kind", "page"), n.dbl("x").toFloat(), n.dbl("y").toFloat(), r, Colors.parse(n.str("color")), n.dbl("label_zoom").toFloat())
     }
     // 布局没注入时（laid_out: false）先排成一个圆，至少能看能点
     if (o["laid_out"] == false && nodes.size > 1 && nodes.all { it.x == 0f && it.y == 0f }) {
@@ -74,8 +75,13 @@ fun parseGraph(o: cn.lemonit.note.core.JObj): GraphData {
     }
     val idx = nodes.withIndex().associate { it.value.id to it.index }
     val edges = o.arr("edges").mapNotNull { val e = it.asObj(); val a = idx[e.str("a")]; val b = idx[e.str("b")]; if (a != null && b != null) a to b else null }
+    // bounds：[minX, minY, maxX, maxY]（§12.3）或 {x, y, w, h}；统一成 x, y, w, h
+    val ba = o["bounds"] as? List<*>
     val b = o.obj("bounds")
-    val bounds = if (b.isNotEmpty()) floatArrayOf(b.dbl("x").toFloat(), b.dbl("y").toFloat(), b.dbl("w", 1.0).toFloat(), b.dbl("h", 1.0).toFloat()) else {
+    val bounds = if (ba != null && ba.size >= 4) {
+        val v = ba.map { (it as? Number)?.toFloat() ?: 0f }
+        floatArrayOf(v[0], v[1], maxOf(1f, v[2] - v[0]), maxOf(1f, v[3] - v[1]))
+    } else if (b.isNotEmpty()) floatArrayOf(b.dbl("x").toFloat(), b.dbl("y").toFloat(), b.dbl("w", 1.0).toFloat(), b.dbl("h", 1.0).toFloat()) else {
         val xs = nodes.map { it.x }
         val ys = nodes.map { it.y }
         floatArrayOf(xs.minOrNull() ?: 0f, ys.minOrNull() ?: 0f, maxOf(1f, (xs.maxOrNull() ?: 1f) - (xs.minOrNull() ?: 0f)), maxOf(1f, (ys.maxOrNull() ?: 1f) - (ys.minOrNull() ?: 0f)))
@@ -108,6 +114,7 @@ fun GraphView(store: WorkspaceStore, pageId: String?, local: Boolean, modifier: 
                 if (pageId != null) p["page_id"] = pageId
                 if (local) p["depth"] = 1
                 p["filters"] = mapOf("show_orphans" to true, "show_attachments" to false, "show_tags" to false, "show_unresolved" to false) + filters
+                p["theme"] = if (c.dark) "dark" else "light"
                 p["size"] = mapOf("w" to w, "h" to h)
                 data = parseGraph(
                     try {
@@ -183,7 +190,8 @@ fun GraphView(store: WorkspaceStore, pageId: String?, local: Boolean, modifier: 
                             else -> n.color?.let { Color(it) } ?: c.text2
                         }
                         drawCircle(if (dim) col.copy(alpha = 0.25f) else col, n.r * density * minOf(1.6f, maxOf(0.7f, scale)), p)
-                        if (scale > 0.7f || i == focus || n.id == pageId || g.nodes.size < 40) drawIntoCanvas { cv ->
+                        // 标题按核心给的 label_zoom 决定显示（缩放比例 = 屏幕逻辑像素 / 图谱单位）
+                        if (fit * scale >= n.labelZoom || i == focus || i in neighbours) drawIntoCanvas { cv ->
                             paint.alpha = if (dim) 70 else 255
                             cv.nativeCanvas.drawText(n.title.take(24), p.x, p.y + (n.r + 12) * density, paint)
                         }

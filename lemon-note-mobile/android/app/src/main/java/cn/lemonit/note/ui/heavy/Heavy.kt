@@ -151,7 +151,11 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
     val pen = remember { mutableStateListOf<Offset>() }
     var textAt by remember { mutableStateOf<Offset?>(null) }
     var styleSheet by remember { mutableStateOf(false) }
-    val tools = listOf("hand" to "move", "select" to "arrow-up-right", "rectangle" to "select", "diamond" to "dot", "ellipse" to "status", "arrow" to "arrow-right", "line" to "minus", "freedraw" to "edit", "text" to "text", "eraser" to "trash")
+    // 工具图标用核心统一的 wb:* 名字（§12.2）
+    val tools = listOf(
+        "hand" to "wb:hand", "select" to "wb:select", "rectangle" to "wb:rectangle", "diamond" to "wb:diamond", "ellipse" to "wb:ellipse",
+        "arrow" to "wb:arrow", "line" to "wb:line", "freedraw" to "wb:pen", "text" to "wb:text", "eraser" to "wb:eraser",
+    )
     LaunchedEffect(Unit) { host.load() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current.density
@@ -178,7 +182,7 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
             try {
                 val r = LemonCore.obj("whiteboard.edit", mapOf("data" to d, "op" to op, "args" to args))
                 host.save(r["data"])
-                r.arr("changed").firstOrNull()?.let { if (op == "create") selected = listOf(it.toString()) }
+                r.arr("changed").firstOrNull()?.let { if (op == "add") selected = listOf(it.toString()) }
             } catch (e: RpcException) {
                 Toasts.error(errorText(e, s))
             }
@@ -214,17 +218,21 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
                                     },
                                     onDragEnd = {
                                         if (tool == "freedraw") {
-                                            val pts = pen.map { toWorld(it) }.map { listOf(it.x, it.y) }
-                                            if (pts.size > 1) edit("create", mapOf("type" to "freedraw", "points" to pts))
+                                            // Excalidraw 的点相对元素原点（§12.7 add）
+                                            val ws = pen.map { toWorld(it) }
+                                            if (ws.size > 1) edit("add", mapOf("type" to "freedraw", "x" to ws[0].x, "y" to ws[0].y, "points" to ws.map { listOf(it.x - ws[0].x, it.y - ws[0].y) }))
                                             pen.clear()
                                         } else temp?.let { (a, b) ->
                                             val wa = toWorld(a)
                                             val wb = toWorld(b)
                                             if (tool == "select" && selected.isNotEmpty()) edit("move", mapOf("ids" to selected, "dx" to wb.x - wa.x, "dy" to wb.y - wa.y))
+                                            else if (tool == "arrow" || tool == "line") edit(
+                                                "add",
+                                                mapOf("type" to tool, "x" to wa.x, "y" to wa.y, "points" to listOf(listOf(0f, 0f), listOf(wb.x - wa.x, wb.y - wa.y))),
+                                            )
                                             else if (tool != "select" && tool != "eraser" && tool != "text") edit(
-                                                "create",
-                                                mapOf("type" to tool, "x" to minOf(wa.x, wb.x), "y" to minOf(wa.y, wb.y), "w" to kotlin.math.abs(wb.x - wa.x), "h" to kotlin.math.abs(wb.y - wa.y),
-                                                    "points" to listOf(listOf(wa.x, wa.y), listOf(wb.x, wb.y))),
+                                                "add",
+                                                mapOf("type" to tool, "x" to minOf(wa.x, wb.x), "y" to minOf(wa.y, wb.y), "w" to kotlin.math.abs(wb.x - wa.x), "h" to kotlin.math.abs(wb.y - wa.y)),
                                             )
                                         }
                                         temp = null
@@ -274,6 +282,8 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
                 IconBtn("minus", { zoom = (zoom / 1.25f).coerceAtLeast(0.1f) })
                 Txt("${(zoom * 100).toInt()}%", size = 12.sp, color = c.text2)
                 IconBtn("plus", { zoom = (zoom * 1.25f).coerceAtMost(8f) })
+                IconBtn("view:fit", { fitView(host.data, w, h, cover = false)?.let { (x, y, z) -> vx = x; vy = y; zoom = z } })
+                IconBtn("view:fill", { fitView(host.data, w, h, cover = true)?.let { (x, y, z) -> vx = x; vy = y; zoom = z } })
             }
         }
     }
@@ -282,7 +292,7 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
             if (t.isNotBlank()) scope.launch {
                 val d = host.data ?: return@launch
                 try {
-                    val r = LemonCore.obj("whiteboard.edit", mapOf("data" to d, "op" to "create", "args" to mapOf("type" to "text", "x" to p.x, "y" to p.y, "text" to t)))
+                    val r = LemonCore.obj("whiteboard.edit", mapOf("data" to d, "op" to "add", "args" to mapOf("type" to "text", "x" to p.x, "y" to p.y, "text" to t)))
                     host.save(r["data"])
                 } catch (e: RpcException) {
                     Toasts.error(errorText(e, s))
@@ -296,7 +306,7 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
                 scope.launch {
                     val d = host.data ?: return@launch
                     runCatching {
-                        val r = LemonCore.obj("whiteboard.edit", mapOf("data" to d, "op" to "set_style", "args" to mapOf("ids" to selected, "strokeColor" to col)))
+                        val r = LemonCore.obj("whiteboard.edit", mapOf("data" to d, "op" to "style", "args" to mapOf("ids" to selected, "strokeColor" to col)))
                         host.save(r["data"])
                     }
                 }
@@ -304,6 +314,20 @@ fun WhiteboardScreen(store: WorkspaceStore, pageId: String, blockId: String) {
         },
         { styleSheet = false }, s["editor.color"],
     )
+}
+
+/** 适应窗口 / 放大到窗口（view:fit / view:fill）：按未删除元素的外框算视口。返回 (x, y, zoom)。 */
+fun fitView(data: Any?, w: Float, h: Float, cover: Boolean): Triple<Float, Float, Float>? {
+    val els = data.asObj().arr("elements").map { it.asObj() }.filter { !it.bool("isDeleted") }
+    if (els.isEmpty()) return null
+    val x0 = els.minOf { it.dbl("x") }.toFloat()
+    val y0 = els.minOf { it.dbl("y") }.toFloat()
+    val x1 = els.maxOf { it.dbl("x") + maxOf(0.0, it.dbl("width")) }.toFloat()
+    val y1 = els.maxOf { it.dbl("y") + maxOf(0.0, it.dbl("height")) }.toFloat()
+    val bw = maxOf(1f, x1 - x0 + 32)
+    val bh = maxOf(1f, y1 - y0 + 32)
+    val z = (if (cover) maxOf(w / bw, h / bh) else minOf(w / bw, h / bh)).coerceIn(0.1f, 8f)
+    return Triple((x0 + x1) / 2 - w / z / 2, (y0 + y1) / 2 - h / z / 2, z)
 }
 
 // ---------- 思维导图（§12.8） ----------
@@ -345,6 +369,7 @@ fun MindmapScreen(store: WorkspaceStore, pageId: String, blockId: String) {
         try {
             val r = LemonCore.obj("mindmap.edit", mapOf("data" to data, "op" to op, "args" to args))
             host.save(r["data"])
+            r.str("selected").takeIf { it.isNotEmpty() }?.let { selected = it }
         } catch (e: RpcException) {
             if (e.code == RpcException.NOT_IMPLEMENTED) {
                 // 大纲模式：本地改 JSON
@@ -401,7 +426,7 @@ fun MindmapScreen(store: WorkspaceStore, pageId: String, blockId: String) {
             IconBtn("arrow-down", { edit("add_sibling", mapOf("id" to sel, "text" to "")) })
             IconBtn("edit", { editing = sel })
             IconBtn("collapse", { edit("toggle_collapse", mapOf("id" to sel)) })
-            IconBtn("trash", { edit("delete", mapOf("id" to sel)); selected = null })
+            IconBtn("trash", { selected = null; edit("delete", mapOf("ids" to listOf(sel))) })
         }
     }
     editing?.let { id ->
@@ -409,7 +434,7 @@ fun MindmapScreen(store: WorkspaceStore, pageId: String, blockId: String) {
     }
     if (layoutSheet) ActionSheet(
         listOf("logical" to "android.mindmap.logical", "mind" to "android.mindmap.mind", "org" to "android.mindmap.org", "tree" to "android.mindmap.tree").map { (k, label) ->
-            MenuItem(s[label], checked = layout == k) { scope.launch { host.save(data + ("layout" to k)) } }
+            MenuItem(s[label], checked = layout == k) { edit("set_layout", mapOf("layout" to k)) }
         },
         { layoutSheet = false },
     )
@@ -457,7 +482,7 @@ object MindmapOutline {
     fun apply(data: JObj, op: String, args: Map<String, Any?>): JObj {
         val d = deepMutable(data) as MutableMap<String, Any?>
         val root = d["root"] as? MutableMap<String, Any?> ?: return data
-        val id = args["id"]?.toString() ?: return data
+        val id = (args["id"] ?: (args["ids"] as? List<*>)?.firstOrNull())?.toString() ?: ""
         fun parentOf(n: MutableMap<String, Any?>): MutableMap<String, Any?>? {
             for (k in (n["children"] as? MutableList<Any?>).orEmpty()) {
                 val km = k as MutableMap<String, Any?>
@@ -475,6 +500,7 @@ object MindmapOutline {
         when (op) {
             "set_text" -> node(root)?.set("text", args["text"])
             "toggle_collapse" -> node(root)?.let { it["collapsed"] = it["collapsed"] != true }
+            "set_layout" -> d["layout"] = args["layout"]
             "add_child" -> node(root)?.let { n -> ((n["children"] as? MutableList<Any?>) ?: ArrayList<Any?>().also { n["children"] = it }).add(newNode()) }
             "add_sibling" -> parentOf(root)?.let { p ->
                 val list = p["children"] as MutableList<Any?>

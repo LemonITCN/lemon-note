@@ -176,8 +176,11 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
             editor?.dispose()
             val ed = PageEditor(store, id, r.arr("blocks").map { BlockDoc.from(it.asObj()) }, roleAtLeast(r.str("role"), "editor") && !r.obj("flags").bool("locked") && r.obj("page").long("trashed_at") == 0L)
             ed.onError = { e -> if (e !is RpcException || e.code != RpcException.NOT_IMPLEMENTED) Toasts.error(errorText(e, s)) }
-            ed.onConflict = { if (System.currentTimeMillis() - conflictAt > 10_000) { conflictAt = System.currentTimeMillis(); Toasts.info(s["page.conflict"]) } }
+            ed.onConflict = { if (System.currentTimeMillis() - conflictAt > 10_000) { conflictAt = System.currentTimeMillis(); Toasts.info(s["android.page.conflict"]) } }
             ed.onPartialUndo = { Toasts.info(s["android.editor.undo_partial"]) }
+            // 进页面先报一次在线（心跳每 10 秒），有新协作者出现时立即回发
+            ed.sendPresence(now = true)
+            store.onNewPeer = { p -> if (p == id) ed.sendPresence(now = true) }
             editor = ed
             runCatching { store.api.post("/api/pages/$id/visit") }
             if (block != null) {
@@ -192,14 +195,16 @@ fun PageScreen(store: WorkspaceStore, id: String, block: String?) {
 
     LaunchedEffect(id) {
         AppState.count("page_view", 1)
-        store.subscribe("page:$id")
+        store.openPage(id)
         load()
     }
     DisposableEffect(id) {
         onDispose {
             AppState.count("page_view", -1)
             nav.memos[id] = PageMemo(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
-            store.unsubscribe("page:$id")
+            editor?.leavePresence()
+            store.closePage(id)
+            store.onNewPeer = null
             editor?.dispose()
             // §14.8：离开页面立即释放该页面的位图与绘制缓存
             Images.release(id)

@@ -325,8 +325,13 @@ private fun TextLeaf(blockId: String, r: Doc.Row, rev: Int, fg: Color?, bold: Bo
         else -> s["page.placeholder"]
     }
     val presence = editor.store.presence[editor.pageId]
-    val carets = presence?.values?.filter { it.block == blockId && it.userId != editor.store.me?.id }?.map {
-        RemoteCaret(it.name.ifEmpty { editor.store.userName(it.userId) }, Colors.parse(it.color) ?: avatarColor(it.userId), it.anchor, it.head)
+    // 协作者光标：块内序列偏移（§15.1）换算成本叶子里的偏移；anchor 在别的块或别的叶子时只画光标
+    val carets = presence?.values?.filter { it.block == blockId && it.userId != editor.store.me?.id }?.mapNotNull {
+        val b = block ?: return@mapNotNull null
+        val (hl, ho) = Doc.leafOffset(b, it.head)
+        if (hl != r.leaf) return@mapNotNull null
+        val (al, ao) = if (it.anchorBlock.isEmpty() || it.anchorBlock == blockId) Doc.leafOffset(b, it.anchor) else hl to ho
+        RemoteCaret(it.name.ifEmpty { editor.store.userName(it.userId) }, Colors.parse(it.color) ?: avatarColor(it.userId), if (al == hl) ao else ho, ho)
     } ?: emptyList()
     val focus = editor.focusReq
     val align = r.node.obj("attrs").str("textAlign")

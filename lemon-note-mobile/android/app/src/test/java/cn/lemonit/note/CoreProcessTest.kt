@@ -80,6 +80,18 @@ class CoreProcessTest {
             } catch (e: RpcException) {
                 assertEquals(RpcException.NOT_IMPLEMENTED, e.code)
             }
+            // 界面用到的白板 / 思维导图约定与核心一致（§12.7、§12.8）
+            val wb = rpc.obj("whiteboard.edit", mapOf("data" to mapOf("elements" to emptyList<Any>()), "op" to "add", "args" to mapOf("type" to "rectangle", "x" to 10, "y" to 10, "w" to 100, "h" to 50)))
+            assertEquals(1, wb.obj("data").arr("elements").size)
+            val wb2 = rpc.obj("whiteboard.edit", mapOf("data" to wb["data"], "op" to "add", "args" to mapOf("type" to "arrow", "x" to 0, "y" to 0, "points" to listOf(listOf(0, 0), listOf(50, 20)))))
+            assertEquals(2, wb2.obj("data").arr("elements").size)
+            val sc = rpc.obj("render.whiteboard", mapOf("data" to wb2["data"], "theme" to "light"))
+            assertTrue(sc.obj("scene").arr("items").isNotEmpty())
+            val mm = mapOf("root" to mapOf("id" to "r", "text" to "R", "children" to listOf(mapOf("id" to "a", "text" to "A"))))
+            val mr = rpc.obj("render.mindmap", mapOf("data" to mm, "theme" to "light"))
+            assertEquals(2, mr.arr("nodes").size)
+            val me = rpc.obj("mindmap.edit", mapOf("data" to mm, "op" to "add_sibling", "args" to mapOf("id" to "a", "text" to "B")))
+            assertTrue(me.str("selected").isNotEmpty())
             println("核心方法：" + hello.arr("methods").size + "，mobile=" + hello.bool("mobile") + "，语言=" + hello.str("lang"))
         } finally {
             rpc.stop()

@@ -204,6 +204,8 @@ object LemonCore {
             "cache_dir" to cache.absolutePath,
             "lang" to systemLang(),
             "hostname" to deviceName(),
+            "ui" to "android",
+            "temp_dir" to File(app.cacheDir, "core/tmp").apply { mkdirs() }.absolutePath,
             // §19 决定：机密主钥由 Android Keystore 包裹保存，交给核心加密 secrets/ 里的设备令牌
             "secrets_key" to KeystoreVault(app).masterKey(),
         )
