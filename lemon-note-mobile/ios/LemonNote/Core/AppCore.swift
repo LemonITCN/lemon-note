@@ -102,15 +102,15 @@ final class AppCore {
     func start() async {
         if state == .starting || state == .ready { return }
         setState(.starting)
-        let config: JSON = [
+        var config: JSON = [
             "ui": "ios",
             "data_dir": JSON(AppCore.dataDir.path),
             "cache_dir": JSON(AppCore.cacheDir.path),
             "temp_dir": JSON(AppCore.tempDir.path),
             "lang": JSON(AppCore.preferredLang),
             "hostname": JSON(AppCore.deviceName),
-            "secrets": JSON(Keychain.all().mapValues { JSON($0) }),
         ]
+        if let key = Keychain.secretsKey() { config["secrets_key"] = JSON(key) }
         let client = RPCClient(transport: MobileCoreTransport(config: config))
         client.onStateChange = { [weak self] s in
             if case .closed(let why) = s, self?.state == .ready { self?.setState(.failed(why)) }
@@ -118,11 +118,6 @@ final class AppCore {
         do {
             try client.start()
             rpc = client
-            client.on("secrets.changed", owner: self) { p in
-                let key = p["key"].str
-                guard !key.isEmpty else { return }
-                Keychain.set(key, p["value"].string)
-            }
             client.on("core.fatal", owner: self) { [weak self] p in self?.setState(.failed(p["message"].str)) }
             let dark = UITraitCollection.current.userInterfaceStyle == .dark
             hello = try await client.call("core.hello", [
@@ -148,8 +143,6 @@ final class AppCore {
         if let s = try? await rpc.call("core.strings", ["lang": JSON(lang)]) {
             var m: [String: String] = [:]
             for (k, v) in s["strings"].object?.pairs ?? [] { if let t = v.string { m[k] = t } }
-            // 核心的文案表还没合并 ios.<lang>.json 时，用应用包里的同一份补上缺的键
-            for (k, v) in AppCore.bundledIOSStrings(lang: lang) where m[k] == nil { m[k] = v }
             if !m.isEmpty { L10n.load(m, lang: s["lang"].string ?? lang, hash: s["hash"].str) }
         }
         if let i = try? await rpc.call("core.icons") { IconSet.shared.load(i) }

@@ -14,33 +14,8 @@ struct SuggestionItem {
     var pageIcon: String?
 }
 
-/// 斜杠菜单的清单：以核心 edit.slash_items 为准（与网页版同一份，§11）；核心没给时用网页版 slash.ts 的同一组键兜底。
+/// 斜杠菜单的清单：以核心 edit.slash_items 为准（与网页版同一份，§11）。
 enum SlashItems {
-    static func fallback() -> [JSON] {
-        let g = ["b": tr("editor.basic"), "m": tr("editor.media"), "d": tr("editor.diagrams"), "a": tr("editor.advanced")]
-        let list: [(String, String, String, String, String)] = [
-            ("text", "editor.text", "text", "b", "text paragraph zhengwen wenben"), ("h1", "editor.h1", "h1", "b", "h1 heading biaoti"),
-            ("h2", "editor.h2", "h2", "b", "h2 heading biaoti"), ("h3", "editor.h3", "h3", "b", "h3 heading biaoti"),
-            ("bullet", "editor.bullet", "list-bullet", "b", "bullet list ul liebiao"), ("numbered", "editor.numbered", "list-number", "b", "number ordered ol youxu"),
-            ("todo", "editor.todo", "list-check", "b", "todo task check daiban"), ("toggle", "editor.toggle", "toggle", "b", "toggle details fold zhedie"),
-            ("quote", "editor.quote", "quote", "b", "quote blockquote yinyong"), ("callout", "editor.callout", "callout", "b", "callout note tip biaozhu"),
-            ("divider", "editor.divider", "divider", "b", "divider hr line fenge"), ("page", "editor.page", "page", "b", "page subpage yemian"),
-            ("link", "editor.linkToPage", "arrow-up-right", "b", "link page lianjie"), ("table", "editor.table", "table", "a", "table biaoge"),
-            ("columns2", "editor.columns", "columns", "a", "columns fenlan"), ("columns3", "editor.columns", "columns", "a", "columns fenlan"),
-            ("code", "editor.code", "code", "a", "code daima"), ("math", "editor.math", "math", "a", "math equation latex gongshi"),
-            ("toc", "editor.toc", "toc", "a", "toc mulu"), ("breadcrumb", "editor.breadcrumb", "arrow-right", "a", "breadcrumb"),
-            ("database", "editor.database", "database", "a", "database table shujuku"), ("image", "editor.image", "image", "m", "image picture tupian"),
-            ("file", "editor.file", "paperclip", "m", "file attachment wenjian"), ("video", "editor.video", "video", "m", "video shipin"),
-            ("audio", "editor.audio", "audio", "m", "audio yinpin"), ("bookmark", "editor.bookmark", "bookmark", "m", "bookmark url shuqian"),
-            ("embed", "editor.embed", "globe", "m", "embed iframe qianru"), ("mermaid", "editor.mermaid", "flowchart", "d", "mermaid flowchart sequence gantt liucheng"),
-            ("mindmap", "editor.mindmap", "mindmap", "d", "mindmap siwei daotu"), ("whiteboard", "editor.whiteboard", "whiteboard", "d", "whiteboard excalidraw draw baiban huatu"),
-            ("chart", "editor.chart", "chart", "d", "chart echarts tubiao"), ("graphviz", "editor.graphviz", "graph", "d", "graphviz dot graph"),
-        ]
-        return list.map { k, label, icon, grp, kw in
-            ["key": JSON(k), "label": JSON(tr(label) + (k == "columns2" ? " 2" : k == "columns3" ? " 3" : "")), "icon": JSON(icon), "group": JSON(g[grp] ?? ""), "keywords": JSON(kw)]
-        }
-    }
-
     static func label(_ j: JSON) -> String {
         if let s = j["label"].string { return s }
         let n = j["name"]

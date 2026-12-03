@@ -108,6 +108,30 @@ enum Role {
 }
 
 /// 工作区（ws.list 的一项，§5.1）。移动端只有服务器工作区（§19.1）。
+/// 服务器连接状态（§4.2 `server.state` 事件与 `ws.list` 里 Workspace 的 `server` 同形）。
+/// state：connected / connecting / offline / auth_required；seq 递增，旧的丢弃。
+struct ServerState: Equatable {
+    var seq: Int
+    var state: String
+    var stage: String
+    var user: JSON
+    var username: String
+    var error: String
+
+    static let unknown = ServerState(.null)
+
+    init(_ j: JSON) {
+        seq = j["seq"].intValue
+        state = j["state"].str
+        stage = j["stage"].str
+        user = j["user"]
+        username = j["username"].string ?? j["user"]["username"].str
+        error = j["error"].str
+    }
+
+    var needsLogin: Bool { state == "auth_required" }
+}
+
 struct Workspace: Equatable {
     var id: String
     var kind: String
@@ -118,6 +142,7 @@ struct Workspace: Equatable {
     var state: String
     var sync: JSON
     var userName: String
+    var server: ServerState
     var raw: JSON
 
     init(_ j: JSON) {
@@ -129,7 +154,8 @@ struct Workspace: Equatable {
         cacheLimitMB = j["cache_limit_mb"].int
         state = j["state"].str
         sync = j["sync"]
-        userName = j["user"]["display_name"].string ?? j["username"].str
+        server = ServerState(j["server"])
+        userName = server.user["display_name"].string ?? (server.username.isEmpty ? j["user"]["display_name"].string ?? j["username"].str : server.username)
         raw = j
     }
 
@@ -138,7 +164,7 @@ struct Workspace: Equatable {
         return URL(string: url)?.host ?? url
     }
 
-    var needsLogin: Bool { raw["needs_login"].boolValue || state == "auth_required" || raw["auth_required"].boolValue }
+    var needsLogin: Bool { server.needsLogin || raw["needs_login"].boolValue }
 }
 
 /// 同步状态（§4.2 sync.status / sync.state）。

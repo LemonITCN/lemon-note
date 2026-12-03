@@ -63,6 +63,12 @@ final class SidebarViewController: UIViewController, UITableViewDataSource, UITa
         s.spacesChanged.observe(self) { [weak self] in self?.scheduleRebuild() }
         s.unreadChanged.observe(self) { [weak self] _ in self?.scheduleRebuild() }
         s.syncChanged.observe(self) { [weak self] st in self?.syncBadge.set(st) }
+        s.serverChanged.observe(self) { [weak self, weak s] st in
+            guard let self, let s else { return }
+            self.syncBadge.server = st
+            self.syncBadge.set(s.sync)
+        }
+        syncBadge.server = s.server
         syncBadge.set(s.sync)
         Theme.shared.changed.observe(self) { [weak self] in
             self?.view.backgroundColor = C.bgSoft
@@ -478,6 +484,8 @@ enum FileKinds {
 /// 同步状态点（§8.3：已同步不显示 / 同步中 / 离线 / 出错）。
 final class SyncBadgeView: UIButton {
     var onTap: (() -> Void)?
+    /// 服务器连接状态：没连上时（connecting / offline / auth_required）即使同步引擎还报在线也按离线显示
+    var server = ServerState.unknown
 
     init() {
         super.init(frame: .zero)
@@ -491,7 +499,9 @@ final class SyncBadgeView: UIButton {
 
     func set(_ st: SyncStatus) {
         imageView?.layer.removeAnimation(forKey: "spin")
-        switch st.state {
+        var state = st.state
+        if ["connecting", "offline", "auth_required"].contains(server.state) && state != "error" { state = "offline" }
+        switch state {
         case "syncing":
             isHidden = false
             setImage(Icon.image("refresh", size: 15), for: .normal)

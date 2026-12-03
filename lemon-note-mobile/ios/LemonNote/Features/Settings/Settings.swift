@@ -533,6 +533,12 @@ final class WorkspaceSettings: FormViewController {
 
     override func viewDidLoad() { super.viewDidLoad(); title = tr("ios.settings.workspace") }
 
+    private func serverStateText(_ st: ServerState) -> String {
+        let key = "ios.server.state." + st.state
+        let t = L10n.has(key) ? tr(key) : st.state
+        return st.error.isEmpty || st.state == "connected" ? t : t + " · " + st.error
+    }
+
     override func reload() async {
         guard let s = session() else { return }
         st = SyncStatus((try? await AppCore.shared.call("sync.status", ["ws": JSON(s.wsID)])) ?? .null)
@@ -544,6 +550,7 @@ final class WorkspaceSettings: FormViewController {
             FormSection(w.displayName, [
                 .info(tr("ios.server.url"), w.url, icon: "server"),
                 .info(tr("ios.workspace.account"), s.me.map { $0.displayName + " @" + $0.username } ?? "", icon: "user"),
+                .info(tr("ios.server.state"), serverStateText(s.server), icon: "cloud"),
                 .choice(tr("ios.cache.title"), modeName, items: [
                     .item(tr("ios.cache.full"), "cloud", checked: w.cacheMode == "full") { [weak self] in self?.setMode("full") },
                     .item(tr("ios.cache.ondemand"), "cloud-up", checked: w.cacheMode == "ondemand") { [weak self] in self?.setMode("ondemand") },
