@@ -1,0 +1,19 @@
+graph G {
+  e
+  subgraph clusterA {
+    label = "A 区";
+    a -- b;
+    subgraph clusterC {
+      label = "C";
+      C -- D;
+    }
+  }
+  subgraph clusterB {
+    label = "B 区";
+    d -- f
+  }
+  d -- D
+  e -- clusterB_anchor
+  f -- e
+  clusterB_anchor [shape=point]
+}

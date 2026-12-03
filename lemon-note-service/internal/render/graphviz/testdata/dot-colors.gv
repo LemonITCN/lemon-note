@@ -1,0 +1,14 @@
+digraph colors {
+  bgcolor="#fafafa"
+  node [style=filled]
+  x11 [fillcolor=gray80, color=gray20, fontcolor=gray0]
+  hsv [fillcolor="0.6 0.4 0.95"]
+  rgba [fillcolor="#ff000040", color="#ff0000"]
+  named [fillcolor=lightgoldenrod, color=navyblue, penwidth=2]
+  list [fillcolor="yellow:green", color="/x11/firebrick"]
+  invisible [style=invis]
+  x11 -> hsv -> rgba -> named -> list
+  x11 -> invisible
+  edge [color=steelblue3, fontcolor=darkorchid4]
+  hsv -> named [label="steelblue3"]
+}

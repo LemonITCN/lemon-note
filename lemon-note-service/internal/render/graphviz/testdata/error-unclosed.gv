@@ -1,0 +1,4 @@
+digraph {
+  a [label="没有闭合
+  b -> c
+}
