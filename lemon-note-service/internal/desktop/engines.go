@@ -117,7 +117,7 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 		return nil, err
 	}
 	s.v, s.a, s.syncer = v, v.App, syncer
-	c.recordHosting(it.ID, v.Settings().Remote)
+	c.recordHostingWhenPulled(it.ID, v.Settings().Remote, syncer)
 	if svc := v.Services(); svc != nil && svc.Agent != nil {
 		vid := v.Info.VaultID
 		svc.Agent.LocalKey = func(pid string) string { return c.secrets.get("key", vid+"/"+pid) }
@@ -129,7 +129,7 @@ func (c *Core) openVaultEngine(ctx context.Context, it wsItem, takeOver bool) (*
 			select {
 			case <-syncer.HostDone():
 				if syncer.Status().Pending == 0 {
-					c.markHostDone(it.ID, v)
+					c.markHostDone(it.ID, v, syncer)
 				}
 			case <-c.stop:
 			}

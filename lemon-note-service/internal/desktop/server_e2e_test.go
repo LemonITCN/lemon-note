@@ -27,11 +27,13 @@ import (
 )
 
 type testServer struct {
-	down  *atomic.Bool // 为真时连接一律掐断（模拟断网）
-	url   string
-	svc   *app.Services
-	user  *model.User
-	space string
+	down *atomic.Bool // 为真时连接一律掐断（模拟断网）
+	// pullDelay 每次 /api/sync/pull 先等这么久（纳秒；模拟慢服务器、慢运行器）
+	pullDelay *atomic.Int64
+	url       string
+	svc       *app.Services
+	user      *model.User
+	space     string
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -69,6 +71,7 @@ func newTestServer(t *testing.T) *testServer {
 		t.Fatal(err)
 	}
 	down := &atomic.Bool{}
+	pullDelay := &atomic.Int64{}
 	h := svc.Web.Handler()
 	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down.Load() {
@@ -80,6 +83,9 @@ func newTestServer(t *testing.T) *testServer {
 			}
 			panic(http.ErrAbortHandler)
 		}
+		if d := pullDelay.Load(); d > 0 && r.URL.Path == "/api/sync/pull" {
+			time.Sleep(time.Duration(d))
+		}
 		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(func() {
@@ -88,7 +94,7 @@ func newTestServer(t *testing.T) *testServer {
 		hs.Close()
 		_ = svc.Close(context.Background())
 	})
-	return &testServer{down: down, url: hs.URL, svc: svc, user: u, space: sp.ID}
+	return &testServer{down: down, pullDelay: pullDelay, url: hs.URL, svc: svc, user: u, space: sp.ID}
 }
 
 func waitReady(t *testing.T, c *rpctest.Client, ws string) {
@@ -498,6 +504,8 @@ func TestMobileSecretsKey(t *testing.T) {
 // 经云端工作区写其他空间的页面照常推到服务器，其他空间的附件放本机缓存、不进仓库文件夹。
 func TestHostedVaultCoversAccount(t *testing.T) {
 	srv := newTestServer(t)
+	// 慢服务器：每次拉取都要等一会儿（CI 慢运行器上托管完成时仓库引擎还没把别的空间拉下来）
+	srv.pullDelay.Store(int64(400 * time.Millisecond))
 	c, dir := startCore(t)
 	data := filepath.Join(dir, "data")
 	var add struct {
@@ -512,6 +520,19 @@ func TestHostedVaultCoversAccount(t *testing.T) {
 	replica := filepath.Join(data, "replicas", sws)
 	if _, err := os.Stat(replica); err != nil {
 		t.Fatal("登录后云端工作区应有自己的副本")
+	}
+	// 账号工作区先完成首轮同步（模拟已经在用的账号工作区）
+	sctx, scancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer scancel()
+	if _, err := c.WaitEvent(sctx, "sync.state", 0, func(p json.RawMessage) bool {
+		var x struct {
+			WS         string  `json:"ws"`
+			LastSyncAt float64 `json:"last_sync_at"`
+		}
+		_ = json.Unmarshal(p, &x)
+		return x.WS == sws && x.LastSyncAt > 0
+	}); err != nil {
+		t.Fatal(err)
 	}
 	vaultDir := filepath.Join(dir, "我的库")
 	var ov struct {
@@ -541,6 +562,18 @@ func TestHostedVaultCoversAccount(t *testing.T) {
 		}
 		return item{}
 	}
+	// 托管刚完成、仓库引擎还没完整拉一轮时，经账号工作区在别的空间建页也不能被拒（这时还用它自己的副本）
+	hctx, hcancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer hcancel()
+	if _, err := c.WaitEvent(hctx, "ws.task", 0, func(p json.RawMessage) bool {
+		var x struct{ Task, Status string }
+		_ = json.Unmarshal(p, &x)
+		return x.Task == hr.Task && x.Status == "done"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	call(t, c, "api", map[string]any{"ws": sws, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": srv.space, "title": "切换期间建的页"}}, nil)
+	// 等明确的状态：仓库引擎完整同步一轮后，仓库条目才记下绑定（之后账号工作区借用仓库引擎）
 	deadline := time.Now().Add(30 * time.Second)
 	for find(ov.WS.ID).HostServer != sws {
 		if time.Now().After(deadline) {

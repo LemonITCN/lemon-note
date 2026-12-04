@@ -40,6 +40,10 @@ type Syncer struct {
 	closed   bool
 	helloOK  bool
 	hostDone chan struct{}
+	// roundDone 每完成一轮成功的推拉（拉 → 推 → 拉）就关闭并换一个新的（WaitRound 用）
+	roundMu   sync.Mutex
+	roundSeq  int64 // 成功完成的轮数
+	roundDone chan struct{}
 	// 附件上传进度（托管进度里报告字节数）：本轮要传的总字节数与已传字节数
 	upTotal, upDone atomic.Int64
 }
@@ -252,6 +256,39 @@ func (s *Syncer) onLocalCommit(c store.Commit) {
 
 func (s *Syncer) refreshCountsAsync() { go s.refreshCounts() }
 
+// WaitRound 等到调用之后开始的一轮推拉成功完成（含最后一次完整拉取：空间、成员、页面树都已到位）。
+// 正在进行的那一轮不算（它的第一次拉取可能早于调用）。ctx 结束或同步引擎关闭时返回错误。
+func (s *Syncer) WaitRound(ctx context.Context) error {
+	s.roundMu.Lock()
+	target := s.roundSeq + 1
+	s.roundMu.Unlock()
+	if !s.running.TryLock() {
+		target++ // 正在进行的那一轮不算：要等它之后的一轮
+	} else {
+		s.running.Unlock()
+	}
+	s.kick() // 正在进行时，这次唤醒留到它结束后立即再来一轮
+	for {
+		s.roundMu.Lock()
+		if s.roundSeq >= target {
+			s.roundMu.Unlock()
+			return nil
+		}
+		if s.roundDone == nil {
+			s.roundDone = make(chan struct{})
+		}
+		ch := s.roundDone
+		s.roundMu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.ctx.Done():
+			return errors.New("同步引擎已关闭")
+		}
+	}
+}
+
 // loop 是后台主循环：连接、推、拉、维护缓存；离线时按退避重连。
 func (s *Syncer) loop() {
 	defer s.wg.Done()
@@ -330,6 +367,13 @@ func (s *Syncer) round(ctx context.Context, manual bool) error {
 		s.status.LastSyncAt = model.Now()
 		s.mu.Unlock()
 		s.setState(StateOnline, "")
+		s.roundMu.Lock()
+		s.roundSeq++
+		if s.roundDone != nil {
+			close(s.roundDone)
+		}
+		s.roundDone = make(chan struct{})
+		s.roundMu.Unlock()
 	case errors.Is(err, ErrAuth):
 		s.mu.Lock()
 		s.authFailed = true
