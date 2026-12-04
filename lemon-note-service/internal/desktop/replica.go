@@ -175,6 +175,34 @@ func (c *Core) syncEvent(ws string, ev client.Event) {
 
 var forwardedServerMsgs = map[string]bool{"client_tool": true, "notifications": true}
 
+// firstSyncWait 副本首轮同步最多等多久（测试里改小）。
+var firstSyncWait = 30 * time.Second
+
+// waitFirstSync 刚登录的副本首轮完整推拉还没完成时，路由到副本引擎的请求（读写都算）先等它（§4.3）：
+// 在线最多等 firstSyncWait，仍没完成回 timeout；离线且从未完成过首轮回 not_cached。完成过首轮的副本不等（照常离线可用）。
+func (c *Core) waitFirstSync(ctx context.Context, s *engineSlot) error {
+	s.mu.Lock()
+	sy := s.syncer
+	s.mu.Unlock()
+	if sy == nil || sy.FirstSynced() {
+		return nil
+	}
+	wctx, cancel := context.WithTimeout(ctx, firstSyncWait)
+	defer cancel()
+	err := sy.WaitFirstSync(wctx)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, client.ErrOffline):
+		return Errf(CodeNotCached, "离线，这个云端工作区还没有完成首次同步")
+	case ctx.Err() != nil:
+		return toRPCError(ctx.Err()) // 界面取消了请求
+	case errors.Is(err, context.DeadlineExceeded):
+		return Errf(CodeTimeout, "正在首次同步这个云端工作区，请稍后再试")
+	}
+	return toRPCError(err)
+}
+
 func (c *Core) syncerOf(ws string) *client.Syncer {
 	s := c.liveSlot(ws)
 	if s == nil {
@@ -334,6 +362,9 @@ func (c *Core) serverAPI(ctx context.Context, it wsItem, call *apiCall, via stri
 	if local {
 		s, err := c.openReplicaEngine(ctx, it)
 		if err == nil {
+			if werr := c.waitFirstSync(ctx, s); werr != nil {
+				return nil, werr
+			}
 			if s.syncer != nil && call.method == "GET" {
 				if m := pageIDOf.FindStringSubmatch(call.path); m != nil {
 					// 打开页面：订阅块 CRDT 直推与在线状态（§9.5）

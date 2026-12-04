@@ -148,6 +148,7 @@ desktop.lock           单实例锁
   - **走副本引擎**（离线可用，写入进外箱）：`/api/spaces/{id}/tree`、`/api/pages*`（除 `sharing`、`export`）、`/api/databases*`、`/api/views*`、`/api/rows*`、`/api/charts/query`、`/api/comment-threads*`、`/api/comments*`、`/api/favorites*`、`/api/files*`、`/api/search`、`/api/recent`、`/api/markdown/parse`、`/api/links*`、`/api/tags*`、`/api/daily*`、`/api/templates*`（后四类见 §13）。
   - **直连服务器**（需要在线，离线回 `server_offline`）：`/api/auth*`、`/api/me*`、`/api/admin*`、`/api/agent*`、`/api/import*`、`/api/pages/{id}/sharing*`、`/api/pages/{id}/export`、`/api/spaces`（增删改与成员）、`/api/notifications*`、`/api/shared-with-me`、`/api/users`、`/api/unfurl`、`/api/oauth*`。
   - 副本引擎里没有的页面（按需缓存模式未缓存）：核心先从服务器拉这个页面（§9.3），再交给副本引擎回答；离线又没缓存时回 `e.code = "not_cached"`。
+  - 刚登录、副本首轮完整同步（拉 → 推 → 拉）还没完成时，走副本引擎的请求（读写都算）先等首轮完成再交给副本引擎：在线最多等 30 秒，仍没完成回 `e.code = "timeout"`（「正在首次同步这个云端工作区」），可被 `cancel` 取消；离线且从未完成过首轮回 `not_cached`。完成过首轮的副本（这次启动成功同步过，或以前存有拉取游标）不等，照常离线可用。
 - 网页版的 `X-Lemon-Conn` 头（区分实时连接）由核心自动填，界面不用管。
 
 实现补充（模块 C）：

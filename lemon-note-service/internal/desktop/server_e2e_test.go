@@ -84,7 +84,12 @@ func newTestServer(t *testing.T) *testServer {
 			panic(http.ErrAbortHandler)
 		}
 		if d := pullDelay.Load(); d > 0 && r.URL.Path == "/api/sync/pull" {
-			time.Sleep(time.Duration(d))
+			// 等待期间断网：这个请求也掐断
+			for end := time.Now().Add(time.Duration(d)); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+				if down.Load() {
+					panic(http.ErrAbortHandler)
+				}
+			}
 		}
 		h.ServeHTTP(w, r)
 	}))
@@ -521,19 +526,6 @@ func TestHostedVaultCoversAccount(t *testing.T) {
 	if _, err := os.Stat(replica); err != nil {
 		t.Fatal("登录后云端工作区应有自己的副本")
 	}
-	// 账号工作区先完成首轮同步（模拟已经在用的账号工作区）
-	sctx, scancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer scancel()
-	if _, err := c.WaitEvent(sctx, "sync.state", 0, func(p json.RawMessage) bool {
-		var x struct {
-			WS         string  `json:"ws"`
-			LastSyncAt float64 `json:"last_sync_at"`
-		}
-		_ = json.Unmarshal(p, &x)
-		return x.WS == sws && x.LastSyncAt > 0
-	}); err != nil {
-		t.Fatal(err)
-	}
 	vaultDir := filepath.Join(dir, "我的库")
 	var ov struct {
 		WS struct {
@@ -623,5 +615,39 @@ func TestHostedVaultCoversAccount(t *testing.T) {
 	blobs, _ := filepath.Glob(filepath.Join(data, "cache", "engines", "*", "outside-blobs", "*"))
 	if len(blobs) == 0 {
 		t.Fatal("其他空间的附件应放在本机缓存")
+	}
+}
+
+// §4.3：刚登录、副本首轮完整同步还没完成时，路由到副本引擎的请求先等首轮完成（慢服务器上登录后立刻建页也要成功）；
+// 离线且从未完成过首轮时回 not_cached。
+func TestReplicaFirstSyncGate(t *testing.T) {
+	srv := newTestServer(t)
+	srv.pullDelay.Store(int64(400 * time.Millisecond))
+	c, _ := startCore(t)
+	var add struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv.url, "cache_mode": "ondemand"}, &add)
+	call(t, c, "server.login", map[string]any{"ws": add.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x"}, nil)
+	call(t, c, "api", map[string]any{"ws": add.WS.ID, "method": "POST", "path": "/api/pages", "body": map[string]any{"space_id": srv.space, "title": "登录后立刻建的页"}}, nil)
+
+	// 另一个工作区：登录后首轮拉取还在路上时断网
+	srv2 := newTestServer(t)
+	srv2.pullDelay.Store(int64(5 * time.Second))
+	var add2 struct {
+		WS struct {
+			ID string `json:"id"`
+		} `json:"ws"`
+	}
+	call(t, c, "ws.add_server", map[string]any{"url": srv2.url, "cache_mode": "ondemand"}, &add2)
+	call(t, c, "server.login", map[string]any{"ws": add2.WS.ID, "username": "alice", "password": "Alice-Pass-2026!x"}, nil)
+	srv2.down.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, err := c.Call(ctx, "api", map[string]any{"ws": add2.WS.ID, "path": "/api/spaces/" + srv2.space + "/tree"})
+	if err == nil || !strings.Contains(err.Error(), "not_cached") {
+		t.Fatalf("离线且从未完成首轮同步时应回 not_cached：%v", err)
 	}
 }

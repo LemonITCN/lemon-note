@@ -256,6 +256,51 @@ func (s *Syncer) onLocalCommit(c store.Commit) {
 
 func (s *Syncer) refreshCountsAsync() { go s.refreshCounts() }
 
+// FirstSynced 副本是否完成过首轮完整同步（这次启动后成功推拉过一轮，或以前完整拉取过、存有拉取游标）。
+func (s *Syncer) FirstSynced() bool {
+	s.roundMu.Lock()
+	n := s.roundSeq
+	s.roundMu.Unlock()
+	if n > 0 {
+		return true
+	}
+	var c string
+	return s.loadState(keyCursor, &c) && c != ""
+}
+
+// LastErrOffline 最近一轮是不是因为连不上服务器失败的。
+func (s *Syncer) LastErrOffline() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastErr != nil && IsOffline(s.lastErr)
+}
+
+// WaitFirstSync 等首轮完整同步完成（已完成时立即返回）。离线（最近一轮连不上服务器）时返回 ErrOffline；ctx 结束时返回 ctx 的错误。
+func (s *Syncer) WaitFirstSync(ctx context.Context) error {
+	for {
+		if s.FirstSynced() {
+			return nil
+		}
+		if s.LastErrOffline() {
+			return ErrOffline
+		}
+		s.roundMu.Lock()
+		if s.roundDone == nil {
+			s.roundDone = make(chan struct{})
+		}
+		ch := s.roundDone
+		s.roundMu.Unlock()
+		select {
+		case <-ch:
+		case <-time.After(200 * time.Millisecond): // 失败的一轮不关 roundDone：定期看一下是不是离线了
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.ctx.Done():
+			return errors.New("同步引擎已关闭")
+		}
+	}
+}
+
 // WaitRound 等到调用之后开始的一轮推拉成功完成（含最后一次完整拉取：空间、成员、页面树都已到位）。
 // 正在进行的那一轮不算（它的第一次拉取可能早于调用）。ctx 结束或同步引擎关闭时返回错误。
 func (s *Syncer) WaitRound(ctx context.Context) error {
