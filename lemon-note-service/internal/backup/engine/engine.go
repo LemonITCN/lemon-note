@@ -742,12 +742,23 @@ func (e *Engine) attach(v *RunView) {
 	op := e.ops[v.ID]
 	var running bool
 	var result any
+	var opStatus, opError string
+	var opFinished int64
 	if op != nil {
 		running, result = op.Status == StatusRunning, op.Result
+		opStatus, opError, opFinished = op.Status, op.Error, op.FinishedAt
 	}
 	e.mu.Unlock()
 	if op == nil {
 		return
+	}
+	// 读数据库行与读内存状态之间操作可能刚好结束（收尾是先写行、再标记结束）：
+	// 这时读到的行还是 running，以内存里的最终状态为准，避免出现 running=false 而 status=running。
+	if !running && v.Status == StatusRunning && opStatus != "" && opStatus != StatusRunning {
+		v.Status, v.Error = opStatus, opError
+		if opFinished > 0 {
+			v.FinishedAt = model.Int64Ptr(opFinished)
+		}
 	}
 	if running {
 		v.Running = true
