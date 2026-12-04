@@ -488,18 +488,39 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache-dependency-path: lemon-note-service/go.sum
-      - name: 解出签名密钥（没有配置时用调试签名）
-        if: env.LEMON_NOTE_KEYSTORE_B64 != ''
+      - name: 解出正式签名密钥（发布包只用这一把，缺 Secrets 直接失败，绝不退回调试签名）
+        if: github.event_name != 'pull_request'
         run: |
+          if [ -z "$LEMON_NOTE_KEYSTORE_B64" ] || [ -z "$LEMON_NOTE_KEYSTORE_PASSWORD" ]; then
+            echo "::error::缺少安卓正式签名 Secrets（LEMON_NOTE_KEYSTORE_B64 / LEMON_NOTE_KEYSTORE_PASSWORD）"
+            exit 1
+          fi
           echo "$LEMON_NOTE_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.p12"
           echo "LEMON_NOTE_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
-      - name: 单元测试与打包（核心 aar + APK）
+      - name: 单元测试
         run: |
           export LEMON_NOTE_VERSION_NAME="$(scripts/version.sh)"
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           lemon-note-mobile/scripts/build-android.sh test
+      - name: 打包（核心 aar + 正式签名 APK）并核对证书指纹
+        if: github.event_name != 'pull_request'
+        run: |
+          export LEMON_NOTE_VERSION_NAME="$(scripts/version.sh)"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           lemon-note-mobile/scripts/build-android.sh release
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          WANT="$(tr -d ':\n' < lemon-note-mobile/android/release-cert.sha256 | tr 'A-F' 'a-f')"
+          for apk in lemon-note-mobile/build/android/LemonNote-Android-*.apk; do
+            case "$apk" in *-debug.apk) continue ;; esac
+            GOT="$("$APKSIGNER" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sed -n '1p')"
+            if [ "$GOT" != "$WANT" ]; then
+              echo "::error::${apk} 的签名证书 ${GOT} 与登记的正式证书 ${WANT} 不一致"
+              exit 1
+            fi
+            echo "${apk}：正式签名证书一致"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: android
@@ -685,18 +706,20 @@ jobs:
             echo "没有配置 RELEASE_SIGNING_KEY：核心不带发布公钥，客户端在线升级关闭"
           fi
       - name: 构建 deb、rpm、tar.gz、AppImage
-        # 打包脚本归 Linux 客户端模块（lemon-note-desktop/scripts/build-linux.sh）；GitHub 运行器上不用容器（容器镜像走国内源），直接装系统依赖编译
+        # 打包脚本归 Linux 客户端模块（lemon-note-desktop/scripts/build-linux.sh）；GitHub 运行器上不用容器（容器镜像走国内源），直接装系统依赖编译。
+        # AppImage 用固定版本的 appimagetool 与 type2 运行时（脚本从官方 GitHub Release 下载并核对 sha256），不打包 GTK
         run: |
           S=lemon-note-desktop/scripts/build-linux.sh
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential pkg-config libgtk-4-dev librsvg2-bin dpkg-dev rpm >/dev/null
+          sudo apt-get install -y -qq build-essential pkg-config libgtk-4-dev librsvg2-bin dpkg-dev rpm curl file >/dev/null
           rustup toolchain install stable --profile minimal
           OUT="$PWD/out" bash "$S" --no-docker --arch ${{ matrix.arch }}
           V="$(scripts/version.sh)"
           V="${V#v}"
-          for e in deb rpm tar.gz; do
+          for e in deb rpm tar.gz AppImage; do
             test -s "out/LemonNote-Desktop-${V}-linux-${{ matrix.arch }}.${e}"
           done
+          test -x "out/LemonNote-Desktop-${V}-linux-${{ matrix.arch }}.AppImage"
           ls -l out
       - uses: actions/upload-artifact@v7
         with:
@@ -706,7 +729,7 @@ jobs:
             out/LemonNote-Desktop-*.rpm
             out/LemonNote-Desktop-*.tar.gz
             out/LemonNote-Desktop-*.AppImage
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   ios:
     name: iOS / iPadOS（未签名构建检查，不出资产）

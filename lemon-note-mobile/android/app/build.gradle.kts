@@ -49,16 +49,24 @@ android {
         }
     }
 
-    // 发布签名：有环境变量时用正式密钥（scripts/make-signing-key.sh 生成，CI 从 Secrets 解出），
-    // 没有时用调试签名（本机构建，装不到已装正式版的手机上）。
-    val releaseKeystore = System.getenv("LEMON_NOTE_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
+    // 发布签名：永远只用同一把正式密钥（2026-12-04 生成，证书 SHA-256 见 lemon-note-mobile/android/release-cert.sha256），
+    // 绝不用调试签名、绝不换密钥——换了签名用户就无法覆盖升级。
+    // 来源优先级：环境变量 LEMON_NOTE_KEYSTORE（CI 从 GitHub Secrets 解出）> 仓库根目录 .secrets/android-release（本机备份，已 gitignore）。
+    // 两处都没有时，任何 release 任务直接失败。
+    val localSecrets = rootProject.file("../../.secrets/android-release")
+    val envKeystore = System.getenv("LEMON_NOTE_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
+    val localKeystore = File(localSecrets, "lemon-note-release.p12").takeIf { it.isFile }
+    val releaseKeystore = envKeystore ?: localKeystore
+    val releasePassword = if (envKeystore != null) System.getenv("LEMON_NOTE_KEYSTORE_PASSWORD")
+        else File(localSecrets, "keystore-password.txt").takeIf { it.isFile }?.readText()?.trim()
+    val releaseAlias = (if (envKeystore != null) System.getenv("LEMON_NOTE_KEY_ALIAS") else null) ?: "lemon-note"
     signingConfigs {
-        if (releaseKeystore != null) {
+        if (releaseKeystore != null && !releasePassword.isNullOrEmpty()) {
             create("release") {
                 storeFile = releaseKeystore
-                storePassword = System.getenv("LEMON_NOTE_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("LEMON_NOTE_KEY_ALIAS")
-                keyPassword = System.getenv("LEMON_NOTE_KEY_PASSWORD") ?: System.getenv("LEMON_NOTE_KEYSTORE_PASSWORD")
+                storePassword = releasePassword
+                keyAlias = releaseAlias
+                keyPassword = System.getenv("LEMON_NOTE_KEY_PASSWORD") ?: releasePassword
                 storeType = "PKCS12"
             }
         }
@@ -69,7 +77,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -133,4 +141,15 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+}
+
+// 没有正式签名时，release 任务（assembleRelease、bundleRelease 等）一律失败，不允许产出调试签名的发布包。
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { it.project == project && it.name.contains("Release") && !it.name.contains("UnitTest") && !it.name.startsWith("lint") }
+    if (wantsRelease && android.signingConfigs.findByName("release") == null) {
+        throw GradleException(
+            "没有安卓正式签名密钥：设置 LEMON_NOTE_KEYSTORE / LEMON_NOTE_KEYSTORE_PASSWORD（CI 从 GitHub Secrets 解出），" +
+                "或在仓库根目录放 .secrets/android-release/。发布包绝不允许用调试签名。"
+        )
+    }
 }

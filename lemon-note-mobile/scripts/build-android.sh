@@ -3,7 +3,7 @@
 #
 # 用法：lemon-note-mobile/scripts/build-android.sh [debug|release|bundle|test] [--skip-core]
 #   debug    app-debug.apk（默认）
-#   release  app-release.apk（有签名环境变量时正式签名，否则用调试签名，见 make-signing-key.sh）
+#   release  app-release.apk（只用正式签名：环境变量 LEMON_NOTE_KEYSTORE 或仓库根目录 .secrets/android-release，没有就失败）
 #   bundle   app-release.aab
 #   test     只跑 JVM 单元测试
 # 产物复制到 lemon-note-mobile/build/android/。
