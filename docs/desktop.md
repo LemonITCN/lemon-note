@@ -1160,7 +1160,8 @@ Selection（偏移一律 UTF-16）：
 - 文案 `internal/desktop/strings/windows.{zh-CN,en}.json`（`win.*` 键，用词同 desktop.* 与网页版），编译时拷到 `Resources\strings`，核心起不来时启动失败页从这里取。
 - 纯逻辑（JSON、RPC 帧、分数索引、块账本、撤销、文本差异、高度索引、快捷键、模糊匹配、时区）在 `windows.tests`（.NET 8 xunit，链接同一份源码）里测；界面在 macOS 上只做编译检查。
 - `scripts/build-windows.sh`：产物名 `LemonNote-Desktop-<版本>-windows-<x64|arm64>-setup.exe` / `-portable.zip`（与服务端的 `LemonNote-<版本>-windows-amd64` 系列区分，核心在线升级按这个名字找资产）；交叉编译 `lemon-note-core.exe`（x64 / arm64）、编译界面、组装便携包 zip、可选签名、`installer/LemonNote.iss`（Inno Setup，按用户安装，文件夹右键「用柠檬笔记打开为仓库」，.md 只进「打开方式」，卸载时询问是否删客户端数据目录，仓库文件夹从不删除）、`SHA256SUMS-windows`。`--selftest` 在 Windows 上跑 `LemonNote.exe --selftest-ui <目录>`。
-- 自测 `--selftest-ui <目录> [--vault <仓库>] [--rounds 50] [--switches 20]`：用临时数据目录启动真核心，主窗口放屏幕外，遍历页面、同一个大页面开关 50 次、切换工作区 20 次，前后完整 GC 比较私有内存（差 < 10 MB）与资源计数（页面视图、块视图、文本视图、Scene、位图、标签页回到起点），结果写 `report.json`，退出码 0 为通过。
+- 自测 `--selftest-ui <目录> [--vault <仓库>] [--rounds 50] [--switches 20]`：用临时数据目录启动真核心，主窗口放屏幕外，遍历页面、同一个大页面开关 50 次、切换工作区 20 次，前后完整 GC 比较私有内存（差 < 10 MB）与资源计数（页面视图、块视图、文本视图、Scene、位图、标签页回到起点），结果写 `report.json`，退出码 0 为通过。基准取「遍历完全部页面、关掉全部标签」之后（与结束时同一状态）；报告按阶段（loaded / after_traverse / after_open_close / after_switches / end）记私有内存、托管堆、句柄、GDI / USER 对象、资源计数，以及完整 GC 之后仍存活的视图对象（页面编辑器、文本框、分屏等，用弱引用统计；Dispose 了却回收不掉的对象在这里现形）；`--hold <毫秒>` 写完报告后停留，便于外部工具抓堆快照。消息泵收尾用 SystemIdle 优先级，空闲任务（拼写检查等）与真实消息循环一样会被处理。
+- 输入链路排查：`--trace-input` 把组字开始 / 更新、提交输入、文本变化、编辑命令与暂存补插写进 `ui-windows.log`（INPUT 行），平时不写。
 
 窗口与布局
 - `WindowChrome` 自绘标题栏：侧栏与标签栏延伸到顶部，右上角三个窗口按钮共 138 px，最大化按钮回 `HTMAXBUTTON` 以支持 Windows 11 贴靠布局；标签栏在标题栏里，空白处可拖动窗口。
