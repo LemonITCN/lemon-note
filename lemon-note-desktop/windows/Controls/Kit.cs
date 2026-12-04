@@ -445,8 +445,17 @@ internal static class K
         return t;
     }
 
-    /// <summary>继承父元素文字色的文字（按钮里用）</summary>
-    public static TextBlock Label(string s, double size = 14, FontWeight? weight = null) => Text(s, size, null, weight);
+    /// <summary>
+    /// 继承父元素文字色的文字（按钮里用）。按钮按内容定宽，标签不做省略号截断：
+    /// 中英混排（「导入 Obsidian 库」这类要用字体回退的文字）在首次排版拿到的宽度因布局取整差一点点时，
+    /// WPF 会把整行折叠成省略形式，折叠后的字形在 Ideal 排版 + ClearType 下画错（实测画成「Obsi Obsidian 库」），悬停重画后才恢复
+    /// </summary>
+    public static TextBlock Label(string s, double size = 14, FontWeight? weight = null)
+    {
+        var t = Text(s, size, null, weight);
+        t.TextTrimming = TextTrimming.None;
+        return t;
+    }
     public static TextBlock Muted(string s, double size = 14, bool wrap = false) => Text(s, size, TK.Text2, wrap: wrap);
     public static TextBlock Faint(string s, double size = 12.5, bool wrap = false) => Text(s, size, TK.Text3, wrap: wrap);
     public static TextBlock Semi(string s, double size = 14, string? fg = TK.Text) => Text(s, size, fg, FontWeights.SemiBold);
