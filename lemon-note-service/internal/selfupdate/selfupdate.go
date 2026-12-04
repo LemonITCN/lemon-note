@@ -39,6 +39,8 @@ type Asset struct {
 	Name string
 	URL  string
 	Size int64
+	// Fallback 官网镜像的文件下载失败时改用的地址（GitHub 上同一个文件）；空表示没有备用
+	Fallback string
 }
 
 // Release 是一个已发布的正式版。
@@ -69,6 +71,8 @@ func (r *Release) Asset(name string) *Asset {
 type Updater struct {
 	APIURL string       // 空为 DefaultAPIURL
 	Client *http.Client // 空为 DefaultClient()
+	// PortalBase 官网发布镜像（如 https://product.lemonit.cn/lemon-note/releases/，见 portal.go）；空表示只查 GitHub
+	PortalBase string
 	// Beta 为真时（客户端设置 update_channel = beta）GitHub 上标成预发布的版本也算，取版本号最大的；
 	// 否则只看正式版，版本号带预发布标记（-beta.1 等）的正式 Release 也跳过。
 	Beta bool
@@ -97,8 +101,8 @@ func httpsOnlyRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// Check 查询最新正式版。还没有任何正式版时返回 (nil, nil)。错误说明以「检查新版本失败：」开头。
-func (u *Updater) Check(ctx context.Context) (*Release, error) {
+// checkGitHub 查询 GitHub 上的最新正式版。还没有任何正式版时返回 (nil, nil)。错误说明以「检查新版本失败：」开头。
+func (u *Updater) checkGitHub(ctx context.Context) (*Release, error) {
 	api, client := u.APIURL, u.Client
 	if api == "" {
 		api = DefaultAPIURL

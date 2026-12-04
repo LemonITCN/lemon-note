@@ -71,12 +71,15 @@ const (
 
 // UpdateOptions 在线升级的设置。零值就是正式配置；测试用它换掉 GitHub、公钥、版本与平台。
 type UpdateOptions struct {
-	APIURL    string            // 版本列表接口（空为 GitHub）
-	Client    *http.Client      // 空为 selfupdate.DefaultClient()（跟随代理环境变量，重定向只许 HTTPS）
-	PublicKey ed25519.PublicKey // 空为构建时写入的发布签名公钥；两者都没有时关闭在线升级
-	Current   string            // 当前版本（空为编进程序的版本）
-	GOOS      string            // 平台（空为本机）
-	GOARCH    string
+	APIURL string // 版本列表接口（空为 GitHub）
+	// PortalBase 官网发布镜像（同时查，取较新）。APIURL 也没设置时默认 selfupdate.PortalBase()；
+	// 测试换了 APIURL 又没设它时不查官网
+	PortalBase string
+	Client     *http.Client      // 空为 selfupdate.DefaultClient()（跟随代理环境变量，重定向只许 HTTPS）
+	PublicKey  ed25519.PublicKey // 空为构建时写入的发布签名公钥；两者都没有时关闭在线升级
+	Current    string            // 当前版本（空为编进程序的版本）
+	GOOS       string            // 平台（空为本机）
+	GOARCH     string
 	// Exe 核心程序的路径（空为本进程的可执行文件），据此推出安装位置
 	Exe string
 	// NoRelaunch 测试用：装完不重新打开程序
@@ -122,6 +125,9 @@ type updater struct {
 
 func newUpdater(c *Core) *updater {
 	o := c.opts.Update
+	if o.APIURL == "" && o.PortalBase == "" {
+		o.PortalBase = selfupdate.PortalBase()
+	}
 	if o.APIURL == "" {
 		o.APIURL = selfupdate.DefaultAPIURL
 	}
@@ -449,7 +455,7 @@ func (u *updater) check(ctx context.Context, refresh bool) error {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	rel, err := (&selfupdate.Updater{APIURL: u.o.APIURL, Client: u.o.Client, Beta: beta}).Check(cctx)
+	rel, err := (&selfupdate.Updater{APIURL: u.o.APIURL, PortalBase: u.o.PortalBase, Client: u.o.Client, Beta: beta}).Check(cctx)
 	if ctx.Err() != nil {
 		// 界面取消了：不算一次查询
 		return toRPCError(ctx.Err())
@@ -588,11 +594,11 @@ func (u *updater) download(ctx context.Context, ver string, pkg, sumsA, sigA *se
 	}
 	dest := filepath.Join(u.dir, pkg.Name)
 	// 先验签名清单，再下载大文件
-	sums, err := u.fetch(ctx, sumsA.URL, 1<<20)
+	sums, err := u.fetchAsset(ctx, sumsA, 1<<20)
 	if err != nil {
 		return nil, err
 	}
-	sig, err := u.fetch(ctx, sigA.URL, 4<<10)
+	sig, err := u.fetchAsset(ctx, sigA, 4<<10)
 	if err != nil {
 		return nil, err
 	}
@@ -633,7 +639,7 @@ func (u *updater) download(ctx context.Context, ver string, pkg, sumsA, sigA *se
 			_ = os.Remove(part)
 		}
 	}()
-	resp, err := u.get(ctx, pkg.URL)
+	resp, err := u.getAsset(ctx, pkg)
 	if err != nil {
 		return nil, err
 	}
@@ -681,6 +687,25 @@ func (u *updater) download(ctx context.Context, ver string, pkg, sumsA, sigA *se
 	prog.finish()
 	u.c.log.Info("已下载并校验客户端新版本", "version", ver, "name", pkg.Name, "size", n)
 	return result(n), nil
+}
+
+// getAsset 先从文件自己的地址（官网镜像或 GitHub）取，失败且有备用地址（GitHub）时改用备用地址。
+func (u *updater) getAsset(ctx context.Context, a *selfupdate.Asset) (*http.Response, error) {
+	resp, err := u.get(ctx, a.URL)
+	if err != nil && a.Fallback != "" && a.Fallback != a.URL && ctx.Err() == nil {
+		u.c.log.Info("官网镜像下载失败，改从 GitHub 下载", "name", a.Name, "err", err)
+		return u.get(ctx, a.Fallback)
+	}
+	return resp, err
+}
+
+func (u *updater) fetchAsset(ctx context.Context, a *selfupdate.Asset, limit int64) ([]byte, error) {
+	b, err := u.fetch(ctx, a.URL, limit)
+	if err != nil && a.Fallback != "" && a.Fallback != a.URL && ctx.Err() == nil {
+		u.c.log.Info("官网镜像下载失败，改从 GitHub 下载", "name", a.Name, "err", err)
+		return u.fetch(ctx, a.Fallback, limit)
+	}
+	return b, err
 }
 
 // get 下载用：只许 HTTPS。
