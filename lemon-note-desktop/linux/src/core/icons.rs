@@ -262,7 +262,7 @@ fn surface_argb(mut surf: cairo::ImageSurface, size: i32) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// 程序标志（与带界面版 appicon.svg 同一个图形：深色圆角底 + 柠檬黄叶片），托盘图标用。
+/// 程序标志（主图标 scripts/brand/icon.svg：墨绿圆角底上一支柠檬黄羽毛），托盘图标用。
 pub fn brand_argb(size: i32) -> Option<Vec<u8>> {
     let surf = cairo::ImageSurface::create(cairo::Format::ARgb32, size, size).ok()?;
     {
@@ -276,25 +276,98 @@ pub fn brand_argb(size: i32) -> Option<Vec<u8>> {
 pub fn draw_brand(cr: &cairo::Context, size: f64) {
     let _ = cr.save();
     cr.scale(size / 64.0, size / 64.0);
-    cr.set_source_rgb(0x1f as f64 / 255.0, 0x23 as f64 / 255.0, 0x28 as f64 / 255.0);
-    rounded_rect(cr, 0.0, 0.0, 64.0, 64.0, 14.0);
+    // brand:begin（scripts/brand/gen-brand.py 按主图标生成，不要手改）
+    cr.set_source_rgb(35 as f64 / 255.0, 48 as f64 / 255.0, 36 as f64 / 255.0);
+    rounded_rect(cr, 0.0, 0.0, 64.0, 64.0, 14.38);
     let _ = cr.fill();
-    // M20 44c-4-12 2-24 14-26 7-1 12 3 12 3s1 8-4 15c-6 8-15 11-22 8z
-    cr.set_source_rgb(0xe8 as f64 / 255.0, 0xd4 as f64 / 255.0, 0x4d as f64 / 255.0);
-    cr.move_to(20.0, 44.0);
-    cr.curve_to(16.0, 32.0, 22.0, 20.0, 34.0, 18.0);
-    cr.curve_to(41.0, 17.0, 46.0, 21.0, 46.0, 21.0);
-    cr.curve_to(46.0, 21.0, 47.0, 29.0, 42.0, 36.0);
-    cr.curve_to(36.0, 44.0, 27.0, 47.0, 20.0, 44.0);
+    cr.set_source_rgb(255 as f64 / 255.0, 231 as f64 / 255.0, 60 as f64 / 255.0);
+    cr.move_to(49.44, 16.16);
+    cr.line_to(49.55, 17.99);
+    cr.line_to(49.46, 20.43);
+    cr.line_to(49.25, 22.06);
+    cr.line_to(48.80, 24.13);
+    cr.line_to(42.66, 23.41);
     cr.close_path();
-    let _ = cr.fill();
-    // M22 42c6-6 12-12 20-19
-    cr.set_source_rgb(0x1f as f64 / 255.0, 0x23 as f64 / 255.0, 0x28 as f64 / 255.0);
-    cr.set_line_width(2.4);
-    cr.set_line_cap(cairo::LineCap::Round);
-    cr.move_to(22.0, 42.0);
-    cr.curve_to(28.0, 36.0, 34.0, 30.0, 42.0, 23.0);
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.505);
+    cr.set_line_join(cairo::LineJoin::Round);
     let _ = cr.stroke();
+    cr.set_source_rgb(255 as f64 / 255.0, 231 as f64 / 255.0, 60 as f64 / 255.0);
+    cr.move_to(47.59, 27.66);
+    cr.line_to(46.81, 29.33);
+    cr.line_to(45.94, 30.89);
+    cr.line_to(44.95, 32.42);
+    cr.line_to(44.12, 33.54);
+    cr.line_to(34.19, 32.47);
+    cr.line_to(39.56, 26.73);
+    cr.close_path();
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.505);
+    cr.set_line_join(cairo::LineJoin::Round);
+    let _ = cr.stroke();
+    cr.set_source_rgb(90 as f64 / 255.0, 217 as f64 / 255.0, 76 as f64 / 255.0);
+    cr.move_to(41.11, 36.89);
+    cr.line_to(39.02, 38.74);
+    cr.line_to(37.37, 39.99);
+    cr.line_to(34.68, 41.73);
+    cr.line_to(32.74, 42.79);
+    cr.line_to(30.22, 43.63);
+    cr.line_to(27.80, 44.17);
+    cr.line_to(25.25, 44.45);
+    cr.line_to(23.00, 44.44);
+    cr.line_to(31.07, 35.82);
+    cr.close_path();
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.505);
+    cr.set_line_join(cairo::LineJoin::Round);
+    let _ = cr.stroke();
+    cr.set_source_rgb(255 as f64 / 255.0, 231 as f64 / 255.0, 60 as f64 / 255.0);
+    cr.move_to(34.14, 17.52);
+    cr.line_to(35.69, 16.59);
+    cr.line_to(37.33, 15.75);
+    cr.line_to(38.95, 15.04);
+    cr.line_to(40.57, 14.45);
+    cr.line_to(42.17, 13.98);
+    cr.line_to(43.76, 13.63);
+    cr.line_to(45.34, 13.39);
+    cr.line_to(47.16, 13.24);
+    cr.line_to(35.72, 25.48);
+    cr.close_path();
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.505);
+    cr.set_line_join(cairo::LineJoin::Round);
+    let _ = cr.stroke();
+    cr.set_source_rgb(255 as f64 / 255.0, 231 as f64 / 255.0, 60 as f64 / 255.0);
+    cr.move_to(20.29, 41.99);
+    cr.line_to(20.15, 40.65);
+    cr.line_to(20.13, 39.16);
+    cr.line_to(20.25, 37.61);
+    cr.line_to(20.50, 36.02);
+    cr.line_to(20.88, 34.40);
+    cr.line_to(21.39, 32.76);
+    cr.line_to(22.02, 31.12);
+    cr.line_to(22.52, 30.04);
+    cr.line_to(23.36, 28.42);
+    cr.line_to(24.33, 26.84);
+    cr.line_to(25.42, 25.31);
+    cr.line_to(26.22, 24.32);
+    cr.line_to(28.05, 22.36);
+    cr.line_to(29.68, 20.86);
+    cr.line_to(30.88, 19.86);
+    cr.line_to(32.65, 28.77);
+    cr.close_path();
+    let _ = cr.fill_preserve();
+    cr.set_line_width(1.505);
+    cr.set_line_join(cairo::LineJoin::Round);
+    let _ = cr.stroke();
+    cr.set_source_rgb(90 as f64 / 255.0, 217 as f64 / 255.0, 76 as f64 / 255.0);
+    cr.move_to(18.52, 46.04);
+    cr.line_to(15.01, 48.82);
+    cr.set_line_width(3.333);
+    cr.set_line_cap(cairo::LineCap::Round);
+    cr.set_line_join(cairo::LineJoin::Miter);
+    let _ = cr.stroke();
+    // brand:end
     let _ = cr.restore();
 }
 

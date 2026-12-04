@@ -1,5 +1,5 @@
-// 生成 macOS 应用图标 AppIcon.icns（build-macos.sh 调用）：图形与网页版 Logo.vue / favicon.svg 相同——
-// 深色圆角底 #1f2328 上一个柠檬黄 #e8d44d 的柠檬与中线。按 macOS 图标网格：1024 画布里图形占 824，四周留白放阴影。
+// 生成 macOS 应用图标 AppIcon.icns（build-macos.sh 调用）：把 Packaging/AppIcon-1024.png（scripts/brand/gen-brand.py
+// 按主图标 scripts/brand/icon.svg 生成，已按 macOS 图标网格留白、带投影）缩放成 iconset 各尺寸，再用 iconutil 打包。
 //
 // 用法：swift make-macos-icon.swift <输出 .icns 路径>
 // 依赖系统自带的 iconutil；不打开任何窗口。
@@ -11,96 +11,35 @@ guard args.count == 2 else {
     exit(2)
 }
 let output = URL(fileURLWithPath: args[1])
-
-func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
-    CGColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../macos/Packaging/AppIcon-1024.png").standardized
+guard let src = NSImage(contentsOf: source), let cg = src.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    FileHandle.standardError.write("读不到 \(source.path)\n".data(using: .utf8)!)
+    exit(1)
 }
 
-/// 画一张 px×px 的图标（坐标按 1024 设计，y 向下，与 SVG 一致）。
 func render(_ px: Int) -> Data {
     let cs = CGColorSpace(name: CGColorSpace.sRGB)!
     let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let k = CGFloat(px) / 1024
-    ctx.scaleBy(x: k, y: k)
-    ctx.translateBy(x: 0, y: 1024)
-    ctx.scaleBy(x: 1, y: -1)
-    ctx.setShouldAntialias(true)
     ctx.interpolationQuality = .high
-
-    // 底板：824×824，圆角 185（macOS 图标网格），带一层柔和的投影
-    let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let shape = CGPath(roundedRect: body, cornerWidth: 185, cornerHeight: 185, transform: nil)
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: 10), blur: 28, color: color(0x000000, 0.35))
-    ctx.addPath(shape)
-    ctx.setFillColor(color(0x1f2328))
-    ctx.fillPath()
-    ctx.restoreGState()
-    // 底板上浅下深的渐变与一圈细高光，小尺寸下也能和深色程序坞区分开
-    ctx.saveGState()
-    ctx.addPath(shape)
-    ctx.clip()
-    let grad = CGGradient(colorsSpace: cs, colors: [color(0x2b3037), color(0x1f2328), color(0x181b1f)] as CFArray, locations: [0, 0.55, 1])!
-    ctx.drawLinearGradient(grad, start: CGPoint(x: 512, y: 100), end: CGPoint(x: 512, y: 924), options: [])
-    ctx.restoreGState()
-    ctx.saveGState()
-    ctx.addPath(CGPath(roundedRect: body.insetBy(dx: 2, dy: 2), cornerWidth: 183, cornerHeight: 183, transform: nil))
-    ctx.setStrokeColor(color(0xffffff, 0.10))
-    ctx.setLineWidth(4)
-    ctx.strokePath()
-    ctx.restoreGState()
-
-    // 柠檬：沿用网页版 favicon.svg（64×64）的路径，等比放进底板
-    // <path d="M20 44c-4-12 2-24 14-26 7-1 12 3 12 3s1 8-4 15c-6 8-15 11-22 8z" fill="#e8d44d"/>
-    // <path d="M22 42c6-6 12-12 20-19" stroke="#1f2328" stroke-width="2.4" stroke-linecap="round"/>
-    let s = body.width / 64
-    ctx.saveGState()
-    ctx.translateBy(x: body.minX, y: body.minY)
-    ctx.scaleBy(x: s, y: s)
-    let lemon = CGMutablePath()
-    lemon.move(to: CGPoint(x: 20, y: 44))
-    lemon.addCurve(to: CGPoint(x: 34, y: 18), control1: CGPoint(x: 16, y: 32), control2: CGPoint(x: 22, y: 20))
-    lemon.addCurve(to: CGPoint(x: 46, y: 21), control1: CGPoint(x: 41, y: 17), control2: CGPoint(x: 46, y: 21))
-    lemon.addCurve(to: CGPoint(x: 42, y: 36), control1: CGPoint(x: 46, y: 21), control2: CGPoint(x: 47, y: 29))
-    lemon.addCurve(to: CGPoint(x: 20, y: 44), control1: CGPoint(x: 36, y: 44), control2: CGPoint(x: 27, y: 47))
-    lemon.closeSubpath()
-    ctx.addPath(lemon)
-    ctx.setFillColor(color(0xe8d44d))
-    ctx.fillPath()
-    let vein = CGMutablePath()
-    vein.move(to: CGPoint(x: 22, y: 42))
-    vein.addCurve(to: CGPoint(x: 42, y: 23), control1: CGPoint(x: 28, y: 36), control2: CGPoint(x: 34, y: 30))
-    ctx.addPath(vein)
-    ctx.setStrokeColor(color(0x1f2328))
-    ctx.setLineWidth(2.4)
-    ctx.setLineCap(.round)
-    ctx.strokePath()
-    ctx.restoreGState()
-
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: px, height: px))
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
     return rep.representation(using: .png, properties: [:])!
 }
 
-let fm = FileManager.default
-let iconset = fm.temporaryDirectory.appendingPathComponent("lemon-note-\(UUID().uuidString).iconset")
-try fm.createDirectory(at: iconset, withIntermediateDirectories: true)
-defer { try? fm.removeItem(at: iconset) }
-for base in [16, 32, 128, 256, 512] {
-    try render(base).write(to: iconset.appendingPathComponent("icon_\(base)x\(base).png"))
-    try render(base * 2).write(to: iconset.appendingPathComponent("icon_\(base)x\(base)@2x.png"))
+let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("LemonNote-\(UUID().uuidString).iconset")
+try! FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+for s in [16, 32, 128, 256, 512] {
+    try! render(s).write(to: iconset.appendingPathComponent("icon_\(s)x\(s).png"))
+    try! render(s * 2).write(to: iconset.appendingPathComponent("icon_\(s)x\(s)@2x.png"))
 }
-try fm.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
 let p = Process()
 p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
-p.arguments = ["-c", "icns", "-o", output.path, iconset.path]
-try p.run()
+p.arguments = ["-c", "icns", iconset.path, "-o", output.path]
+try! p.run()
 p.waitUntilExit()
-guard p.terminationStatus == 0 else {
+try? FileManager.default.removeItem(at: iconset)
+if p.terminationStatus != 0 {
     FileHandle.standardError.write("iconutil 失败（退出码 \(p.terminationStatus)）\n".data(using: .utf8)!)
     exit(1)
-}
-// 另存一张 1024 的 PNG 预览（与 .icns 同目录，打包时不用）
-if ProcessInfo.processInfo.environment["LEMON_NOTE_ICON_PREVIEW"] != nil {
-    try render(1024).write(to: output.deletingPathExtension().appendingPathExtension("png"))
 }

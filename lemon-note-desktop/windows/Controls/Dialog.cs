@@ -182,7 +182,7 @@ internal static class AppIcon
         }
     }
 
-    /// <summary>同网页版 favicon.svg（64×64：深色圆角方块 + 柠檬黄的柠檬 + 一道叶脉）；Resources\LemonNote.ico 由 scripts/windows-icon.py 按同一图形生成</summary>
+    /// <summary>应用图标（墨绿圆角底上一支柠檬黄羽毛）；绘制代码与 Resources\LemonNote.ico 都由 scripts/brand/gen-brand.py 按主图标 scripts/brand/icon.svg 生成</summary>
     public static System.Windows.Media.Imaging.BitmapSource Render(int px)
     {
         var dv = new DrawingVisual();
@@ -190,10 +190,15 @@ internal static class AppIcon
         {
             var s = px / 64.0;
             dc.PushTransform(new ScaleTransform(s, s));
-            dc.DrawRoundedRectangle(new SolidColorBrush(Colors2.Parse("#1f2328")), null, new Rect(0, 0, 64, 64), 14, 14);
-            dc.DrawGeometry(new SolidColorBrush(Colors2.Parse("#e8d44d")), null, Geometry.Parse("M20 44c-4-12 2-24 14-26 7-1 12 3 12 3s1 8-4 15c-6 8-15 11-22 8z"));
-            var pen = new Pen(new SolidColorBrush(Colors2.Parse("#1f2328")), 2.4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            dc.DrawGeometry(null, pen, Geometry.Parse("M22 42c6-6 12-12 20-19"));
+            // brand:begin（scripts/brand/gen-brand.py 按主图标生成，不要手改）
+            dc.DrawRoundedRectangle(new SolidColorBrush(Colors2.Parse("#233024")), null, new Rect(0, 0, 64, 64), 14.38, 14.38);
+            dc.DrawGeometry(new SolidColorBrush(Colors2.Parse("#FFE73C")), new Pen(new SolidColorBrush(Colors2.Parse("#FFE73C")), 1.505) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }, Geometry.Parse("M49.44 16.16 L49.55 17.99 L49.46 20.43 L49.25 22.06 L48.80 24.13 L42.66 23.41 Z"));
+            dc.DrawGeometry(new SolidColorBrush(Colors2.Parse("#FFE73C")), new Pen(new SolidColorBrush(Colors2.Parse("#FFE73C")), 1.505) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }, Geometry.Parse("M47.59 27.66 L46.81 29.33 L45.94 30.89 L44.95 32.42 L44.12 33.54 L34.19 32.47 L39.56 26.73 Z"));
+            dc.DrawGeometry(new SolidColorBrush(Colors2.Parse("#5AD94C")), new Pen(new SolidColorBrush(Colors2.Parse("#5AD94C")), 1.505) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }, Geometry.Parse("M41.11 36.89 L39.02 38.74 L37.37 39.99 L34.68 41.73 L32.74 42.79 L30.22 43.63 L27.80 44.17 L25.25 44.45 L23.00 44.44 L31.07 35.82 Z"));
+            dc.DrawGeometry(new SolidColorBrush(Colors2.Parse("#FFE73C")), new Pen(new SolidColorBrush(Colors2.Parse("#FFE73C")), 1.505) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }, Geometry.Parse("M34.14 17.52 L35.69 16.59 L37.33 15.75 L38.95 15.04 L40.57 14.45 L42.17 13.98 L43.76 13.63 L45.34 13.39 L47.16 13.24 L35.72 25.48 Z"));
+            dc.DrawGeometry(new SolidColorBrush(Colors2.Parse("#FFE73C")), new Pen(new SolidColorBrush(Colors2.Parse("#FFE73C")), 1.505) { StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat, LineJoin = PenLineJoin.Round }, Geometry.Parse("M20.29 41.99 L20.15 40.65 L20.13 39.16 L20.25 37.61 L20.50 36.02 L20.88 34.40 L21.39 32.76 L22.02 31.12 L22.52 30.04 L23.36 28.42 L24.33 26.84 L25.42 25.31 L26.22 24.32 L28.05 22.36 L29.68 20.86 L30.88 19.86 L32.65 28.77 Z"));
+            dc.DrawGeometry(null, new Pen(new SolidColorBrush(Colors2.Parse("#5AD94C")), 3.333) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Miter }, Geometry.Parse("M18.52 46.04 L15.01 48.82"));
+            // brand:end
             dc.Pop();
         }
         var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(px, px, 96, 96, PixelFormats.Pbgra32);

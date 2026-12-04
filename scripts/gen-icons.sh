@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从前端的柠檬图标（lemon-note-console/public/favicon.svg）生成带界面版需要的全部图标，
+# 从前端的图标（lemon-note-console/public/favicon.svg，由 scripts/brand/gen-brand.py 从主图标生成）生成带界面版需要的全部图标，
 # 输出到 lemon-note-service/cmd/lemon-note-gui/build。图标改了以后在 macOS 上运行一次并提交结果。
 # 需要：rsvg-convert（librsvg）、magick（ImageMagick 7）、iconutil（macOS 自带）。
 set -euo pipefail
@@ -52,18 +52,8 @@ done
 rsvg-convert -w 64 -h 64 "$SRC" -o "$OUT/tray/tray.png"
 magick "$OUT/tray/tray.png" -colorspace Gray -channel A -evaluate multiply 0.55 +channel "$OUT/tray/tray-off.png"
 
-# macOS 菜单栏：模板图标（只有柠檬剪影，系统按深浅色自动着色），中间那道线挖空
-cat > "$TMP/template.svg" <<'EOF'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 13 38 38">
-  <defs>
-    <mask id="cut">
-      <rect x="0" y="0" width="64" height="64" fill="#fff"/>
-      <path d="M22 42c6-6 12-12 20-19" stroke="#000" stroke-width="3" stroke-linecap="round" fill="none"/>
-    </mask>
-  </defs>
-  <path d="M20 44c-4-12 2-24 14-26 7-1 12 3 12 3s1 8-4 15c-6 8-15 11-22 8z" fill="#000" mask="url(#cut)"/>
-</svg>
-EOF
+# macOS 菜单栏：模板图标（透明底黑色剪影，系统按深浅色自动着色），由 scripts/brand/gen-brand.py 从主图标生成
+cp "$ROOT/scripts/brand/menubar-template.svg" "$TMP/template.svg"
 rsvg-convert -w 44 -h 44 "$TMP/template.svg" -o "$OUT/tray/tray-template.png"
 
 # 压掉 PNG 里的时间戳等元数据，重复生成时文件不变
