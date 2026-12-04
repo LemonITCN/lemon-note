@@ -90,10 +90,9 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
         this.host = host;
         Path = path;
         NodeType = leaf.Str("type");
-        // 撤销由页面编辑器管（RichTextBox 自己的 Ctrl+Z 已在下面屏蔽），但不能关掉文本框的撤销：
-        // WPF 的 TSF 文本存储靠撤销单元收尾输入法组字，关掉后经输入法送进来的字（中文模式下打的英文字母等）会被丢掉
-        IsUndoEnabled = true;
-        UndoLimit = 8;
+        // 撤销由页面编辑器管（RichTextBox 自己的 Ctrl+Z 已在下面屏蔽）。文本框自己的撤销必须关掉：
+        // 开着时删除含行内控件（提及胶囊、行内公式）的内容会生成撤销单元，WPF 要把控件序列化成 XAML，非公共类型直接抛异常
+        IsUndoEnabled = false;
         AcceptsTab = false;
         AcceptsReturn = true;
         AllowDrop = false;

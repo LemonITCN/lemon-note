@@ -532,7 +532,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
                 inputBuffer.Clear();
                 inputBusy = false;
                 Log.Input($"命令 {cmd} 完成，补插 [{pending}] 到 [{FocusLeaf?.PlainText}]");
-                if (pending.Length > 0 && FocusLeaf is LeafEditor le) InsertNative(le, pending);
+                if (pending.Length > 0 && FocusLeaf is LeafEditor le) Replay(le, pending);
             }
             done.TrySetResult(true);
         }
@@ -1302,10 +1302,22 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
                 var pending = (r == null || r.Bool("noop") ? text : "") + inputBuffer;
                 inputBuffer.Clear();
                 inputBusy = false;
-                if (pending.Length > 0 && (FocusLeaf ?? leaf) is LeafEditor le) InsertNative(le, pending);
+                if (pending.Length > 0 && (FocusLeaf ?? leaf) is LeafEditor le) Replay(le, pending);
             }
         });
         return true;
+    }
+
+    /// <summary>补插命令在路上时暂存的字：逐字插入并做输入后处理（暂存里的「/」「@」照样弹出斜杠菜单、提及列表）</summary>
+    private void Replay(LeafEditor le, string pending)
+    {
+        var e = System.Globalization.StringInfo.GetTextElementEnumerator(pending);
+        while (e.MoveNext())
+        {
+            var ch = e.GetTextElement();
+            InsertNative(le, ch);
+            if (FocusBlock is { } v && ReferenceEquals(FocusLeaf, le)) OnLeafTextInput(v, le, ch);
+        }
     }
 
     private static void InsertNative(LeafEditor le, string text)
