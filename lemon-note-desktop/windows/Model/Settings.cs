@@ -19,11 +19,12 @@ internal static class Settings
 
     public static string Lang => Data.Str("lang");
     public static JObj Appearance => Sec("appearance");
-    public static string ThemeMode => Appearance.Str("theme", Data.Str("theme", "system"));
+    /// <summary>主题：client.json 顶层 theme（system | light | dark，§14.7 / 核心 clientcfg）；旧版本写在 appearance.theme 里的也认</summary>
+    public static string ThemeMode => Data.Str("theme", "system") is var t && t != "system" ? t : Appearance.Str("theme", "system");
     public static string Accent => Appearance.Str("accent", "blue");
-    public static string Density => Appearance.Str("density", "default");
+    public static string Density => Appearance.Str("density", "comfortable");
     public static string ContentFont => Appearance.Str("font", "default");
-    public static double ContentFontSize => Appearance.Num("font_size", 0);
+    public static double ContentFontSize => Appearance.Num("font_size", 16);
     public static bool ReduceMotion => Appearance.Bool("reduce_motion") || Theme.SystemReduceMotion();
     public static double Zoom => Math.Max(0.67, Math.Min(2, Appearance.Num("zoom", 1) <= 0 ? 1 : Appearance.Num("zoom", 1)));
 
@@ -32,7 +33,7 @@ internal static class Settings
     public static bool AutoPair => Editor.Bool("auto_pair", true);
     public static bool SmartLists => Editor.Bool("smart_lists", true);
     public static bool TabIndent => Editor.Bool("tab_indent", true);
-    public static bool ShowHandles => Editor.Bool("show_handles", true);
+    public static bool ShowHandles => Editor.Bool("show_block_handles", true);
     public static bool DefaultFullWidth => Editor.Bool("default_full_width");
 
     /// <summary>用户改过的快捷键：{命令 id: "Ctrl+Shift+P"}（空串表示取消该快捷键）</summary>
@@ -40,9 +41,19 @@ internal static class Settings
 
     /// <summary>关闭窗口：quit（默认，§14.6）/ tray</summary>
     public static string CloseAction => Data.Str("close_action", "quit");
-    /// <summary>启动时打开：last（上次的标签）/ daily（今天的日记）/ page（指定页面）</summary>
-    public static JObj Startup => Sec("startup");
-    public static string StartupOpen => Startup.Str("open", "last");
+    /// <summary>启动时打开（client.json 的 startup_open：last_tabs | daily | page）；界面内部用 last / daily / page</summary>
+    public static string StartupOpen => Data.Str("startup_open", "last_tabs") switch { "daily" => "daily", "page" => "page", _ => "last" };
+    public static string StartupOpenValue(string ui) => ui == "last" ? "last_tabs" : ui;
+    /// <summary>startup_open = page 时打开的页面：client.json 的 startup_page「工作区:页面 id」</summary>
+    public static (string Ws, string Page) StartupPage
+    {
+        get
+        {
+            var s = Data.Str("startup_page");
+            var i = s.IndexOf(':');
+            return i > 0 ? (s.Substring(0, i), s.Substring(i + 1)) : ("", s);
+        }
+    }
     public static string UpdateChannel => Data.Str("update_channel", "stable");
     public static bool CheckUpdate => Data.Bool("check_update", true);
     public static int McpPort => Data.Int("mcp_port", 47310);

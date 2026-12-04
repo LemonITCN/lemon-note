@@ -230,7 +230,7 @@ internal sealed class SceneView : FrameworkElement, IDisposable
         var h = scene.Num("h");
         var bg = scene.Str("bg");
         if (bg.Length > 0) dc.DrawRectangle(Theme.BrushOf(Colors2.Parse(bg)), null, new Rect(0, 0, w, h));
-        var ctx = new PaintCtx { Ppd = ppd, Image = image };
+        var ctx = new PaintCtx { Ppd = ppd, Image = image, Glyphs = scene.Obj("glyphs") };
         foreach (var it in scene.ArrOrEmpty("items"))
         {
             if (it is not JObj o) continue;
@@ -255,6 +255,8 @@ internal sealed class SceneView : FrameworkElement, IDisposable
     {
         public double Ppd = 1;
         public Func<JObj, ImageSource?>? Image;
+        /// <summary>场景级字形表（§12.4 glyphs：名字 → 路径命令，千分之一 em，原点在基线左端）</summary>
+        public JObj? Glyphs;
     }
 
     private static void DrawItem(DrawingContext dc, JObj o, PaintCtx ctx, int depth)
@@ -288,26 +290,40 @@ internal sealed class SceneView : FrameworkElement, IDisposable
                 DrawText(dc, o, ctx.Ppd);
                 break;
             case "glyph":
-                DrawGlyph(dc, o, ctx.Ppd);
+                DrawGlyph(dc, o, ctx);
                 break;
             case "image":
             {
                 var r = new Rect(o.Num("x"), o.Num("y"), Math.Max(0, o.Num("w")), Math.Max(0, o.Num("h")));
                 var img = ctx.Image?.Invoke(o);
-                var clipped = false;
+                var pushed = 0;
                 if (o.Arr("clip") is { Count: >= 4 } c)
                 {
                     dc.PushClip(new RectangleGeometry(new Rect(Json.AsNumber(c[0]), Json.AsNumber(c[1]), Math.Max(0, Json.AsNumber(c[2])), Math.Max(0, Json.AsNumber(c[3])))));
-                    clipped = true;
+                    pushed++;
                 }
-                else if (o.Num("r") > 0)
+                // §12.4：rot 绕图片中心顺时针旋转（度），flip_x / flip_y 绕中心翻转，opacity 透明度，r 圆角
+                var center = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
+                if (Math.Abs(o.Num("rot")) > 0.01) { dc.PushTransform(new RotateTransform(o.Num("rot"), center.X, center.Y)); pushed++; }
+                if (o.Bool("flip_x") || o.Bool("flip_y")) { dc.PushTransform(new ScaleTransform(o.Bool("flip_x") ? -1 : 1, o.Bool("flip_y") ? -1 : 1, center.X, center.Y)); pushed++; }
+                var op = o.Num("opacity", 1);
+                if (op > 0 && op < 1) { dc.PushOpacity(op); pushed++; }
+                if (o.Num("r") > 0) { dc.PushClip(new RectangleGeometry(r, o.Num("r"), o.Num("r"))); pushed++; }
+                if (img != null)
                 {
-                    dc.PushClip(new RectangleGeometry(r, o.Num("r"), o.Num("r")));
-                    clipped = true;
+                    // crop：原图像素上的取景框，按比例只画这一块
+                    if (o.Arr("crop") is { Count: >= 4 } cp && img is BitmapSource bs && bs.PixelWidth > 0 && bs.PixelHeight > 0)
+                    {
+                        var cx = Json.AsNumber(cp[0]); var cy = Json.AsNumber(cp[1]); var cw = Math.Max(1, Json.AsNumber(cp[2])); var ch = Math.Max(1, Json.AsNumber(cp[3]));
+                        var sx = r.Width / cw; var sy = r.Height / ch;
+                        dc.PushClip(new RectangleGeometry(r));
+                        dc.DrawImage(img, new Rect(r.X - cx * sx, r.Y - cy * sy, bs.PixelWidth * sx, bs.PixelHeight * sy));
+                        dc.Pop();
+                    }
+                    else dc.DrawImage(img, r);
                 }
-                if (img != null) dc.DrawImage(img, r);
                 else dc.DrawRectangle(Theme.BrushOf(Theme.BgHover), null, r);
-                if (clipped) dc.Pop();
+                for (var i = 0; i < pushed; i++) dc.Pop();
                 break;
             }
             case "group":
@@ -315,7 +331,9 @@ internal sealed class SceneView : FrameworkElement, IDisposable
                 var pushed = 0;
                 if (o.Arr("clip") is { Count: >= 4 } c)
                 {
-                    dc.PushClip(new RectangleGeometry(new Rect(Json.AsNumber(c[0]), Json.AsNumber(c[1]), Math.Max(0, Json.AsNumber(c[2])), Math.Max(0, Json.AsNumber(c[3])))));
+                    // clip_r：裁剪矩形的圆角（§12.4，白板框架）
+                    var cr = Math.Max(0, o.Num("clip_r"));
+                    dc.PushClip(new RectangleGeometry(new Rect(Json.AsNumber(c[0]), Json.AsNumber(c[1]), Math.Max(0, Json.AsNumber(c[2])), Math.Max(0, Json.AsNumber(c[3]))), cr, cr));
                     pushed++;
                 }
                 var opacity = o.Num("opacity", 1);
@@ -362,7 +380,11 @@ internal sealed class SceneView : FrameworkElement, IDisposable
             }
             catch { g = Geometry.Empty; }
         }
-        else g = IconSet.PathCommands(o.ArrOrEmpty("d"), true);
+        else
+        {
+            // §12.4 rule: evenodd（缺省非零环绕）
+            g = IconSet.PathCommands(o.ArrOrEmpty("d"), true, o.Str("rule") == "evenodd");
+        }
         PathCache.Add(o, g);
         return g;
     }
@@ -401,12 +423,15 @@ internal sealed class SceneView : FrameworkElement, IDisposable
     }
 
     private static readonly FontFamily MathFont = new("Cambria Math, Segoe UI Symbol, Segoe UI");
+    /// <summary>白板手写体（§12.4 font: hand）：系统没有 Excalifont / Virgil 时用 Segoe Print，再退回界面字体</summary>
+    private static readonly FontFamily HandFont = new("Excalifont, Virgil, Segoe Print, Segoe UI, Microsoft YaHei UI");
 
     private static FontFamily FamilyOf(string font) => font switch
     {
         "mono" => Theme.MonoFont,
         "serif" => Theme.SerifFont,
         "math" => MathFont,
+        "hand" => HandFont,
         _ => Theme.UiFont,
     };
 
@@ -473,18 +498,41 @@ internal sealed class SceneView : FrameworkElement, IDisposable
     }
 
     /// <summary>公式字形（§12.4 glyph）：码点 cp 在 (x, y) 的基线上，字号 size；核心一般直接给路径，给字形时用系统数学字体画</summary>
-    private static void DrawGlyph(DrawingContext dc, JObj o, double ppd)
+    /// <summary>字形轮廓按字形表里的命令数组缓存（同一场景同一字形多次出现只建一次几何）</summary>
+    private static readonly ConditionalWeakTable<JArr, Geometry> GlyphCache = new();
+
+    /// <summary>
+    /// 公式字形（§12.4）：{t:"glyph", g, x, y, size, fill}，画场景字形表里的 g，先缩放 size/1000 再平移到 (x, y)，非零环绕填充。
+    /// 旧格式（cp 码位 + 字体）退回用系统数学字体画字符。
+    /// </summary>
+    private static void DrawGlyph(DrawingContext dc, JObj o, PaintCtx ctx)
     {
+        var size = Math.Max(0.1, o.Num("size", 16));
+        var color = o.Str("fill", o.Str("color"));
+        var brush = Theme.BrushOf(color.Length > 0 ? Colors2.Parse(color) : Theme.Text);
+        var name = o.Str("g");
+        if (name.Length > 0)
+        {
+            if (ctx.Glyphs?[name] is not JArr cmds) return;
+            if (!GlyphCache.TryGetValue(cmds, out var geo))
+            {
+                geo = IconSet.PathCommands(cmds, true);
+                if (geo.CanFreeze) geo.Freeze();
+                GlyphCache.Add(cmds, geo);
+            }
+            var k = size / 1000.0;
+            dc.PushTransform(new MatrixTransform(k, 0, 0, k, o.Num("x"), o.Num("y")));
+            dc.DrawGeometry(brush, null, geo);
+            dc.Pop();
+            return;
+        }
         var cp = (int)o.Num("cp");
         if (cp <= 0) return;
         string s;
         try { s = char.ConvertFromUtf32(cp); }
         catch { return; }
-        var size = Math.Max(1, o.Num("size", 16));
-        var color = o.Str("color", o.Str("fill"));
-        var brush = Theme.BrushOf(color.Length > 0 ? Colors2.Parse(color) : Theme.Text);
         var tf = new Typeface(FamilyOf(o.Str("font", "math")), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-        var ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, size, brush, ppd);
+        var ft = new FormattedText(s, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, size, brush, ctx.Ppd);
         dc.DrawText(ft, new Point(o.Num("x"), o.Num("y") - ft.Baseline));
     }
 

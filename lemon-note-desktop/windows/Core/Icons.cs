@@ -74,9 +74,9 @@ internal static class IconSet
     }
 
     /// <summary>[["M",x,y],["L",x,y],["C",x1,y1,x2,y2,x,y],["Q",x1,y1,x,y],["Z"]] → 冻结的几何</summary>
-    public static Geometry PathCommands(JArr cmds, bool filled)
+    public static Geometry PathCommands(JArr cmds, bool filled, bool evenOdd = false)
     {
-        var g = new StreamGeometry { FillRule = FillRule.Nonzero };
+        var g = new StreamGeometry { FillRule = evenOdd ? FillRule.EvenOdd : FillRule.Nonzero };
         using (var ctx = g.Open())
         {
             var open = false;

@@ -70,6 +70,9 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         Panel.Focusable = true;
         Panel.FocusVisualStyle = null;
         scroll = new ScrollViewer { Content = Panel, CanContentScroll = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        // 文本块（RichTextBox）与代码块（AvalonEdit）模板里各有一个 ScrollViewer，滚轮在它们上面时会被吃掉（不能滚也标成已处理），整页滚不动。
+        // 隧道阶段在外层先接住：滚轮落在文本编辑视图里就滚整页
+        scroll.PreviewMouseWheel += OnPreviewWheel;
         var g = new Grid();
         g.Children.Add(scroll);
         g.Children.Add(overlay);
@@ -501,9 +504,42 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
     private bool inputBusy;
     private readonly System.Text.StringBuilder inputBuffer = new();
 
+    /// <summary>编辑命令串行执行：上一条的结果套用完（并补上期间打的字）之后才算下一条的选区与块窗口</summary>
+    private Task execChain = Task.CompletedTask;
+
     public async Task<JObj?> ExecAsync(TopBlockView? v, string cmd, JObj args, ILeaf? leaf = null, Action? fallback = null, JObj? selOverride = null)
     {
         if (!editable) return null;
+        var prev = execChain;
+        var done = new TaskCompletionSource<bool>();
+        execChain = done.Task;
+        if (!prev.IsCompleted)
+        {
+            // 前一条命令还在等核心：等它套用完，再按那时的焦点重新取块与叶子（按键时抓到的视图可能已经被结果替换）
+            try { await prev; }
+            catch { }
+            if (selOverride == null) { v = null; leaf = null; }
+        }
+        // 命令在路上时打的字先存着（BeforeInput 放进 inputBuffer），结果套用后插到新的光标处——回车拆块后紧接着打字不丢
+        var own = !inputBusy;
+        if (own) inputBusy = true;
+        try { return await ExecCore(v, cmd, args, leaf, fallback, selOverride); }
+        finally
+        {
+            if (own)
+            {
+                var pending = inputBuffer.ToString();
+                inputBuffer.Clear();
+                inputBusy = false;
+                Log.Input($"命令 {cmd} 完成，补插 [{pending}] 到 [{FocusLeaf?.PlainText}]");
+                if (pending.Length > 0 && FocusLeaf is LeafEditor le) InsertNative(le, pending);
+            }
+            done.TrySetResult(true);
+        }
+    }
+
+    private async Task<JObj?> ExecCore(TopBlockView? v, string cmd, JObj args, ILeaf? leaf, Action? fallback, JObj? selOverride)
+    {
         List<string> ids;
         JObj sel;
         if (selOverride != null)
@@ -522,6 +558,8 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
             v ??= FocusBlock;
             if (v == null) return null;
             leaf ??= v.LeafViews.FirstOrDefault(l => l.HasFocus) ?? (ReferenceEquals(v, FocusBlock) ? FocusLeaf : null);
+            if (leaf != null) v.SyncLeaf(leaf);
+            Log.Input($"命令 {cmd} 块 {v.Id} 叶子 [{leaf?.PlainText}]");
             ids = new List<string> { v.Id };
             sel = leaf != null ? SelJson(v, leaf) : Json.O("kind", "node", "block", v.Id, "path", new JArr());
         }
@@ -1244,6 +1282,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         if (inputBusy)
         {
             inputBuffer.Append(text);
+            Log.Input($"命令在路上，暂存 [{text}] → [{inputBuffer}]");
             return true;
         }
         if (inputTriggers == null)
@@ -2000,6 +2039,20 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
         ImageLoader.ReleaseOwner(BitmapOwner);
         peers.Clear();
         counted.Dispose();
+    }
+
+    /// <summary>
+    /// 整页滚动由这里统一处理（隧道阶段）：按滚轮增量滚（一次事件可能是好几格，原来只滚一格），
+    /// 只有落在内部真能纵向滚动的 ScrollViewer（例如数据库表格）里时才让它自己滚。
+    /// </summary>
+    private void OnPreviewWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (e.Handled || Keyboard.Modifiers != ModifierKeys.None) return;
+        for (var d = e.OriginalSource as DependencyObject; d != null && !ReferenceEquals(d, Panel); d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is ScrollViewer inner && !ReferenceEquals(inner, scroll) && inner.ScrollableHeight > 0 && inner.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled) return;
+        var lines = SystemParameters.WheelScrollLines > 0 ? SystemParameters.WheelScrollLines : 3;
+        Panel.SetVerticalOffset(Panel.VerticalOffset - e.Delta / 120.0 * lines * 16);
+        e.Handled = true;
     }
 
     public double ScrollOffset

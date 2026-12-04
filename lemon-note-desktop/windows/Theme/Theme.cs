@@ -33,7 +33,8 @@ internal static class Theme
     /// <summary>强调色：blue / green / purple / orange / pink / lemon / graphite（同网页版）</summary>
     public static string AccentName = "blue";
     /// <summary>界面密度：compact / default / comfortable（§14.3 侧栏行高 26 / 28 / 30）</summary>
-    public static string Density = "default";
+    /// <summary>界面密度，取值同核心 client.json（compact | comfortable | spacious，缺省 comfortable = 标准）</summary>
+    public static string Density = "comfortable";
     /// <summary>正文字体：default / serif / mono</summary>
     public static string ContentFontName = "default";
     /// <summary>系统「减少动态效果」或设置里关掉动画</summary>
@@ -51,11 +52,11 @@ internal static class Theme
     public static FontFamily ContentFont => ContentFontName switch { "serif" => SerifFont, "mono" => MonoFont, _ => UiFont };
 
     /// <summary>界面字号（§14.3：界面 14，紧凑 13，宽松 14.5）</summary>
-    public static double UiSize => Density switch { "compact" => 13, "comfortable" => 14.5, _ => 14 };
+    public static double UiSize => Density switch { "compact" => 13, "spacious" => 14.5, _ => 14 };
     /// <summary>正文字号（§14.3：16，小号 14；密度跟网页版一致）</summary>
-    public static double ContentSize => Density switch { "compact" => 15, "comfortable" => 17, _ => 16 };
+    public static double ContentSize => Density switch { "compact" => 15, "spacious" => 17, _ => 16 };
     /// <summary>侧栏行高</summary>
-    public static double RowHeight => Density switch { "compact" => 26, "comfortable" => 30, _ => 28 };
+    public static double RowHeight => Density switch { "compact" => 26, "spacious" => 30, _ => 28 };
     public static double Zoom = 1;
 
     // ---------- 间距、圆角表（§14.3，三端同一份） ----------

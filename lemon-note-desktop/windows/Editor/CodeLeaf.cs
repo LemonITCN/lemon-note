@@ -153,7 +153,21 @@ internal sealed class CodeLeaf : ILeaf
         ScheduleTokens(250);
     }
 
-    private void OnCaret(object? sender, EventArgs e) => host.LeafSelectionChanged(this);
+    private void OnCaret(object? sender, EventArgs e)
+    {
+        host.LeafSelectionChanged(this);
+        // AvalonEdit 只在自己的视图里滚到光标；代码块不自己滚动，要让外层页面滚到光标处（在页面底部继续写代码时光标不跑出可见区）
+        if (editor.TextArea.IsKeyboardFocusWithin)
+        {
+            try
+            {
+                var r = editor.TextArea.Caret.CalculateCaretRectangle();
+                var p = editor.TextArea.TextView.TranslatePoint(new System.Windows.Point(r.X, r.Y - editor.TextArea.TextView.VerticalOffset), editor);
+                editor.BringIntoView(new System.Windows.Rect(p.X, p.Y, Math.Max(1, r.Width), r.Height + 8));
+            }
+            catch { }
+        }
+    }
 
     private void OnFocus(object sender, KeyboardFocusChangedEventArgs e) => host.LeafFocused(this);
 

@@ -90,7 +90,10 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
         this.host = host;
         Path = path;
         NodeType = leaf.Str("type");
-        IsUndoEnabled = false;
+        // 撤销由页面编辑器管（RichTextBox 自己的 Ctrl+Z 已在下面屏蔽），但不能关掉文本框的撤销：
+        // WPF 的 TSF 文本存储靠撤销单元收尾输入法组字，关掉后经输入法送进来的字（中文模式下打的英文字母等）会被丢掉
+        IsUndoEnabled = true;
+        UndoLimit = 8;
         AcceptsTab = false;
         AcceptsReturn = true;
         AllowDrop = false;
@@ -117,6 +120,8 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
         ApplyStyle(style);
         SetContent(leaf, false);
         TextChanged += OnTextChanged;
+        // TextEditor 的类处理器会把 TextInput 标成已处理，这里要连已处理的一起收
+        AddHandler(TextInputEvent, new TextCompositionEventHandler(OnTextInputDone), true);
         SelectionChanged += OnSelectionChanged;
         GotKeyboardFocus += OnGotFocus;
         LostKeyboardFocus += OnLostFocus;
@@ -490,6 +495,7 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
         UpdatePlaceholder();
+        Log.Input($"文本变化 suppress={suppress} composing={composing} [{PlainText}]");
         if (suppress || composing) return;
         host.LeafChanged(this);
     }
@@ -511,28 +517,72 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
         UpdatePlaceholder();
     }
 
-    private void OnCompositionStart(object sender, TextCompositionEventArgs e) => composing = true;
+    /// <summary>这次组字期间出现过组字文字（真正的输入法拼写过程）；只有开始、没有文字的是「直通」输入（输入法英文模式、注入的 Unicode）</summary>
+    private bool compositionHadText;
 
-    private void OnCompositionUpdate(object sender, TextCompositionEventArgs e) => composing = true;
+    private void OnCompositionStart(object sender, TextCompositionEventArgs e)
+    {
+        composing = true;
+        compositionHadText = !string.IsNullOrEmpty(e.TextComposition?.CompositionText);
+        Log.Input("组字开始 [" + e.TextComposition?.CompositionText + "]");
+    }
+
+    private void OnCompositionUpdate(object sender, TextCompositionEventArgs e)
+    {
+        composing = true;
+        if (!string.IsNullOrEmpty(e.TextComposition?.CompositionText)) compositionHadText = true;
+        Log.Input("组字更新 [" + e.TextComposition?.CompositionText + "]");
+    }
 
     protected override void OnPreviewTextInput(TextCompositionEventArgs e)
     {
         // 输入法提交（或普通输入）：组字结束
         var wasComposing = composing;
         composing = false;
+        Log.Input($"提交输入 [{e.Text}] wasComposing={wasComposing} 当前 [{PlainText}]");
         if (!IsReadOnly && e.Text.Length > 0 && host.LeafBeforeInput(this, e.Text))
         {
+            // 编辑器接管了这次输入（快捷输入触发字符、命令在路上时暂存）：冒泡阶段不再做输入后处理
+            takenOver = e.TextComposition;
             e.Handled = true;
             if (wasComposing) host.LeafChanged(this);
             return;
         }
+        if (wasComposing && !compositionHadText && !IsReadOnly && e.Text.Length > 0 && e.Text[0] >= ' ')
+        {
+            // 「直通」组字（只有开始、没有组字文字，最后直接给结果）：TextEditor 认为文字已由 TSF 放进文档而不再插入，
+            // 但 TSF 并没有放——刚由程序设置过内容或光标的文本框里尤其如此，打的字整段丢失（Windows 11 微软拼音英文模式、注入输入实测）。
+            // 这里自己按选区插入，并照常走写回与输入后处理
+            e.Handled = true;
+            var sel = base.Selection;
+            sel.Text = e.Text;
+            CaretPosition = sel.End;
+            // 写回由 TextChanged 完成（此时已不在组字状态）；预览阶段处理掉后不会再有冒泡的 TextInput，输入后处理（斜杠菜单、配对括号）就在这里做，
+            // 光标正好在这个字后面。记下这次组字，万一仍有冒泡事件也不重复处理
+            takenOver = e.TextComposition;
+            host.LeafTextInput(this, e.Text);
+            return;
+        }
         base.OnPreviewTextInput(e);
         if (e.Handled) return;
-        if (!IsReadOnly && e.Text.Length > 0) Ui.Post(() =>
+        // 组字期间的 TextChanged 被跳过了，结果落定后补一次写回
+        if (wasComposing && !IsReadOnly) Ui.Post(() => host.LeafChanged(this), System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>
+    /// 文字已插入文档（TextInput 冒泡到这里时 TextEditor 已处理完）：立刻做输入后处理。
+    /// 原来投递到调度队列再做，连续快速输入时「/」之后的字已经进来了，按光标前的文字判断就认不出斜杠触发。
+    /// </summary>
+    private TextComposition? takenOver;
+
+    private void OnTextInputDone(object sender, TextCompositionEventArgs e)
+    {
+        if (ReferenceEquals(e.TextComposition, takenOver))
         {
-            if (wasComposing) host.LeafChanged(this);
-            host.LeafTextInput(this, e.Text);
-        }, System.Windows.Threading.DispatcherPriority.Input);
+            takenOver = null;
+            return;
+        }
+        if (!IsReadOnly && !composing && e.Text.Length > 0) host.LeafTextInput(this, e.Text);
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -619,6 +669,7 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
     public void Release()
     {
         TextChanged -= OnTextChanged;
+        RemoveHandler(TextInputEvent, new TextCompositionEventHandler(OnTextInputDone));
         SelectionChanged -= OnSelectionChanged;
         GotKeyboardFocus -= OnGotFocus;
         LostKeyboardFocus -= OnLostFocus;

@@ -20,7 +20,7 @@ internal static class ClientPages
     {
         var a = Settings.Appearance;
         var theme = new Segmented(new[] { ("system", L.T("settings.themeSystem")), ("light", L.T("settings.themeLight")), ("dark", L.T("settings.themeDark")) }, Settings.ThemeMode);
-        theme.Changed += v => AppHost.SetAppearance(Json.O("theme", v));
+        theme.Changed += v => AppHost.SetTheme(v);
         var accents = new WrapPanel();
         foreach (var name in Theme.AccentNames)
         {
@@ -37,11 +37,11 @@ internal static class ClientPages
             };
             accents.Children.Add(b);
         }
-        var density = new Segmented(new[] { ("compact", L.T("settings.densityCompact")), ("default", L.T("settings.densityDefault")), ("comfortable", L.T("settings.densityComfortable")) }, Settings.Density);
+        var density = new Segmented(new[] { ("compact", L.T("settings.densityCompact")), ("comfortable", L.T("settings.densityDefault")), ("spacious", L.T("settings.densityComfortable")) }, Settings.Density);
         density.Changed += v => AppHost.SetAppearance(Json.O("density", v));
         var font = new Segmented(new[] { ("default", L.T("page.fontDefault")), ("serif", L.T("page.fontSerif")), ("mono", L.T("page.fontMono")) }, Settings.ContentFont);
         font.Changed += v => AppHost.SetAppearance(Json.O("font", v));
-        var size = K.Combo(new[] { ("0", L.T("win.settings.fontSizeDefault")), ("14", "14"), ("15", "15"), ("16", "16"), ("17", "17"), ("18", "18"), ("20", "20") }, Json.FormatNumber(Settings.ContentFontSize), v => AppHost.SetAppearance(Json.O("font_size", double.TryParse(v, out var n) ? n : 0)), 120);
+        var size = K.Combo(new[] { ("14", "14"), ("15", "15"), ("16", "16 · " + L.T("win.settings.fontSizeDefault")), ("17", "17"), ("18", "18"), ("20", "20") }, Json.FormatNumber(Settings.ContentFontSize), v => AppHost.SetAppearance(Json.O("font_size", double.TryParse(v, out var n) ? n : 16)), 120);
         var zoom = K.Combo(new[] { ("0.8", "80%"), ("0.9", "90%"), ("1", "100%"), ("1.1", "110%"), ("1.25", "125%"), ("1.5", "150%") }, Json.FormatNumber(Settings.Zoom), v => AppHost.SetAppearance(Json.O("zoom", double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 1)), 120);
         var lang = K.Combo(new[] { ("zh-CN", "简体中文"), ("en", "English") }, L.Lang, AppHost.SetLanguage, 140);
         return K.Col(0,
@@ -64,17 +64,17 @@ internal static class ClientPages
     {
         FrameworkElement Toggle(string key, string label, bool def, string? info = null) =>
             SK.Row(L.T(label), SK.Switch(Settings.Editor.Bool(key, def), v => Save(Json.O("editor", Json.O(key, v)))), info != null ? L.T(info) : null);
-        var startup = K.Combo(new[] { ("last", L.T("win.settings.startupLast")), ("daily", L.T("win.daily.today")), ("page", L.T("win.settings.startupPage")) }, Settings.StartupOpen, v => Save(Json.O("startup", Json.O("open", v))), 180);
+        var startup = K.Combo(new[] { ("last", L.T("win.settings.startupLast")), ("daily", L.T("win.daily.today")), ("page", L.T("win.settings.startupPage")) }, Settings.StartupOpen, v => Save(Json.O("startup_open", Settings.StartupOpenValue(v))), 180);
         var close = K.Combo(new[] { ("quit", L.T("win.settings.closeQuit")), ("tray", L.T("win.settings.closeTray")) }, Settings.CloseAction, v => Save(Json.O("close_action", v)), 180);
-        var page = new Field(Settings.Startup.Str("page"), L.T("win.settings.startupPagePh")) { Width = 260 };
-        page.Box.LostKeyboardFocus += (_, _) => Save(Json.O("startup", Json.O("page", page.Text.Trim(), "ws", Workspaces.ActiveId)));
+        var page = new Field(Settings.StartupPage.Page, L.T("win.settings.startupPagePh")) { Width = 260 };
+        page.Box.LostKeyboardFocus += (_, _) => Save(Json.O("startup_page", page.Text.Trim().Length > 0 ? Workspaces.ActiveId + ":" + page.Text.Trim() : ""));
         return K.Col(0,
             SK.Section(L.T("win.settings.editor"), null,
                 Toggle("spellcheck", "win.settings.spellcheck", true, "win.settings.spellcheckTip"),
                 Toggle("auto_pair", "win.settings.autoPair", true, "win.settings.autoPairTip"),
                 Toggle("smart_lists", "win.settings.smartLists", true, "win.settings.smartListsTip"),
                 Toggle("tab_indent", "win.settings.tabIndent", true),
-                Toggle("show_handles", "win.settings.showHandles", true),
+                Toggle("show_block_handles", "win.settings.showHandles", true),
                 Toggle("default_full_width", "win.settings.defaultFullWidth", false)),
             SK.Section(L.T("win.settings.window"), null,
                 SK.Row(L.T("win.settings.closeAction"), close, L.T("win.settings.closeActionTip")),

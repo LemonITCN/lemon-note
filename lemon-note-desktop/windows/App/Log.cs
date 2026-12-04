@@ -13,6 +13,10 @@ internal static class Log
 
     public static void Info(string s) => Write("INFO", s);
 
+    /// <summary>输入链路跟踪（--trace-input 打开）：排查丢字、输入法问题用，平时不写</summary>
+    public static bool TraceInput;
+    public static void Input(string s) { if (TraceInput) Write("INPUT", s); }
+
     private static readonly List<string> Errors = new();
 
     public static void Error(string s)

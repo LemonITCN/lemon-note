@@ -208,11 +208,11 @@ internal sealed class MathBlockView : SourceBlockView
 /// <summary>Mermaid / Graphviz 块（render.mermaid / render.graphviz，Graphviz 可选布局引擎）</summary>
 internal sealed class DiagramBlockView : SourceBlockView
 {
-    private readonly bool mermaid;
+    // 基类构造里就会第一次渲染，那时子类字段还没赋值：类型一律按节点本身判断（原来用构造参数存的字段，首次渲染时为 false，Mermaid 被当成 Graphviz 去渲染）
+    private bool mermaid => Node.Str("type") != "graphviz";
 
     public DiagramBlockView(JObj node, BlockContext ctx, bool mermaid) : base(node, ctx, mermaid ? "flowchart" : "graph", L.T(mermaid ? "editor.mermaid" : "editor.graphviz"))
     {
-        this.mermaid = mermaid;
         RebuildActions();
     }
 
@@ -224,7 +224,8 @@ internal sealed class DiagramBlockView : SourceBlockView
         ? Json.O("code", s, "theme", Theme.ThemeName, "width", Ctx.Width - 24, "state", state)
         : Json.O("code", s, "engine", Attrs.Str("engine", "dot"), "theme", Theme.ThemeName, "state", state);
 
-    private JArr state = new();
+    private JArr? stateArr;
+    private JArr state => stateArr ??= new JArr();
 
     /// <summary>可点的动作（折叠节点、图例开关）：原样带回下一次渲染请求的 state（同 Lemi §8.4）</summary>
     protected override void OnAct(JObj act)

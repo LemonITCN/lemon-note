@@ -156,13 +156,15 @@ internal sealed class WsStore : IDisposable
     {
         if (spaceId.Length == 0 || loadedSpaces.Contains(spaceId) && !force) return;
         var r = await Api.Get(Ws, $"/api/spaces/{spaceId}/tree", Json.O("files", "1"));
+        // 这个空间原来的散落文件（空间根与各页面下）先全部清掉再按新结果填，否则每次重新载入都会把同一批文件再追加一遍
+        var oldKeys = new HashSet<string>(Pages.Values.Where(p => p.SpaceId == spaceId).Select(p => p.Id), StringComparer.Ordinal) { "root:" + spaceId };
+        foreach (var k in Files.Keys.Where(oldKeys.Contains).ToList()) Files.Remove(k);
         foreach (var id in Pages.Values.Where(p => p.SpaceId == spaceId && p.DatabaseId.Length == 0).Select(p => p.Id).ToList()) Pages.Remove(id);
         foreach (var o in r.ArrOrEmpty("pages").Objs())
         {
             var p = PageMeta.From(o);
             Pages[p.Id] = p;
         }
-        foreach (var k in Files.Keys.ToList()) if (Files[k].Count > 0 && Pages.TryGetValue(k, out var pp) && pp.SpaceId == spaceId) Files.Remove(k);
         foreach (var f in r.ArrOrEmpty("files").Objs().Select(LooseFile.From))
         {
             var key = f.PageId.Length > 0 ? f.PageId : "root:" + spaceId;

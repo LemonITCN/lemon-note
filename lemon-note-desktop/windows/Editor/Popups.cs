@@ -56,7 +56,10 @@ internal static class Popups
 
     private static Popup Open(FrameworkElement target, Rect at, UIElement content, bool focusable = false)
     {
+        // 关掉上一个浮层，但保留调用方刚建好的列表（原来 Close 把 list 清成 null，斜杠菜单与 @ 提及的列表永远是空的）
+        var keep = list;
         Close();
+        list = keep;
         var p = new Popup
         {
             Child = content, PlacementTarget = target, Placement = PlacementMode.Relative, HorizontalOffset = at.X, VerticalOffset = at.Bottom + 4,
@@ -65,7 +68,25 @@ internal static class Popups
         p.Closed += (_, _) => { if (ReferenceEquals(current, p)) { current = null; kind = ""; } };
         p.IsOpen = true;
         current = p;
+        // 可输入的浮层（语言选择、链接、公式）：打开后把焦点放进第一个输入框。
+        // 原来各处在 Open 之后才订阅 Opened，而 Opened 在 IsOpen = true 时已经同步触发过，输入框从来没拿到焦点
+        if (focusable)
+            Ui.Post(() =>
+            {
+                if (!p.IsOpen) return;
+                var box = FirstTextBox(content);
+                if (box != null) { box.Focus(); Keyboard.Focus(box); }
+            }, System.Windows.Threading.DispatcherPriority.ContextIdle);
         return p;
+    }
+
+    private static TextBox? FirstTextBox(DependencyObject root)
+    {
+        if (root is TextBox t && t.IsEnabled && t.IsVisible) return t;
+        var n = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < n; i++)
+            if (FirstTextBox(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
+        return null;
     }
 
     /// <summary>列表浮层的按键：上下选、回车执行、Esc 关；返回 true 表示已处理</summary>

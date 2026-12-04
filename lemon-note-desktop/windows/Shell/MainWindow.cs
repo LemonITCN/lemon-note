@@ -174,8 +174,8 @@ internal sealed class MainWindow : Window
         Loaded += (_, _) =>
         {
             if (Settings.StartupOpen == "daily") Ui.Run(() => Daily.OpenToday());
-            else if (Settings.StartupOpen == "page" && Settings.Startup.Str("page").Length > 0 && Workspaces.ActiveId.Length > 0)
-                Workbench.OpenPage(Settings.Startup.Str("ws", Workspaces.ActiveId), Settings.Startup.Str("page"));
+            else if (Settings.StartupOpen == "page" && Settings.StartupPage.Page.Length > 0 && Workspaces.ActiveId.Length > 0)
+                Workbench.OpenPage(Settings.StartupPage.Ws.Length > 0 ? Settings.StartupPage.Ws : Workspaces.ActiveId, Settings.StartupPage.Page);
             Ui.Run(Daily.OpenOnStartIfConfigured);
         };
     }

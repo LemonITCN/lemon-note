@@ -37,6 +37,7 @@ internal static class AppHost
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("未处理的异常：" + e.ExceptionObject);
         Core.DataOverride = Arg(args, "--data");
+        Log.TraceInput = args.Contains("--trace-input");
         try
         {
             var logDir = IOPath.Combine(Core.DataOverride ?? AppInfo.DefaultDataDir, "logs");
@@ -50,7 +51,7 @@ internal static class AppHost
         Theme.Apply(null, Theme.SystemIsDark());
         Styles.Install(App);
         WireEvents();
-        PendingArgs.AddRange(args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)));
+        // 路径参数统一由 AddLaunchArgs 认（会跳过 --data 等选项的值）
         AddLaunchArgs(args);
         single.Received += a => Ui.Post(() => OnSecondInstance(a));
         boot = new BootWindow();
@@ -81,6 +82,8 @@ internal static class AppHost
                 case "--open-vault" when i + 1 < args.Length: PendingArgs.Add(args[++i]); break;
                 case "--open-page" when i + 2 < args.Length: PendingArgs.Add("page:" + args[i + 1] + ":" + args[i + 2]); i += 2; break;
                 case "--daily": PendingArgs.Add("daily:"); break;
+                // 带值的选项：跳过它的值（原来 --data 的目录会被当成「打开文件夹为仓库」，在数据目录里建了 .lemon）
+                case "--data" or "--after" or "--selftest-ui" or "--vault" or "--rounds" or "--switches" or "--lang" or "--hold": i++; break;
                 // 资源管理器「打开方式」直接传来的 .md 文件或文件夹路径
                 case var p when !p.StartsWith("--", StringComparison.Ordinal) && (File.Exists(p) || Directory.Exists(p)): PendingArgs.Add(p); break;
             }
@@ -183,6 +186,13 @@ internal static class AppHost
             Theme.Changed.Notify();
         }
     }
+
+    /// <summary>主题（client.json 顶层 theme）</summary>
+    public static void SetTheme(string mode) => Ui.Run(async () =>
+    {
+        await Settings.Set(Json.O("theme", mode));
+        await ApplyTheme(true);
+    });
 
     /// <summary>外观设置改了（设置窗口调用）</summary>
     public static void SetAppearance(JObj patch) => Ui.Run(async () =>

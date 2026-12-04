@@ -631,6 +631,22 @@ internal sealed class TopBlockView : Grid, ILeafHost, IDisposable
         ed.BlockTyped(this, leaf);
     }
 
+    /// <summary>
+    /// 执行编辑命令前：把文本视图里的实际内容同步进 Node（内容与 Node 已一致时什么也不做）。
+    /// 输入法 / 注入的 Unicode 输入经 TSF 组字送进来时，TextChanged 发生在组字期间被跳过，写回要等投递的回调；
+    /// 这时紧接着的空格（快捷输入触发）或回车会拿旧的 Node 去问核心，结果把刚打的字覆盖掉。
+    /// </summary>
+    public void SyncLeaf(ILeaf leaf)
+    {
+        if (disposed || leaf is LeafEditor { IsComposing: true }) return;
+        var target = Leaves.At(Node, leaf.Path);
+        if (target == null) return;
+        var c = leaf.ReadContent();
+        var now = c.Count == 0 ? "[]" : Json.Canonical(c);
+        var old = target["content"] is JArr oc && oc.Count > 0 ? Json.Canonical(oc) : "[]";
+        if (now != old) LeafChanged(leaf);
+    }
+
     public void LeafKey(ILeaf leaf, KeyEventArgs e) => ed.OnLeafKey(this, leaf, e);
     public void LeafTextInput(ILeaf leaf, string text) => ed.OnLeafTextInput(this, leaf, text);
     public bool LeafBeforeInput(ILeaf leaf, string text) => ed.BeforeInput(this, leaf, text);
