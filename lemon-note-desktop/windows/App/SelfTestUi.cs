@@ -36,6 +36,9 @@ internal static class SelfTestUi
             e.Handled = true;
         };
         Dialog.Suppress = true;
+        AppHost.App = app;
+        AppHost.InSelfTest = true;
+        LiveObjects.Enabled = true;
         Theme.Apply(null, false);
         Styles.Install(app);
         Core.DataOverride = Path.Combine(outDir, "data");
@@ -56,7 +59,14 @@ internal static class SelfTestUi
             Ui.WaitFor(() => store.Loaded, 60000);
             if (store.LoadError.Length > 0) failures.Add("load: " + store.LoadError);
             Ui.Pump(500);
-            var before = Measure();
+            var phases = new JArr();
+            void Phase(string name)
+            {
+                var m = Measure();
+                phases.Add(Json.O("phase", name, "private_mb", Mb(m.Mem), "gc_heap_mb", Mb(m.Heap), "working_set_mb", Mb(m.WorkingSet),
+                    "handles", m.Handles, "gdi", m.Gdi, "user", m.User, "counts", Json.Normalize(m.Counts), "alive", Json.Normalize(m.Alive)));
+            }
+            Phase("loaded");
             // 1. 遍历页面
             var pages = store.Pages.Values.Where(p => !p.Trashed).Take(300).ToList();
             var opened = 0;
@@ -71,6 +81,10 @@ internal static class SelfTestUi
                 foreach (var e in Log.ErrorsSince(errs)) failures.Add(p.Title + ": " + e);
             }
             report["pages_opened"] = opened;
+            CloseAllTabs(w);
+            Phase("after_traverse");
+            // 基准：遍历过一遍（字体、图标、首次 JIT、各页面的元数据都已载入）之后，再测「同一个大页面开关 N 次、切换工作区 M 次」的增长（§14.8 的口径）
+            var before = Measure();
             // 2. 同一个大页面打开关闭 rounds 次
             var big = pages.OrderByDescending(p => p.Raw.Int("block_count", p.Title.Length)).FirstOrDefault();
             if (big != null)
@@ -86,6 +100,7 @@ internal static class SelfTestUi
                 }
                 report["open_close_ms"] = sw.ElapsedMilliseconds;
             }
+            Phase("after_open_close");
             // 3. 切换工作区
             var other = Workspaces.Items.FirstOrDefault(x => x.Id != wsA)?.Id;
             if (other == null)
@@ -101,10 +116,21 @@ internal static class SelfTestUi
                     Ui.Pump(200);
                 }
             Ui.Wait(Workspaces.Activate(wsA), 30000);
+            Phase("after_switches");
             // 关掉全部标签，回到起点再测
-            foreach (var g in w.Workbench.Groups().ToList()) foreach (var t in g.Tabs.ToList()) w.Workbench.CloseTab(g, t);
-            Ui.Pump(500);
+            CloseAllTabs(w);
             var after = Measure();
+            Phase("end");
+            report["phases"] = phases;
+            report["gc_heap_before_mb"] = Mb(before.Heap);
+            report["gc_heap_after_mb"] = Mb(after.Heap);
+            report["alive_before"] = Json.Normalize(before.Alive);
+            report["alive_after"] = Json.Normalize(after.Alive);
+            foreach (var kv in after.Alive)
+            {
+                before.Alive.TryGetValue(kv.Key, out var b0);
+                if (kv.Value > b0) failures.Add($"alive after GC: {kv.Key} +{kv.Value - b0}");
+            }
             var memDiff = after.Mem - before.Mem;
             report["memory_before_mb"] = Math.Round(before.Mem / 1048576.0, 1);
             report["memory_after_mb"] = Math.Round(after.Mem / 1048576.0, 1);
@@ -137,24 +163,40 @@ internal static class SelfTestUi
         {
             report["finished_at"] = DateTime.Now.ToString("s");
             File.WriteAllText(Path.Combine(outDir, "report.json"), Json.Pretty(report), new UTF8Encoding(false));
+            // 诊断用：写完报告后再停留一段时间，便于外部工具抓堆快照（--hold 毫秒）
+            if (int.TryParse(Arg("--hold"), out var hold) && hold > 0) Ui.Pump(hold);
             try { Core.ShutdownBlocking(); }
             catch { }
         }
         return code;
     }
 
-    private static (long Mem, Dictionary<string, long> Counts) Measure()
+    /// <summary>关掉全部标签（基准与结束时处于同一状态：只剩一个空的新标签页）</summary>
+    private static void CloseAllTabs(MainWindow w)
+    {
+        foreach (var g in w.Workbench.Groups().ToList()) foreach (var t in g.Tabs.ToList()) w.Workbench.CloseTab(g, t);
+        Ui.Pump(500);
+    }
+
+    private static double Mb(long b) => Math.Round(b / 1048576.0, 1);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetGuiResources(IntPtr process, int flags);
+
+    private static (long Mem, long Heap, long WorkingSet, int Handles, int Gdi, int User, Dictionary<string, long> Counts, Dictionary<string, long> Alive) Measure()
     {
         for (var i = 0; i < 3; i++)
         {
             Ui.Pump(100);
-            GC.Collect();
+            System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
             GC.WaitForPendingFinalizers();
-            GC.Collect();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
         }
         var p = Process.GetCurrentProcess();
         p.Refresh();
-        return (p.PrivateMemorySize64, ResourceCounter.Snapshot());
+        return (p.PrivateMemorySize64, GC.GetTotalMemory(false), p.WorkingSet64, p.HandleCount, GetGuiResources(p.Handle, 0), GetGuiResources(p.Handle, 1),
+            ResourceCounter.Snapshot(), LiveObjects.Alive());
     }
 
     /// <summary>临时测试仓库：几十个页面，含标题、列表、代码、表格、公式、引用的 Markdown 文件（核心读回成页面）</summary>

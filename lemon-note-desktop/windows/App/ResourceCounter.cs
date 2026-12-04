@@ -107,6 +107,7 @@ internal sealed class CountedResource : IDisposable
         this.kind = kind;
         this.n = n;
         ResourceCounter.Add(kind, n);
+        LiveObjects.Track(this, kind);
     }
 
     public void Dispose()
@@ -114,5 +115,41 @@ internal sealed class CountedResource : IDisposable
         if (kind == null) return;
         ResourceCounter.Remove(kind, n);
         kind = null;
+    }
+}
+
+/// <summary>
+/// 自测用的存活对象统计（--selftest-ui 打开）：登记对象的弱引用，完整 GC 之后数还活着的。
+/// 计数（ResourceCounter）只说明 Dispose 有没有成对调用；这里说明释放后对象有没有真的被回收（被静态事件、缓存、闭包抓住的会留下来）。
+/// CountedResource 登记自己（只有拥有它的视图引用它，存活即视图存活）；其他关键对象（分屏、文本框）直接登记。
+/// </summary>
+internal static class LiveObjects
+{
+    public static bool Enabled;
+    private static readonly Dictionary<string, List<WeakReference>> Refs = new(StringComparer.Ordinal);
+    private static readonly object Lock = new();
+
+    public static void Track(object o, string kind)
+    {
+        if (!Enabled) return;
+        lock (Lock)
+        {
+            if (!Refs.TryGetValue(kind, out var list)) Refs[kind] = list = new List<WeakReference>();
+            if (list.Count > 4096) list.RemoveAll(w => !w.IsAlive);
+            list.Add(new WeakReference(o));
+        }
+    }
+
+    /// <summary>各类还活着的对象数（调用前先做完整 GC）</summary>
+    public static Dictionary<string, long> Alive()
+    {
+        var d = new Dictionary<string, long>(StringComparer.Ordinal);
+        lock (Lock)
+            foreach (var kv in Refs)
+            {
+                kv.Value.RemoveAll(w => !w.IsAlive);
+                d[kv.Key] = kv.Value.Count;
+            }
+        return d;
     }
 }

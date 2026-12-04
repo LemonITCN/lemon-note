@@ -86,6 +86,7 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
 
     public LeafEditor(ILeafHost host, JObj leaf, List<int> path, LeafStyle style)
     {
+        LiveObjects.Track(this, "live.leaf_editor");
         this.host = host;
         Path = path;
         NodeType = leaf.Str("type");
@@ -626,6 +627,9 @@ internal sealed class LeafEditor : RichTextBox, ILeaf
         TextCompositionManager.RemovePreviewTextInputStartHandler(this, OnCompositionStart);
         TextCompositionManager.RemovePreviewTextInputUpdateHandler(this, OnCompositionUpdate);
         CommandBindings.Clear();
+        // 关掉拼写检查：WPF 的 Speller 在调度队列里排着空闲时的检查任务（ApplicationIdle），任务抓着 TextEditor → 本文本框 → 整个页面编辑器；
+        // 不关的话这些视图要等队列空闲才放，期间页面编辑器、块视图全部无法回收，系统拼写检查器的 COM 对象也一直占着
+        SpellCheck.IsEnabled = false;
         para.Inlines.Clear();
         counted.Dispose();
     }

@@ -131,11 +131,14 @@ internal static class Ui
         }
     }
 
-    /// <summary>处理完当前排队的消息（自测用）</summary>
+    /// <summary>
+    /// 处理完当前排队的消息（自测、退出前等待用）。用最低的 SystemIdle 优先级收尾：比它高的（含 ApplicationIdle 的拼写检查、
+    /// 布局后的空闲工作）都会先处理掉，与真实消息循环空闲时的状态一致（原来用 ContextIdle，ApplicationIdle 的任务永远排着）。
+    /// </summary>
     public static void DoEvents()
     {
         var frame = new DispatcherFrame();
-        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new DispatcherOperationCallback(f =>
+        Dispatcher.BeginInvoke(DispatcherPriority.SystemIdle, new DispatcherOperationCallback(f =>
         {
             ((DispatcherFrame)f).Continue = false;
             return null;

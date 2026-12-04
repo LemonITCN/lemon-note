@@ -35,6 +35,7 @@ internal sealed class PaneView : Grid
 
     public PaneView(Workbench wb, PaneGroup group)
     {
+        LiveObjects.Track(this, "live.pane_view");
         this.wb = wb;
         this.group = group;
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -215,7 +216,10 @@ internal sealed class PaneView : Grid
         currentState = t;
         if (t == null)
         {
-            content.Child = new NewTabView(wb, group, null);
+            // 空分组的新标签页也要记在 current 上，切换工作区 / 关闭时才会被释放（原来直接塞进内容区，每次切换漏一个）
+            var blank = new NewTabView(wb, group, null);
+            current = blank;
+            content.Child = blank;
             return;
         }
         try

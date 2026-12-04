@@ -301,16 +301,20 @@ internal static class AppHost
     }
 
     /// <summary>真正退出：保存布局、关核心（核心先刷外箱与投影，§5.2）、结束消息循环</summary>
+    /// <summary>--selftest-ui 里：关主窗口不退出程序、不停核心（自测自己收尾）</summary>
+    public static bool InSelfTest;
+
     public static void Shutdown()
     {
         try { UiState.Flush(); }
         catch { }
+        if (InSelfTest) return;
         try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; }
         catch { }
         tray?.Dispose();
         tray = null;
         Core.ShutdownBlocking();
-        App.Shutdown();
+        (App ?? Application.Current)?.Shutdown();
     }
 }
 

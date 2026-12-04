@@ -49,6 +49,7 @@ internal sealed class PageEditor : Border, BlockListPanel.ISource, IDisposable
 
     public PageEditor(PageView? page, string ws, string pageId, string spaceId, JArr serverBlocks, bool editable)
     {
+        LiveObjects.Track(this, "live.page_editor");
         Page = page;
         Ws = ws;
         PageId = pageId;
