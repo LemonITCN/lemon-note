@@ -374,8 +374,24 @@ internal sealed class NewTabView : Border, ITabView
         col.MaxWidth = 640;
         col.Margin = new Thickness(48, 64, 48, 48);
         col.HorizontalAlignment = HorizontalAlignment.Center;
+        if (Workspaces.Items.Count == 0)
+        {
+            // 第一次启动、还没有任何工作区：新标签页换成上手入口（原来照样显示「新建页面」「今天的日记」，点了没有反应）
+            col.Children.Clear();
+            col.Children.Add(K.Title(L.T("desktop.app_name"), 22));
+            col.Children.Add(K.Gap(6));
+            col.Children.Add(K.Text(L.T("win.welcome.tip"), 14, TK.Text2, wrap: true));
+            col.Children.Add(K.Gap(16));
+            col.Children.Add(K.Row(8,
+                K.Primary(L.T("win.ws.newVault"), () => Ui.Run(WorkspaceActions.PickAndCreateVault)),
+                K.Button(L.T("win.ws.openVault"), () => Ui.Run(WorkspaceActions.PickAndOpenVault), "folder")));
+            col.Children.Add(K.Gap(8));
+            col.Children.Add(K.Row(8,
+                K.Button(L.T("win.ws.importObsidian"), () => Ui.Run(WorkspaceActions.ImportObsidian), "download"),
+                K.Button(L.T("win.ws.addServer"), () => Ui.Run(WorkspaceActions.AddServer), "server")));
+        }
         Child = K.Scroll(col);
-        if (Workspaces.ActiveId.Length > 0)
+        if (Workspaces.ActiveId.Length > 0 && Workspaces.Items.Count > 0)
             Ui.Run(async () =>
             {
                 try

@@ -479,6 +479,7 @@
   "win.visual.width1": "Thin",
   "win.visual.width2": "Medium",
   "win.visual.width4": "Bold",
+  "win.welcome.tip": "No workspace yet. Create a local vault (a folder on this computer where pages are saved as Markdown files), open an existing folder, import an Obsidian vault, or connect to a Lemon Note server.",
   "win.ws.addServer": "Add server",
   "win.ws.cacheLimit": "Cache limit",
   "win.ws.cacheLimitTip": "Least recently used items are evicted beyond the limit; 0 means unlimited.",

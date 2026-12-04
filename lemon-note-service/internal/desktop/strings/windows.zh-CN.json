@@ -479,6 +479,7 @@
   "win.visual.width1": "细",
   "win.visual.width2": "中",
   "win.visual.width4": "粗",
+  "win.welcome.tip": "还没有工作区。新建一个本地仓库（就是电脑上的一个文件夹，页面以 Markdown 文件保存），或者打开已有的文件夹、导入 Obsidian 库、连接柠檬笔记服务器。",
   "win.ws.addServer": "添加服务器",
   "win.ws.cacheLimit": "缓存上限",
   "win.ws.cacheLimitTip": "超过上限按最近使用淘汰；0 表示不限。",
