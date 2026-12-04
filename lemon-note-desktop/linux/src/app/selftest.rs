@@ -63,6 +63,7 @@ impl Report {
             "ui": "linux",
             "version": VERSION,
             "gtk": format!("{}.{}.{}", gtk::major_version(), gtk::minor_version(), gtk::micro_version()),
+            "install_kind": super::application::install_kind(),
             "duration_ms": started.elapsed().as_millis() as u64,
             "error": fatal,
             "failed": failed,

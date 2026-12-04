@@ -7,8 +7,8 @@
 #
 # 用法：lemon-note-desktop/scripts/build-linux.sh [选项]
 #   --arch x86_64|aarch64|all  目标架构（也认 x64 / amd64 / arm64；默认与 Docker 引擎 / 本机相同；all 两个都出，另一个架构在容器里靠模拟，很慢）
-#   --no-docker            不用容器：本机需要 Rust、pkg-config、libgtk-4-dev、librsvg2-bin、dpkg-dev、rpm、Go
-#   --only tar|deb|rpm     只出某一种包（可重复；默认三种都出）
+#   --no-docker            不用容器：本机需要 Rust、pkg-config、libgtk-4-dev、librsvg2-bin、dpkg-dev、rpm、curl、file（appimagetool 要用）、Go
+#   --only tar|deb|rpm|appimage  只出某一种包（可重复；默认四种都出）
 #   --selftest             打包后用组装好的程序跑 LemonNote --selftest-ui（Xvfb），截图与 report.json 放在 <输出目录>/selftest-<架构>/
 #   --lang zh-CN|en        自测的界面语言（默认 zh-CN）
 # 环境变量：
@@ -18,12 +18,16 @@
 #   APT_MIRROR / RUSTUP_MIRROR / CARGO_REGISTRY  构建镜像用的软件源（见 Dockerfile）
 #   LN_GTK_REGISTRY_VOLUME / LN_GTK_TARGET_VOLUME  缓存卷（默认 lemon-note-gtk-cargo-registry、lemon-note-gtk-target-<x64|arm64>）
 #   GOPROXY             同 go
+#   APPIMAGETOOL        现成的 appimagetool（AppImage 文件或命令）；不给时下载下面固定版本并核对 sha256
+#   LN_TOOLS_DIR        下载的工具放哪（默认 <输出目录>/.build/tools，下载一次以后复用）
 #
 # 产物（<输出目录>/，资产名 LemonNote-Desktop-<版本>-linux-<x86_64|aarch64>.<扩展名>，与服务器带界面版的
 # LemonNote-<版本>-linux-* 与 lemon-note_<版本>_<架构>.deb 区分）：
 #   LemonNote-Desktop-<版本>-linux-<架构>.tar.gz  解压即用：lemon-note/LemonNote、lemon-note/lemon-note-core、share/（图标、.desktop、AppStream）
 #   LemonNote-Desktop-<版本>-linux-<架构>.deb     包名 lemon-note-desktop，装到 /opt/lemon-note，/usr/bin/lemon-note-desktop、菜单项、图标；依赖 libgtk-4-1 (>= 4.6)
 #   LemonNote-Desktop-<版本>-linux-<架构>.rpm     同上；依赖 gtk4 >= 4.6
+#   LemonNote-Desktop-<版本>-linux-<架构>.AppImage  单文件，界面与核心都在里面；GTK 4 用系统的（不打包），
+#                                                  最低要求 GTK 4.6 与构建机的 glibc（CI 在 Ubuntu 24.04 上构建：glibc 2.39）
 #   SHA256SUMS-linux-desktop
 # 程序目录里的 install-kind 文件（tarball / deb / rpm）告诉在线升级这是哪种安装方式。
 set -euo pipefail
@@ -52,10 +56,44 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ ${#ONLY[@]} -gt 0 ] || ONLY=(tar deb rpm)
+[ ${#ONLY[@]} -gt 0 ] || ONLY=(tar deb rpm appimage)
 for o in "${ONLY[@]}"; do
-  case "$o" in tar|deb|rpm) ;; *) echo "--only 只能是 tar、deb 或 rpm" >&2; exit 2 ;; esac
+  case "$o" in tar|deb|rpm|appimage) ;; *) echo "--only 只能是 tar、deb、rpm 或 appimage" >&2; exit 2 ;; esac
 done
+
+# AppImage 工具：appimagetool 与 type2 运行时，固定版本（官方 GitHub Release），下载后核对 sha256
+APPIMAGETOOL_VERSION=1.9.1
+APPIMAGE_RUNTIME_VERSION=20251108
+appimagetool_sha256() {
+  case "$1" in
+    x86_64) echo ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 ;;
+    aarch64) echo f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
+  esac
+}
+runtime_sha256() {
+  case "$1" in
+    x86_64) echo 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+    aarch64) echo 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+  esac
+}
+sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+# fetch_verified <地址> <文件> <sha256>：已有且校验对就复用，否则下载到临时文件、校验对了再改名
+fetch_verified() {
+  local url="$1" dst="$2" want="$3"
+  if [ -f "$dst" ] && [ "$(sha256_of "$dst")" = "$want" ]; then return 0; fi
+  mkdir -p "$(dirname "$dst")"
+  echo "  下载 ${url}"
+  curl -fsSL --retry 3 -o "$dst.part" "$url"
+  local got
+  got="$(sha256_of "$dst.part")"
+  if [ "$got" != "$want" ]; then
+    rm -f "$dst.part"
+    echo "校验失败：${url}（sha256 ${got}，应为 ${want}）" >&2
+    exit 1
+  fi
+  mv "$dst.part" "$dst"
+  chmod +x "$dst"
+}
 want() { local x; for x in "${ONLY[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
 
 # 内部架构名 x64 / arm64（镜像与缓存卷沿用），资产名用 x86_64 / aarch64
@@ -80,6 +118,57 @@ case "$V" in [0-9]*) ;; *) echo "版本号要以数字开头：${V}" >&2; exit 1
 # deb 与 rpm 的版本号：预发布后缀用 ~ 排在正式版之前（0.2.0-beta.1 → 0.2.0~beta.1）
 TILDE="~"
 PKGV="${V//-/$TILDE}"
+
+# build_appimage <临时目录> <组装好的程序目录> <目标架构 x86_64|aarch64> <输出文件> <输出目录>
+# AppDir：AppRun → usr/lib/lemon-note/LemonNote（核心 lemon-note-core 在同目录），根目录放 .desktop、图标与 .DirIcon。
+# 不打包 GTK：用系统的 GTK 4（与 deb / rpm 相同的最低要求）。在 AppImage 里运行时界面按 APPIMAGE / APPDIR
+# 向核心报告 install_kind=appimage（不放 install-kind 文件）。
+build_appimage() {
+  local work="$1" app="$2" target="$3" dst="$4" out="$5"
+  local dir="$work/AppDir" lib="$work/AppDir/usr/lib/lemon-note"
+  mkdir -p "$lib" "$dir/usr/share"
+  install -m 0755 "$app/LemonNote" "$lib/LemonNote"
+  install -m 0755 "$app/lemon-note-core" "$lib/lemon-note-core"
+  install -m 0644 "$app/LICENSE" "$lib/LICENSE"
+  cp -R "$app/share/icons" "$dir/usr/share/"
+  mkdir -p "$dir/usr/share/metainfo"
+  cp "$app/share/metainfo/cn.lemonit.LemonNote.metainfo.xml" "$dir/usr/share/metainfo/cn.lemonit.LemonNote.appdata.xml"
+  sed 's|@EXEC@|LemonNote|' "$LINUX/packaging/cn.lemonit.LemonNote.desktop" > "$dir/cn.lemonit.LemonNote.desktop"
+  mkdir -p "$dir/usr/share/applications"
+  cp "$dir/cn.lemonit.LemonNote.desktop" "$dir/usr/share/applications/"
+  cp "$app/share/icons/hicolor/256x256/apps/cn.lemonit.LemonNote.png" "$dir/cn.lemonit.LemonNote.png"
+  ln -s cn.lemonit.LemonNote.png "$dir/.DirIcon"
+  cat > "$dir/AppRun" <<'APPRUN'
+#!/bin/sh
+# Lemon Note AppImage 入口：界面在 usr/lib/lemon-note，核心与它同目录（界面按自己的路径找核心）
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/lemon-note/LemonNote" "$@"
+APPRUN
+  chmod 0755 "$dir/AppRun"
+
+  # 工具：appimagetool 按构建机架构，运行时按目标架构
+  local host tools tool rt
+  host="$(uname -m)"
+  case "$host" in arm64) host=aarch64 ;; amd64) host=x86_64 ;; esac
+  tools="${LN_TOOLS_DIR:-$out/.build/tools}"
+  rt="$tools/runtime-$target-$APPIMAGE_RUNTIME_VERSION"
+  fetch_verified "https://github.com/AppImage/type2-runtime/releases/download/$APPIMAGE_RUNTIME_VERSION/runtime-$target" "$rt" "$(runtime_sha256 "$target")"
+  tool="${APPIMAGETOOL:-}"
+  if [ -z "$tool" ]; then
+    [ -n "$(appimagetool_sha256 "$host")" ] || { echo "没有 ${host} 版的 appimagetool，请用 APPIMAGETOOL 指定" >&2; exit 1; }
+    tool="$tools/appimagetool-$host-$APPIMAGETOOL_VERSION.AppImage"
+    fetch_verified "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-$host.AppImage" "$tool" "$(appimagetool_sha256 "$host")"
+  fi
+  command -v file >/dev/null 2>&1 || { echo "appimagetool 需要 file 命令（apt install file）" >&2; exit 1; }
+  # 容器与 CI 里通常没有 FUSE：工具自己解开运行；不联网查更新信息，不校验 AppStream（软件中心元数据只随包附带）
+  rm -f "$dst"
+  APPIMAGE_EXTRACT_AND_RUN=1 ARCH="$target" "$tool" --no-appstream --runtime-file "$rt" "$dir" "$dst" >"$work/appimagetool.log" 2>&1 || {
+    cat "$work/appimagetool.log" >&2
+    echo "appimagetool 失败" >&2
+    exit 1
+  }
+  chmod 0755 "$dst"
+}
 
 # =====================================================================
 # 第二段：在构建容器（或 --no-docker 的本机）里编译界面、组装、打包、自测
@@ -165,6 +254,10 @@ EOF
     [ -f "$out/$base.rpm" ] || { echo "rpmbuild 没有产出 rpm" >&2; exit 1; }
   fi
   rm -f "$app/install-kind"
+  if want appimage; then
+    echo "  ${base}.AppImage"
+    build_appimage "$work" "$app" "$rpmarch" "$out/$base.AppImage" "$out"
+  fi
 
   if [ $SELFTEST = 1 ]; then
     local dest="$out/selftest-$arch"
@@ -247,7 +340,7 @@ done
 (
   cd "$OUT"
   shopt -s nullglob
-  files=(LemonNote-Desktop-"$V"-linux-*.tar.gz LemonNote-Desktop-"$V"-linux-*.deb LemonNote-Desktop-"$V"-linux-*.rpm)
+  files=(LemonNote-Desktop-"$V"-linux-*.tar.gz LemonNote-Desktop-"$V"-linux-*.deb LemonNote-Desktop-"$V"-linux-*.rpm LemonNote-Desktop-"$V"-linux-*.AppImage)
   [ ${#files[@]} -gt 0 ] || exit 0
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "${files[@]}" > SHA256SUMS-linux-desktop
   else shasum -a 256 "${files[@]}" > SHA256SUMS-linux-desktop
